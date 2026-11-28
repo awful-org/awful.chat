@@ -201,6 +201,53 @@ export async function verifyPeerBinding(
  * @param sig       - Hex-encoded signature produced by signMessage.
  * @param content   - The exact canonical string that was signed.
  */
+/**
+ * The WebCrypto key for a sender, or null when that sender's key is refused.
+ * Checked once per sender with noble, then cached: WebCrypto's Ed25519 accepts
+ * an all-zero signature from a small-order public key for ANY message (it does
+ * not refuse small-order keys the way `zip215: false` does below), so a key
+ * reaches WebCrypto only once noble has decoded it strictly and found it is
+ * not small order. Bounded: cleared whole past the cap, which only costs a
+ * re-import.
+ */
+const _verifyKeys = new Map<string, Promise<CryptoKey | null>>();
+const VERIFY_KEY_CACHE = 4096;
+/** Whether this browser's WebCrypto does Ed25519; learned on first use. */
+let _subtleEd25519: Promise<boolean> | null = null;
+
+function subtleEd25519(): Promise<boolean> {
+  _subtleEd25519 ??= (async () => {
+    try {
+      const subtle = globalThis.crypto?.subtle;
+      if (!subtle) return false;
+      const probe = ed25519.getPublicKey(new Uint8Array(32).fill(7));
+      await subtle.importKey("raw", probe as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return _subtleEd25519;
+}
+
+function verifyKeyFor(senderDid: string, publicKey: Uint8Array): Promise<CryptoKey | null> {
+  let key = _verifyKeys.get(senderDid);
+  if (!key) {
+    if (_verifyKeys.size >= VERIFY_KEY_CACHE) _verifyKeys.clear();
+    key = (async () => {
+      try {
+        // Strict decode (canonical encoding), then refuse small order.
+        if (ed25519.Point.fromBytes(publicKey, false).isSmallOrder()) return null;
+        return await crypto.subtle.importKey("raw", publicKey as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+      } catch {
+        return null;
+      }
+    })();
+    _verifyKeys.set(senderDid, key);
+  }
+  return key;
+}
+
 export async function verifySignature(
   senderDid: string,
   sig: string,
@@ -208,6 +255,17 @@ export async function verifySignature(
 ): Promise<boolean> {
   try {
     const publicKey = didToPublicKey(senderDid);
+    const signature = unhex(sig);
+    if (signature.length !== 64) return false;
+    // WebCrypto when the browser has Ed25519: a native verify is about twenty
+    // times cheaper than the pure-JS one below, and every message, sync row
+    // and merge row pays one on the main thread. It refuses a non-canonical
+    // S as noble does; the key check above is what it lacks.
+    if (await subtleEd25519()) {
+      const key = await verifyKeyFor(senderDid, publicKey);
+      if (!key) return false;
+      return await crypto.subtle.verify({ name: "Ed25519" }, key, signature as BufferSource, utf8(content) as BufferSource);
+    }
     // `zip215: false` is load-bearing. @noble/curves defaults to ZIP215
     // (blockchain consensus) rules, which deliberately accept small-order
     // public keys: the cofactored equation [8]S*B == [8]R + [8][k]A holds for
@@ -216,7 +274,7 @@ export async function verifySignature(
     // key - and every peer can name that same did, so a did would stop
     // proving key possession. RFC8032/NIST186-5 rules reject small-order A
     // and non-canonical encodings, and reject nothing a real keypair emits.
-    return ed25519.verify(unhex(sig), utf8(content), publicKey, {
+    return ed25519.verify(signature, utf8(content), publicKey, {
       zip215: false,
     });
   } catch {
