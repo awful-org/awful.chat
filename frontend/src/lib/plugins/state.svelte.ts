@@ -386,6 +386,7 @@ export async function getCardState(
   const inflight = _building.get(cardId);
   if (inflight) return inflight;
 
+  let gaveUp = false;
   const build = (async () => {
     _missedFold.delete(cardId); // a flag from a previous (evicted) life is stale
     let built = await buildCardState(cardId, roomCode, definition);
@@ -404,6 +405,7 @@ export async function getCardState(
     // the next fold attempt trigger another build once updates stabilize.
     if (_missedFold.has(cardId)) {
       _missedFold.delete(cardId);
+      gaveUp = true;
       // A concurrent build may have already installed an entry while we were
       // reading; return that if it exists. Otherwise hand back the (known
       // slightly stale) build WITHOUT installing it: a momentarily stale
@@ -426,6 +428,12 @@ export async function getCardState(
     return await build;
   } finally {
     _building.delete(cardId);
+    // A build that gave up (updates kept landing during the read) installed
+    // nothing and told nobody, so a card that asked for it would keep the
+    // stale state it was handed. Its subscribers ask again once the build
+    // is gone. Only then: a build that failed outright would otherwise be
+    // asked for again at once, and again, for as long as storage fails.
+    if (gaveUp && !cardStates.has(cardId)) queueMicrotask(() => bumpTick(cardId));
   }
 }
 

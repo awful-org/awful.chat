@@ -62,3 +62,38 @@ describe("verifySignature on both paths", () => {
     expect(verify).not.toHaveBeenCalled();
   });
 });
+
+// WebCrypto checks without the cofactor and noble with it, so a signature its
+// own key holder made with a torsion component fails one and passes the
+// other. Every client must accept exactly what noble does, or a room's
+// history splits by browser.
+describe("verifySignature agrees with noble", () => {
+  it("accepts a signature with a torsioned R that WebCrypto alone refuses", async () => {
+    vi.resetModules();
+    const { verifySignature } = await import("./messaging");
+    const { sha512 } = await import("@noble/hashes/sha2.js");
+    const P = ed25519.Point;
+    const n = P.Fn.ORDER;
+    const T = P.fromBytes(unhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"), false);
+    const modN = (x: bigint) => ((x % n) + n) % n;
+    const le = (b: Uint8Array) => b.reduceRight((acc, v) => (acc << 8n) | BigInt(v), 0n);
+    const toLe = (x: bigint) => { const o = new Uint8Array(32); for (let i = 0; i < 32; i++) { o[i] = Number(x & 255n); x >>= 8n; } return o; };
+    const a = modN(12345678901234567890n);
+    const A = P.BASE.multiply(a);
+    const did = publicKeyToDid(A.toBytes());
+    const msg = utf8("content");
+    // Grind R = rB + T until the cofactorless equation fails, so WebCrypto refuses it.
+    for (let r = 1n; r < 64n; r++) {
+      const R = P.BASE.multiply(r).add(T).toBytes();
+      const k = modN(le(sha512(new Uint8Array([...R, ...A.toBytes(), ...msg]))));
+      const S = modN(r + k * a);
+      const sig = new Uint8Array([...R, ...toLe(S)]);
+      const key = await crypto.subtle.importKey("raw", A.toBytes() as BufferSource, { name: "Ed25519" }, false, ["verify"]);
+      if (await crypto.subtle.verify({ name: "Ed25519" }, key, sig as BufferSource, msg as BufferSource)) continue;
+      expect(ed25519.verify(sig, msg, A.toBytes(), { zip215: false })).toBe(true);
+      expect(await verifySignature(did, hex(sig), "content")).toBe(true);
+      return;
+    }
+    throw new Error("no torsioned signature that WebCrypto refuses was found");
+  });
+});

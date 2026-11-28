@@ -261,10 +261,20 @@ export async function verifySignature(
     // times cheaper than the pure-JS one below, and every message, sync row
     // and merge row pays one on the main thread. It refuses a non-canonical
     // S as noble does; the key check above is what it lacks.
+    //
+    // A yes from it is final: what it accepts, noble accepts. A no is not:
+    // it checks without the cofactor, so a signature its own key holder made
+    // with a torsion component (or from a mixed-order key) fails here but
+    // passes noble below. Taking that no as final would have peers on
+    // browsers without Ed25519 in WebCrypto keep rows the others refuse, and
+    // a room's history split by browser. So a no falls through to noble, and
+    // the accepted set is exactly noble's; only invalid signatures pay its cost.
     if (await subtleEd25519()) {
       const key = await verifyKeyFor(senderDid, publicKey);
       if (!key) return false;
-      return await crypto.subtle.verify({ name: "Ed25519" }, key, signature as BufferSource, utf8(content) as BufferSource);
+      if (await crypto.subtle.verify({ name: "Ed25519" }, key, signature as BufferSource, utf8(content) as BufferSource)) {
+        return true;
+      }
     }
     // `zip215: false` is load-bearing. @noble/curves defaults to ZIP215
     // (blockchain consensus) rules, which deliberately accept small-order
