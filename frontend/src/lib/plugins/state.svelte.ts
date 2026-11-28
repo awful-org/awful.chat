@@ -37,13 +37,20 @@ export const cardStates = new Map<string, CardStateEntry>();
 // tests that have no Svelte compiler, which is why cardStates is a plain
 // Map. Components subscribe a callback; MsgRender bridges it into its own
 // $state. Without this, a card rendered once and live votes never appeared.
-const _subscribers = new Set<() => void>();
-export function onCardStateChange(cb: () => void): () => void {
-  _subscribers.add(cb);
+//
+// A subscriber that names a card hears only that card's changes (and the
+// ones that concern every card): a chat card subscribed to them all, so one
+// live update re-ran every mounted card's state effect, and opening a room
+// whose N cards each finished building ran N x N of them.
+const _subscribers = new Map<() => void, string | undefined>();
+export function onCardStateChange(cb: () => void, onlyCardId?: string): () => void {
+  _subscribers.set(cb, onlyCardId);
   return () => _subscribers.delete(cb);
 }
-function bumpTick(): void {
-  for (const cb of _subscribers) {
+/** Tell subscribers a card changed; no cardId means any card may have. */
+function bumpTick(cardId?: string): void {
+  for (const [cb, only] of _subscribers) {
+    if (only !== undefined && cardId !== undefined && only !== cardId) continue;
     try {
       cb();
     } catch (err) {
@@ -327,7 +334,7 @@ export function foldUpdate(
   // are unordered (lamport 0) and never stored, so there is nothing to replay.
   if (!update.ephemeral && entry.last && foldComparator(update, entry.last) < 0) {
     cardStates.delete(cardId);
-    bumpTick();
+    bumpTick(cardId);
     return undefined;
   }
 
@@ -345,7 +352,7 @@ export function foldUpdate(
     // one re-rendered every mounted plugin surface in the app for nothing.
     const changed = next !== entry.state;
     entry.state = next;
-    if (changed) bumpTick();
+    if (changed) bumpTick(cardId);
     if (!update.ephemeral) {
       entry.last = {
         lamport: update.lamport,
@@ -411,7 +418,7 @@ export async function getCardState(
     const existing = cardStates.get(cardId);
     if (existing) return existing.state;
     cardStates.set(cardId, built);
-    bumpTick();
+    bumpTick(cardId);
     return built.state;
   })();
   _building.set(cardId, build);

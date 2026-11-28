@@ -150,3 +150,24 @@ describe("a room full of one member's app cards", () => {
     expect(cardStates.has(theirs.id)).toBe(false);
   });
 });
+
+// A chat card subscribes for its own card only. Every card building on room
+// open used to wake every mounted card, K x K state effects for K cards.
+describe("card-scoped change notifications", () => {
+  it("a subscriber that names a card hears only that card, and global ticks", async () => {
+    const rows = [appCard(VICTIM), appCard(VICTIM), appCard(VICTIM)];
+    await bulkPutMessages(rows);
+    const heard = new Map<string, number>();
+    const offs = rows.map((r) => onCardStateChange(() => heard.set(r.id, (heard.get(r.id) ?? 0) + 1), r.id));
+    let all = 0;
+    const offAll = onCardStateChange(() => (all += 1));
+    for (const r of rows) await getCardState(r.id, ROOM, app);
+    for (const r of rows) expect(heard.get(r.id)).toBe(1);
+    expect(all).toBe(rows.length);
+    const { touchCardStates } = await import("./state.svelte");
+    touchCardStates();
+    for (const r of rows) expect(heard.get(r.id)).toBe(2);
+    offs.forEach((off) => off());
+    offAll();
+  });
+});

@@ -654,7 +654,7 @@
     // and file message meant one vote anywhere woke hundreds of callbacks
     // in a long scrollback.
     if (msg.type !== MessageType.PluginCard) return;
-    return onCardStateChange(() => (cardStateTickLocal += 1));
+    return onCardStateChange(() => (cardStateTickLocal += 1), msg.id);
   });
 
   // One host per (plugin, room), like PluginCallTileView/PluginWidgetBox: a
