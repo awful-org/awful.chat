@@ -34,6 +34,8 @@ export interface SidebarVoicePerson {
   avatarUrl?: string | null;
   speaking: boolean;
   muted: boolean;
+  /** Hears nothing from the call, as the call view's tiles show it. */
+  deafened: boolean;
   /** What they say they are doing, as badges after their name. */
   badges?: CallBadges;
   /** This user: listed like the others, but with no menu (nothing to DM or block). */

@@ -23,6 +23,7 @@ const person = (m: VoiceOccupant): SidebarVoicePerson => ({
   avatarUrl: null,
   speaking: m.peerId === "pCarol",
   muted: m.peerId === "pBob",
+  deafened: false,
 });
 const follow = (mode: RoomNotifyMode = "all") => () => ({ mode, own: null });
 
