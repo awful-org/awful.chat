@@ -68,6 +68,7 @@
     Hash,
     MessageCircle,
     MicOff,
+    HeadphoneOff,
     Monitor,
     PanelLeftClose,
     PanelLeftOpen,
@@ -1743,6 +1744,10 @@
     {#if person.muted}
       <MicOff class="ml-0.5 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
       <span class="sr-only">, muted</span>
+    {/if}
+    {#if person.deafened}
+      <HeadphoneOff class="ml-0.5 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+      <span class="sr-only">, deafened</span>
     {/if}
   </span>
 {/snippet}

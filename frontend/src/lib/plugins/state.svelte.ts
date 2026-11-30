@@ -37,13 +37,20 @@ export const cardStates = new Map<string, CardStateEntry>();
 // tests that have no Svelte compiler, which is why cardStates is a plain
 // Map. Components subscribe a callback; MsgRender bridges it into its own
 // $state. Without this, a card rendered once and live votes never appeared.
-const _subscribers = new Set<() => void>();
-export function onCardStateChange(cb: () => void): () => void {
-  _subscribers.add(cb);
+//
+// A subscriber that names a card hears only that card's changes (and the
+// ones that concern every card): a chat card subscribed to them all, so one
+// live update re-ran every mounted card's state effect, and opening a room
+// whose N cards each finished building ran N x N of them.
+const _subscribers = new Map<() => void, string | undefined>();
+export function onCardStateChange(cb: () => void, onlyCardId?: string): () => void {
+  _subscribers.set(cb, onlyCardId);
   return () => _subscribers.delete(cb);
 }
-function bumpTick(): void {
-  for (const cb of _subscribers) {
+/** Tell subscribers a card changed; no cardId means any card may have. */
+function bumpTick(cardId?: string): void {
+  for (const [cb, only] of _subscribers) {
+    if (only !== undefined && cardId !== undefined && only !== cardId) continue;
     try {
       cb();
     } catch (err) {
@@ -327,7 +334,7 @@ export function foldUpdate(
   // are unordered (lamport 0) and never stored, so there is nothing to replay.
   if (!update.ephemeral && entry.last && foldComparator(update, entry.last) < 0) {
     cardStates.delete(cardId);
-    bumpTick();
+    bumpTick(cardId);
     return undefined;
   }
 
@@ -345,7 +352,7 @@ export function foldUpdate(
     // one re-rendered every mounted plugin surface in the app for nothing.
     const changed = next !== entry.state;
     entry.state = next;
-    if (changed) bumpTick();
+    if (changed) bumpTick(cardId);
     if (!update.ephemeral) {
       entry.last = {
         lamport: update.lamport,
@@ -379,6 +386,7 @@ export async function getCardState(
   const inflight = _building.get(cardId);
   if (inflight) return inflight;
 
+  let gaveUp = false;
   const build = (async () => {
     _missedFold.delete(cardId); // a flag from a previous (evicted) life is stale
     let built = await buildCardState(cardId, roomCode, definition);
@@ -397,6 +405,7 @@ export async function getCardState(
     // the next fold attempt trigger another build once updates stabilize.
     if (_missedFold.has(cardId)) {
       _missedFold.delete(cardId);
+      gaveUp = true;
       // A concurrent build may have already installed an entry while we were
       // reading; return that if it exists. Otherwise hand back the (known
       // slightly stale) build WITHOUT installing it: a momentarily stale
@@ -411,7 +420,7 @@ export async function getCardState(
     const existing = cardStates.get(cardId);
     if (existing) return existing.state;
     cardStates.set(cardId, built);
-    bumpTick();
+    bumpTick(cardId);
     return built.state;
   })();
   _building.set(cardId, build);
@@ -419,6 +428,12 @@ export async function getCardState(
     return await build;
   } finally {
     _building.delete(cardId);
+    // A build that gave up (updates kept landing during the read) installed
+    // nothing and told nobody, so a card that asked for it would keep the
+    // stale state it was handed. Its subscribers ask again once the build
+    // is gone. Only then: a build that failed outright would otherwise be
+    // asked for again at once, and again, for as long as storage fails.
+    if (gaveUp && !cardStates.has(cardId)) queueMicrotask(() => bumpTick(cardId));
   }
 }
 

@@ -572,6 +572,7 @@
               avatarUrl: self.avatarUrl ?? null,
               speaking: speakers.speaking.has(selfSpeakerId),
               muted: transportState.muted,
+              deafened: transportState.deafened,
               badges: callBadges(ownCallStatus()),
             }
           : {
@@ -579,6 +580,7 @@
               ...describeCallPeer(code, m.peerId),
               speaking: speakers.speaking.has(m.peerId),
               muted: !!transportState.callPeerStates.get(m.peerId)?.muted,
+              deafened: !!transportState.callPeerStates.get(m.peerId)?.deafened,
               badges: callBadges(peerCallStatus(m.peerId, peerIdToDid(m.peerId), code)),
             }
     );

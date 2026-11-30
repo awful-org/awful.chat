@@ -2,7 +2,7 @@ import * as mediasoup from "mediasoup";
 import { WebSocketServer, WebSocket } from "ws";
 import { IncomingMessage } from "http";
 import { envInteger } from "./config";
-import { clientKey, loadAdmissionConfig, originAllowed, PendingSockets } from "./admission";
+import { clientKey, JoinedSockets, loadAdmissionConfig, originAllowed, PendingSockets } from "./admission";
 import { JOIN_TIMEOUT_MS, newJoinNonce, verifyJoin, verifyRoomAdmission } from "./auth";
 import { describeClose, holdsForResume, sweepHeartbeatConnection, type EndedBy, type HeartbeatSocket } from "./heartbeat";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -117,6 +117,8 @@ interface MSConsumeFailed {
   type: "ms:consume-failed";
   requestId: string;
   producerId: string;
+  /** Set when the stream is fine but this session has no recv transport. */
+  reason?: "no-transport";
 }
 interface MSNewProducer {
   type: "ms:new-producer";
@@ -200,6 +202,20 @@ interface MSDiagUnavailable {
   reason: "disabled" | "rate-limited";
 }
 
+// Client -> server: is this socket still answering? The client asks when it
+// comes back to the foreground or a request of its own went unanswered: a
+// socket the network dropped without either side seeing a close (a phone
+// changing networks, or one asleep) still reads as open in the browser, and
+// only an answer tells the two apart.
+interface MSPing {
+  type: "ms:ping";
+  requestId: string;
+}
+interface MSPong {
+  type: "ms:pong";
+  requestId: string;
+}
+
 // Envelope sent by the client over this WebSocket connection.
 // All messages from client arrive as: { type: "join" } or { type: "ms:*", ... }
 // `resume` is the token the SFU handed this client at its last join or
@@ -218,7 +234,8 @@ type ClientMsg =
   | MSCloseProducer
   | MSResumeConsumer
   | MSSetLayers
-  | MSDiag;
+  | MSDiag
+  | MSPing;
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
 
@@ -296,6 +313,10 @@ interface PeerState {
   // Set while the socket is gone and the session waits RESUME_GRACE_MS for
   // a resume; when it fires, the peer leaves as it would have at once.
   detachTimer: NodeJS.Timeout | null;
+  // Gives back this session's place in its client's joined-socket count
+  // (JoinedSockets). Held by the session, not its socket: a session waiting
+  // for a resume keeps its room and ports, so it keeps its place too.
+  releaseJoined: () => void;
 }
 
 // ── Resource ceilings ─────────────────────────────────────────────────────────
@@ -562,6 +583,7 @@ function resumeSession(
   send(ws, {
     type: "auth:resumed",
     resumeToken: peer.resumeToken,
+    answersPing: true,
     peers: [...room.keys()].filter((id) => id !== peer.peerId),
     producers: roomProducers(room, peer.peerId),
     own: [...peer.producers.keys()],
@@ -570,6 +592,14 @@ function resumeSession(
     // reached us, and goes on forwarding to nobody until the client closes
     // it against this list.
     consuming: [...peer.consumersByProducerId.keys()],
+    // The transports this session still has. One reaped while the socket
+    // was down (it never connected, or its ICE failed) was announced with
+    // an ms:error that reached nobody, and the client would go on sending
+    // on it requests no one answers.
+    transports: [
+      ...(peer.sendTransport ? ["send"] : []),
+      ...(peer.recvTransport ? ["recv"] : []),
+    ],
   });
   console.log(`[sfu] peer ${peer.peerId} resumed its session in room ${peer.roomCode}`);
 }
@@ -882,7 +912,12 @@ async function handleCreateTransport(
     }
   });
   transport.on("dtlsstatechange", (dtlsState) => {
-    if (dtlsState === "failed" || dtlsState === "closed") {
+    if (dtlsState === "connected") {
+      // The handshake completed: this transport can carry media, and no
+      // longer needs the timer that reaps one that never does.
+      const current = msg.direction === "send" ? peer.sendTransport : peer.recvTransport;
+      if (current === transport) clearTransportReapTimer(peer, msg.direction);
+    } else if (dtlsState === "failed" || dtlsState === "closed") {
       reapTransport(peer, msg.direction, transport, "transport-timeout");
     }
   });
@@ -959,9 +994,10 @@ async function handleConnectTransport(
 
   await transport.connect({ dtlsParameters: msg.dtlsParameters });
   peer.connectedTransports.add(msg.direction);
-  // The transport proved it can complete a handshake; it no longer needs the
-  // reap timer that exists to close it if this never happened.
-  clearTransportReapTimer(peer, msg.direction);
+  // The reap timer stays armed: connect() resolves on whatever parameters the
+  // client sent, and a client that never completes ICE and DTLS would
+  // otherwise hold its ports for as long as its socket stays open. It is
+  // cleared when the DTLS handshake actually completes (createTransport).
 }
 
 async function handleProduce(peer: PeerState, msg: MSProduce): Promise<void> {
@@ -1138,6 +1174,16 @@ async function handleSetLayers(peer: PeerState, msg: MSSetLayers): Promise<void>
 async function handleConsume(peer: PeerState, msg: MSConsume): Promise<void> {
   if (!peer.recvTransport) {
     console.warn(`[sfu] consume: no recv transport for peer ${peer.peerId}`);
+    // Answered, so the client does not wait out its timeout. Its transport
+    // went without it hearing (reaped while its socket was down), and
+    // "no-transport" tells it to build a new one rather than take the
+    // stream for ended.
+    send(peer.ws, {
+      type: "ms:consume-failed",
+      requestId: msg.requestId,
+      producerId: msg.producerId,
+      reason: "no-transport",
+    } as MSConsumeFailed);
     return;
   }
 
@@ -1236,23 +1282,40 @@ async function handleConsume(peer: PeerState, msg: MSConsume): Promise<void> {
       return;
     }
 
-    consumer = await peer.recvTransport.consume({
-      producerId: msg.producerId,
-      rtpCapabilities: msg.rtpCapabilities,
-      // Created paused (finding 3): the recv transport's DTLS handshake is
-      // not guaranteed to be done yet, and RTP forwarded before it completes
-      // is discarded - including the producer's next keyframe, which for a
-      // screen share on static content can be tens of seconds away. The
-      // client asks for ms:resume-consumer once its side of consume()
-      // resolves; mediasoup requests a fresh keyframe on resume, so the
-      // first frame the decoder ever sees is always an IDR.
-      paused: true,
-      // A camera tile that needs less than the top starts on its level.
-      // Ignored by mediasoup for anything without levels.
-      ...(spatialLayerOf(msg.spatialLayer) !== undefined
-        ? { preferredLayers: { spatialLayer: spatialLayerOf(msg.spatialLayer)! } }
-        : {}),
-    });
+    try {
+      consumer = await peer.recvTransport.consume({
+        producerId: msg.producerId,
+        rtpCapabilities: msg.rtpCapabilities,
+        // Created paused (finding 3): the recv transport's DTLS handshake is
+        // not guaranteed to be done yet, and RTP forwarded before it completes
+        // is discarded - including the producer's next keyframe, which for a
+        // screen share on static content can be tens of seconds away. The
+        // client asks for ms:resume-consumer once its side of consume()
+        // resolves; mediasoup requests a fresh keyframe on resume, so the
+        // first frame the decoder ever sees is always an IDR.
+        paused: true,
+        // A camera tile that needs less than the top starts on its level.
+        // Ignored by mediasoup for anything without levels.
+        ...(spatialLayerOf(msg.spatialLayer) !== undefined
+          ? { preferredLayers: { spatialLayer: spatialLayerOf(msg.spatialLayer)! } }
+          : {}),
+      });
+    } catch (err) {
+      // The producer closed after canConsume, or the transport went with
+      // the session: answer this one request, as above, so the client does
+      // not wait out its timeout and take the silence for a dead socket.
+      console.warn(`[sfu] consume of ${msg.producerId} failed for peer ${peer.peerId}:`, err);
+      // The transport going is not the stream ending: the client builds a
+      // new one and asks again, rather than taking the tile down.
+      const transportGone = !peer.recvTransport || peer.recvTransport.closed;
+      send(peer.ws, {
+        type: "ms:consume-failed",
+        requestId: msg.requestId,
+        producerId: msg.producerId,
+        ...(transportGone ? { reason: "no-transport" } : {}),
+      } as MSConsumeFailed);
+      return;
+    }
   } finally {
     peer.consumersInFlight--;
   }
@@ -1421,6 +1484,7 @@ function handleCloseProducer(peer: PeerState, msg: MSCloseProducer): void {
 
 function handlePeerLeft(peer: PeerState): void {
   clearDetachTimer(peer);
+  peer.releaseJoined();
   const room = rooms.get(peer.roomCode);
   if (!room) return;
 
@@ -1725,6 +1789,7 @@ const BACKPRESSURE_DEADLINE_MS = HEARTBEAT_INTERVAL_MS * 2;
 // unjoined - see sfu/admission.ts. Read once at boot, like everything above.
 const ADMISSION = loadAdmissionConfig();
 const pendingSockets = new PendingSockets(ADMISSION);
+const joinedSockets = new JoinedSockets(ADMISSION);
 
 async function main(): Promise<void> {
   worker = await mediasoup.createWorker({
@@ -1819,9 +1884,8 @@ async function main(): Promise<void> {
     // A socket that has not joined yet is counted against its client until
     // it joins or goes away. Each one is allowed JOIN_TIMEOUT_MS, and there
     // was no limit on how many one address could hold at once.
-    const releasePending = pendingSockets.tryAcquire(
-      clientKey(ADMISSION, req.socket.remoteAddress, req.headers["x-forwarded-for"]),
-    );
+    const admissionKey = clientKey(ADMISSION, req.socket.remoteAddress, req.headers["x-forwarded-for"]);
+    const releasePending = pendingSockets.tryAcquire(admissionKey);
     if (!releasePending) {
       // 1013: try again later. The client's own reconnect backoff does that.
       ws.close(1013, "Too many unjoined connections");
@@ -1921,6 +1985,21 @@ async function main(): Promise<void> {
         clearTimeout(joinTimer);
         // Authenticated: no longer an anonymous pending socket.
         releasePending();
+        // But still counted against its client: anyone can make up a room, so
+        // without this one address could take every room and RTC port on the
+        // instance (see JoinedSockets).
+        const releaseJoined = joinedSockets.tryAcquire(admissionKey);
+        if (!releaseJoined) {
+          console.warn("[sfu] joined-socket ceiling reached for one client; refusing a join");
+          send(ws, { type: "ms:error", reason: "server-full" });
+          ws.close(1013, "Too many video sessions from this address");
+          return;
+        }
+        // Until a session takes it over, the place belongs to this socket.
+        let joinedTaken = false;
+        ws.once("close", () => {
+          if (!joinedTaken) releaseJoined();
+        });
 
         const existingRoom = rooms.get(joinMsg.roomCode);
         if (!existingRoom && routers.size >= MAX_ROOMS) {
@@ -1950,6 +2029,11 @@ async function main(): Promise<void> {
           // socket may still read OPEN here (half-open, nothing told us), but
           // the one client that holds the token has already given up on it.
           peer = oldPeer;
+          // The session moves to this socket's place and gives back its old one.
+          const previousPlace = oldPeer.releaseJoined;
+          oldPeer.releaseJoined = releaseJoined;
+          joinedTaken = true;
+          previousPlace();
           resumeSession(oldPeer, ws, existingRoom!);
           return;
         }
@@ -2019,7 +2103,9 @@ async function main(): Promise<void> {
           lastDiagAt: 0,
           resumeToken: newResumeToken(),
           detachTimer: null,
+          releaseJoined,
         };
+        joinedTaken = true;
         const room = getOrCreateRoom(joinMsg.roomCode);
         if (oldPeer) {
           // The previous session failed a liveness probe, so its media is
@@ -2057,11 +2143,17 @@ async function main(): Promise<void> {
           clearTransportReapTimer(oldPeer, "send");
           clearTransportReapTimer(oldPeer, "recv");
           clearDetachTimer(oldPeer);
+          // Ended here rather than through handlePeerLeft.
+          oldPeer.releaseJoined();
           (oldPeer.ws as unknown as { endedBy?: EndedBy }).endedBy = "replaced";
           oldPeer.ws.terminate();
         }
         room.set(peer.peerId, peer);
-        send(ws, { type: "auth:joined", resumeToken: peer.resumeToken });
+        // `answersPing`: this SFU answers ms:ping and holds a session its
+        // client closed as unanswered (UNANSWERED_CLOSE_CODE). A client
+        // only takes silence for a dead socket from one that says so: an
+        // older SFU answers no ping and ends a session closed that way.
+        send(ws, { type: "auth:joined", resumeToken: peer.resumeToken, answersPing: true });
 
         // Send existing producers to the newly joined peer so it can consume them
         for (const { peerId: existingPeerId, producerId, source } of roomProducers(room, peer.peerId)) {
@@ -2118,6 +2210,9 @@ async function main(): Promise<void> {
             break;
           case "ms:diag":
             await handleDiag(peer, msg as MSDiag);
+            break;
+          case "ms:ping":
+            send(ws, { type: "ms:pong", requestId: (msg as MSPing).requestId } as MSPong);
             break;
           default:
             console.warn("[sfu] unknown message type:", (msg as any).type);
