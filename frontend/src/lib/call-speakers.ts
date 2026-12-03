@@ -20,8 +20,7 @@ import {
   updateSpeakerTracks,
 } from "$lib/speakers.svelte";
 import { selfId, transportState } from "$lib/transport/transport.svelte";
-import { callPipPanel } from "$lib/call-pip.svelte";
-import { exitBrowserPip } from "$lib/call-spotlight.svelte";
+import { browserPipEndsOnTabReturn, exitBrowserPip } from "$lib/call-spotlight.svelte";
 
 /**
  * Hand the analyser whoever is currently in the call.
@@ -61,7 +60,8 @@ let watching = false;
 
 /**
  * Resume the audio context when the tab comes back, and close the browser PiP
- * the tab switch opened - the call is on screen again.
+ * the tab switch opened - the call is on screen again. One opened by hand
+ * stays unless the tab came back on the call's own view.
  *
  * Idempotent, and never removed: it is one listener for the life of the page,
  * and two shells that both mount would otherwise register two.
@@ -72,7 +72,8 @@ export function watchVisibilityForCall(): void {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !transportState.inCall) return;
     resumeAudioContextOnVisibilityChange();
-    if (callPipPanel.browserPip) void exitBrowserPip();
+    const onCallView = transportState.uiRoomCode === transportState.callRoomCode;
+    if (browserPipEndsOnTabReturn(onCallView)) void exitBrowserPip();
   });
 }
 

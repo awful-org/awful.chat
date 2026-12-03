@@ -86,6 +86,7 @@
     showPluginError,
   } from "$lib/plugins/plugin-errors.svelte";
   import PluginErrorRow from "./PluginErrorRow.svelte";
+  import TypingIndicator from "./TypingIndicator.svelte";
   import GifPicker from "./GifPicker.svelte";
   import GifImage from "./GifImage.svelte";
   import EmojiPickerPopup from "./EmojiPickerPopup.svelte";
@@ -171,7 +172,13 @@
     blockPerson,
     unblockPerson,
   } from "$lib/transport/dm.svelte";
-  import { TypingAnnouncer, typingKey, typingLine } from "$lib/typing";
+  import {
+    TypingAnnouncer,
+    nextTypingAnnouncement,
+    typingKey,
+    typingLine,
+    typingParts,
+  } from "$lib/typing";
   import { typersIn, typingPrefs } from "$lib/typing.svelte";
   import { mailboxPrefs } from "$lib/transport/mailbox.svelte";
   import { joinCall } from "$lib/transport/call.svelte";
@@ -2313,8 +2320,17 @@
     return () => untrack(stopTyping);
   });
 
-  const typingText = $derived(
-    typingLine(typersIn(typingKey(roomCode, channel)).map((did) => displayNameFor(did)))
+  /** Where this conversation's typers are tracked: the room, or its channel. */
+  const typingRoom = $derived(typingKey(roomCode, channel));
+  const typingNames = $derived(typersIn(typingRoom).map((did) => displayNameFor(did)));
+  /** The line under the chat, names set apart. */
+  const typingPieces = $derived(typingParts(typingNames));
+  /** The same words as plain text, for the live region. */
+  const typingText = $derived(typingLine(typingNames));
+  /** What the live region says: the words when typing starts, then quiet. */
+  let typingAnnounced = { room: "", text: "" };
+  const typingSpoken = $derived.by(
+    () => (typingAnnounced = nextTypingAnnouncement(typingAnnounced, typingRoom, typingText)).text
   );
 
   /** What a reply should QUOTE.
@@ -3781,6 +3797,14 @@
           <PluginErrorRow {entry} />
         {/each}
       </div>
+      <!-- The typing line's strip: 24px under the list, always there, typing
+           or not, so the line coming and going never moves a message. Out of
+           the scrolled content, so it shows wherever the reader is in the
+           history. px-4 lines it up with the list's and the composer's
+           inner edge, and the strip itself keeps it clear of the input. -->
+      <div class="flex h-6 shrink-0 items-center px-4">
+        <TypingIndicator parts={typingPieces} />
+      </div>
       {#if settlingCover}
         <div
           class="absolute inset-0 z-20 flex flex-col justify-end gap-5 overflow-hidden bg-background px-6 pb-4"
@@ -3808,8 +3832,19 @@
     {/if}
   </div>
 
+  <!-- Who is typing, for a screen reader: always mounted, so it is read
+       once, politely, and the line's dots (aria-hidden) never. Only when
+       typing starts (nextTypingAnnouncement): a busy room is not a running
+       commentary. -->
+  <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+    {typingSpoken}
+  </p>
+
   {#if !autoScroll && visibleMessages.length > 0}
-    <div class="flex justify-center -mt-10 relative z-10 mb-2">
+    <!-- Over the bottom of the list, clear of the typing strip below it:
+         -mt-16 and mb-8 add up to the pill's own height, so it takes no
+         room, and its foot sits 8px above the strip. -->
+    <div class="flex justify-center -mt-16 relative z-10 mb-8">
       <Button
         variant="secondary"
         size="sm"
@@ -3969,22 +4004,6 @@
   <div
     class="relative border-t border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] min-h-18.75 bg-background"
   >
-    {#if typingText}
-      <!-- In the composer's top padding, so it never moves the chat. -->
-      <p
-        class="pointer-events-none absolute inset-x-4 top-0 flex h-4 items-center gap-1.5 font-mono text-[11px] text-muted-foreground"
-      >
-        <span class="inline-flex shrink-0 gap-0.5" aria-hidden="true">
-          {#each [0, 1, 2] as i (i)}
-            <span
-              class="size-1 rounded-full bg-current motion-safe:animate-pulse"
-              style="animation-delay: {i * 200}ms"
-            ></span>
-          {/each}
-        </span>
-        <span class="truncate">{typingText}</span>
-      </p>
-    {/if}
     <form
       onsubmit={(e) => {
         e.preventDefault();

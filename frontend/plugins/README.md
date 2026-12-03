@@ -481,7 +481,8 @@ should pause for everyone, exactly like an in-card button. The shape:
 onPrevious?, pipVideo? }`. `pipVideo` is the `<video>` the browser should
 float when it enters picture-in-picture on its own (Chromium does on a tab
 switch while media plays); a call in progress keeps its spotlight as the
-target. For a button, `host.pictureInPicture(video)` opens the browser's
+target. That only happens for someone who turned on automatic
+picture-in-picture in settings, which is off by default. For a button, `host.pictureInPicture(video)` opens the browser's
 own floating window from a click and resolves false where there is no API
 (Firefox has only its hover toggle). Both are for media the plugin renders
 itself: nobody but the browser can float a video inside a cross-origin

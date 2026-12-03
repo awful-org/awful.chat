@@ -16,6 +16,8 @@
     panelHeight,
     panelWidth,
     callPipPanel,
+    callPipPanelShown,
+    closeCallPipPanel,
     defaultPanelPosition,
     clampPanelToViewport,
   } from "$lib/call-pip.svelte";
@@ -30,6 +32,7 @@
     browserPipSupported,
     enterBrowserPip,
     exitBrowserPip,
+    settleCallPip,
   } from "$lib/call-spotlight.svelte";
   import { pipLayoutVideo } from "$lib/call-pip-layout";
   import { VIDEO_UNAVAILABLE_REASON, videoUnavailable } from "$lib/call-media-e2ee";
@@ -84,16 +87,23 @@
     }
   });
 
-  // A close lasts for this visit away from the call: going back to the call's
-  // room, or the call ending, brings the panel back next time.
-  $effect(() => {
-    if (
-      !transportState.inCall ||
-      transportState.uiRoomCode === transportState.callRoomCode
-    ) {
-      callPipPanel.dismissed = false;
-    }
+  // Whether the call's own view is on screen. The panel only ever floats
+  // when it is not.
+  const view = $derived({
+    inCall: transportState.inCall,
+    onCallView: transportState.uiRoomCode === transportState.callRoomCode,
   });
+
+  // A close, or a panel opened by hand, lasts for this visit away from the
+  // call: going back to the call's room, or the call ending, resets it.
+  // Coming back to the call's view also closes a browser window: the call
+  // is on screen again.
+  $effect(() => {
+    settleCallPip(view);
+  });
+
+  // Automatic with the setting on; otherwise only once asked for by hand.
+  const shown = $derived(callPipPanelShown(displayPrefs.callPip, view));
 
   const isSpeaking = $derived(
     spotlightTile && speakers.speaking.has(spotlightTile.peerId)
@@ -114,7 +124,7 @@
 <svelte:window onresize={clampToViewport} />
 
 
-{#if displayPrefs.callPip && transportState.inCall && transportState.uiRoomCode !== transportState.callRoomCode && !callPipPanel.dismissed}
+{#if shown}
   <!--
     z-50 is the app's chrome layer, shared with context menus and dialogs.
     The panel floats over the call without stealing focus the way a modal would.
@@ -243,7 +253,7 @@
           <button
             {...props}
             type="button"
-            onclick={() => (callPipPanel.dismissed = true)}
+            onclick={closeCallPipPanel}
             aria-label="Close call panel"
             class="inline-flex size-8 [@media(pointer:coarse)]:size-10 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
           >

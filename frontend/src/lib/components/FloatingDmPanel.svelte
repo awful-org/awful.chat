@@ -18,7 +18,12 @@
     sendDirectMessage,
     sendDmTyping,
   } from "$lib/transport/dm.svelte";
-  import { TypingAnnouncer } from "$lib/typing";
+  import {
+    TypingAnnouncer,
+    nextTypingAnnouncement,
+    typingParts,
+    type TypingPart,
+  } from "$lib/typing";
   import { typersIn, typingPrefs } from "$lib/typing.svelte";
   import { mailboxPrefs } from "$lib/transport/mailbox.svelte";
   import { displayPrefs } from "$lib/display-prefs.svelte";
@@ -36,6 +41,8 @@
     type EmojiSuggestion,
   } from "$lib/emoji-autocomplete";
   import MsgRender from "./MsgRender.svelte";
+  import TypingDots from "./TypingDots.svelte";
+  import TypingIndicator from "./TypingIndicator.svelte";
   import { MessageType, type Message } from "$lib/types/message";
   import { dmReceiptIds } from "$lib/dm-receipt";
 
@@ -174,6 +181,22 @@
   // announced to, even once the panel has moved on to someone else.
   const typing = new TypingAnnouncer<string>(sendDmTyping);
   const peerTyping = $derived(!!dmPanel.roomCode && typersIn(dmPanel.roomCode).length > 0);
+  /** The line under the list, as the chat pane says it; "typing…" with no name known. */
+  const typingPieces = $derived<TypingPart[] | null>(
+    peerTyping
+      ? dmPanel.peerName
+        ? typingParts([dmPanel.peerName])
+        : [{ text: "typing…", name: false }]
+      : null
+  );
+  const typingText = $derived(typingPieces?.map((p) => p.text).join("") ?? null);
+  /** What the live region says: the words when typing starts, then quiet. */
+  let typingAnnounced = { room: "", text: "" };
+  const typingSpoken = $derived.by(
+    () =>
+      (typingAnnounced = nextTypingAnnouncement(typingAnnounced, dmPanel.roomCode ?? "", typingText))
+        .text
+  );
 
   /** A message request stays silent until accepted, as it does in the view. */
   function noteDraftTyping(): void {
@@ -273,8 +296,12 @@
         <span class="truncate text-xs font-medium">
           {dmPanel.peerName || "Direct message"}
         </span>
-        {#if peerTyping}
-          <span class="truncate text-[10px] text-muted-foreground">typing…</span>
+        {#if peerTyping && dmPanel.minimized}
+          <!-- Collapsed to the bar there is no list, so no typing strip. -->
+          <span class="flex items-center gap-1 text-[10px] text-muted-foreground">
+            <TypingDots />
+            <span class="truncate">typing…</span>
+          </span>
         {/if}
       </span>
 
@@ -318,6 +345,12 @@
         {/snippet}
       </Tip>
     </div>
+
+    <!-- Always mounted, minimized too, so "is typing" is read once, when it
+         starts (nextTypingAnnouncement), and the dots never. -->
+    <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {typingSpoken}
+    </p>
 
     {#if !dmPanel.minimized}
       <div
@@ -367,6 +400,12 @@
             />
           {/each}
         {/if}
+      </div>
+      <!-- The typing strip, as in the chat pane: 24px under the list, always
+           there, so the line never moves a message; px-2 is the list's and
+           the composer's inner edge. -->
+      <div class="flex h-6 shrink-0 items-center px-2">
+        <TypingIndicator parts={typingPieces} />
       </div>
 
       {#if inboxWarning}<p role="status" class="border-t border-border bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground">{inboxWarning}</p>{/if}

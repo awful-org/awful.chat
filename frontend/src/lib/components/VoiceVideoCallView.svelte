@@ -67,7 +67,7 @@
   import { latestWatched } from "$lib/watch-presence";
   import { requestReturnToCall } from "$lib/ui-state.svelte";
   import { callPipPanel } from "$lib/call-pip.svelte";
-  import { browserPipSupported, enterBrowserPip, exitBrowserPip } from "$lib/call-spotlight.svelte";
+  import { browserPipSupported, callPipOpen, enterBrowserPip, exitBrowserPip, toggleCallPip } from "$lib/call-spotlight.svelte";
   import { spotlightStore } from "$lib/call-spotlight.svelte";
   import {
     closePopout,
@@ -1758,9 +1758,17 @@ import {
     else popOut(tile);
   }
 
-  async function toggleBrowserPiP(): Promise<void> {
-    if (callPipPanel.browserPip) await exitBrowserPip();
-    else await enterBrowserPip(() => {});
+  // The stage's PiP button: works whatever the automatic setting says
+  // (toggleCallPip). Clicking the picture leads back here once you have left
+  // the call's view; while on it there is nowhere to go.
+  function toggleStagePip(): void {
+    void toggleCallPip({
+      onReturn: () => {
+        if (transportState.uiRoomCode !== transportState.callRoomCode) requestReturnToCall();
+      },
+      onCallView: true,
+      notify: (message) => _transport.announce({ type: "app-warning", message }),
+    });
   }
 
   // ── Visibility conditions ─────────────────────────────────────────────────
@@ -1835,21 +1843,21 @@ import {
      out, picture in picture. Over the stage's top-right corner, or in the bar
      on a phone, whose Layout button has that corner. -->
 {#snippet stageButtons(button: string, icon: string)}
-  {#if browserPipSupported()}
-    <Tip text={callPipPanel.browserPip ? "Exit picture in picture" : "Picture in picture"}>
-      {#snippet children(props)}
-        <button
-          {...props}
-          type="button"
-          onclick={toggleBrowserPiP}
-          aria-label={callPipPanel.browserPip ? "Exit picture in picture" : "Picture in picture"}
-          class="{button} {callPipPanel.browserPip ? 'text-primary' : 'text-zinc-300'}"
-        >
-          <PictureInPicture2 class={icon} />
-        </button>
-      {/snippet}
-    </Tip>
-  {/if}
+  <!-- Always offered: the browser's own window where there is one, the
+       in-app panel where not (Firefox), so it never depends on the setting. -->
+  <Tip text={callPipOpen() ? "Exit picture in picture" : "Picture in picture"}>
+    {#snippet children(props)}
+      <button
+        {...props}
+        type="button"
+        onclick={toggleStagePip}
+        aria-label={callPipOpen() ? "Exit picture in picture" : "Picture in picture"}
+        class="{button} {callPipOpen() ? 'text-primary' : 'text-zinc-300'}"
+      >
+        <PictureInPicture2 class={icon} />
+      </button>
+    {/snippet}
+  </Tip>
   {#if spotlightPopped || spotlightPoppable}
     <Tip text={spotlightPopped ? "Bring back into the call" : "Pop out"}>
       {#snippet children(props)}
