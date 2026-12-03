@@ -30,8 +30,10 @@ service is exactly that server, so the page has to say plainly:
 
 - Text, DMs, files and voice: never readable by the host. They are
   end-to-end encrypted between peers and never pass through the SFU.
-- Camera and screen share: visible to the host. An SFU decrypts media to route
-  it. This is the one honest exception and it stays one.
+- Camera and screen share: not visible to the host. They are end-to-end
+  encrypted in the browser and the SFU forwards frames it cannot open. The
+  SFU still sees who is in each call, from which address, when, for how long,
+  and how much each person sends (see design/video-e2ee.md).
 - Metadata the relay holds: peerIds, room codes registered for rendezvous,
   client IP addresses, sealed mailbox blobs, and telemetry only if the tenant
   turned it on and the user opted in.
@@ -211,7 +213,7 @@ The three things that actually cause maintenance, designed out early:
 
 ## Abuse and legal exposure
 
-The part nobody budgets for. The host cannot read chat but can see video and
+The part nobody budgets for. The host cannot read chat or see video but
 holds the metadata above. Once public, there will be takedown demands and
 law-enforcement requests. Before the first paying customer:
 

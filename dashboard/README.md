@@ -12,8 +12,7 @@ runtime config and no telemetry of its own. It is not deployed.
 **Never expose this console on the public internet.**
 
 It holds a relay admin token and it renders full peer ids. An SFU log also
-carries room codes in clear, and a room code is a room's only membership
-secret. Run the console on your own machine. Point it at a relay over HTTPS.
+shows which peers were in which call and when. Run the console on your own machine. Point it at a relay over HTTPS.
 Close the tab when you finish.
 
 The console's own output is safe to share. A bundle carries opaque room refs and

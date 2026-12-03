@@ -927,6 +927,18 @@ Video:
     talks to its WebSocket directly (VITE_SFU_URL)
   - unexpected WS drop mid-call → client emits error + one full automatic
     rejoin (device + transports + republish of live local tracks)
+  - end-to-end encrypted, always, no setting (docs/design/video-e2ee.md):
+    camera, screen and screen-share audio frames are sealed in a worker
+    with AES-256-GCM (encoded transforms) before packetisation, under a
+    per-stream key from the room's media root (deriveRoomKeys purpose
+    "media"), the voice channel, the sender, the kind and a random epoch
+    announced in CallPresence. The SFU forwards ciphertext; VP8 keyframe
+    and size bytes stay clear but authenticated. Fail closed: a frame that
+    cannot be sealed is dropped, one that does not open is never shown, and
+    a browser with no transform API sends and shows no video. Video codec
+    pinned to VP8. No forward secrecy: the room secret plus a recording
+    decrypts the recording. A client on an older build gets no video to or
+    from updated clients until it reloads
 
 Screen share audio (share-audio.ts):
   - problem: whole-system audio re-captures awful.chat's own playback of
@@ -1211,8 +1223,12 @@ relay knows:   libp2p peerId + which roomCodes it registered (rendezvous);
 never knows:   message content, file content, who sent a mailbox blob -
                all traffic it forwards is noise-encrypted end-to-end
                between peers, mailbox blobs are sealed to the recipient
-SFU knows:     video/screen streams it routes (see landing page disclosure);
-               voice never touches it
+SFU knows:     who is in which SFU room, when, from which address, and how
+               much each sends; frame sizes, timing and which frames are
+               keyframes. Camera, screen and screen-share audio reach it
+               end-to-end encrypted (docs/design/video-e2ee.md), so it
+               cannot see or hear them, but it can drop, delay or freeze a
+               stream; voice never touches it
 all p2p:       messages, files, voice - direct between peers
 ```
 
@@ -1326,8 +1342,9 @@ the nonce once, before allocating a room or probing an incumbent session.
 `auth:joined` acknowledges admission. Unsigned legacy joins are rejected.
 
 Deploy the frontend and SFU together; older clients must reload. This proves
-device-key ownership, not secret room membership, and does not encrypt media
-against the SFU operator. Quick calls sign with their ephemeral session key.
+device-key ownership, not secret room membership. Media is protected from the
+SFU operator separately, by end-to-end encryption (see Voice/Video). Quick
+calls sign with their ephemeral session key.
 Blank numeric SFU environment variables use defaults; malformed/out-of-range
 values fail startup. Rejoin probes default to 3000 ms and diagnostics to a
 10000 ms minimum interval.

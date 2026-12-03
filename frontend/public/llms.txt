@@ -9,7 +9,9 @@ files travel peer-to-peer over libp2p (WebRTC with a circuit-relay
 fallback); the relay server introduces peers, forwards encrypted traffic,
 and holds a 48-hour encrypted mailbox for offline DMs - it cannot read any
 of it. Voice calls are fully peer-to-peer. Group video and
-screen share are routed through a mediasoup SFU. Files transfer via
+screen share are routed through a mediasoup SFU, end-to-end encrypted in the
+browser: the SFU forwards them but cannot see or hear them, though it sees
+who is in a call, when, and how much each person sends. Files transfer via
 WebTorrent between peers.
 
 Two pages skip the app and the identity entirely, when an instance enables
@@ -32,6 +34,10 @@ Key properties:
   limited to the people (up to 25) and minutes (up to 10) the inviter
   chooses, handed over with OPAQUE - or by a permanent link that carries the
   secret after the "#", so it never reaches a server
+- Camera, screen share and screen-share audio are end-to-end encrypted per
+  frame (AES-256-GCM) with a key from the room's secret, always on; a browser
+  that cannot do it sends no video. No forward secrecy for video, and Safari
+  and iPhone are not verified yet
 - Post-quantum: DM keys, the offline mailbox and short-code handovers add
   ML-KEM-768 to the elliptic-curve exchange
 - Discord-style markdown (bold, italic, underline, strikethrough, spoilers,

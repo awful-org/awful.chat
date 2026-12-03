@@ -18,7 +18,7 @@ Your identity is a BIP39 mnemonic that never leaves your device. Messages
 travel peer-to-peer over libp2p with end-to-end encryption, files move
 browser-to-browser over WebTorrent, and voice is direct WebRTC. The servers
 you (or anyone) can self-host only introduce peers to each other and route
-group video.
+group video, which is end-to-end encrypted too.
 
 ## Features
 
@@ -39,8 +39,8 @@ group video.
   person gets a highlighted message and a notification.
 - **Voice calls**, fully peer-to-peer, with optional neural noise
   suppression (DeepFilterNet3 by default, or DTLN) and per-peer volume.
-- **Camera and screen share** at 30 fps through a self-hosted SFU: sharing is
-  opt-in to watch, the sharer sees who is watching, and a streamers-only
+- **Camera and screen share** at 30 fps through a self-hosted SFU, end-to-end
+  encrypted so the SFU cannot see them: sharing is opt-in to watch, the sharer sees who is watching, and a streamers-only
   view hides everyone without video. Screen-share audio is scoped to the
   shared window where the OS/browser allow it (Windows 11 / macOS 14.2+ on
   a recent Chrome); everywhere else - including Linux and Firefox - audio
@@ -87,12 +87,23 @@ group video.
 | --- | --- | --- |
 | Messages, DMs, files | peer-to-peer (relay forwards ciphertext) | only participants |
 | Voice | direct WebRTC between peers | only participants |
-| Camera / screen share | mediasoup SFU | participants **and the SFU operator** |
+| Camera / screen share | mediasoup SFU (forwards end-to-end encrypted frames) | only participants |
 
-The one honest exception is group video: an SFU must decrypt media to route
-it, so whoever runs that server can see streams that pass through it. Text,
-DMs, files and voice never touch the SFU. Run your own instance and the
-exception is you.
+Camera, screen share and screen-share audio go through the SFU, but each frame
+is encrypted in the browser with a key only the people in the room hold, so
+whoever runs that server cannot see or hear them. It still learns who is in a
+call, from which address, when and for how long, and how much each person
+sends (frame sizes and timing). The video key comes from the room's secret,
+so there is no forward secrecy: someone who holds that secret and a recording
+can decrypt the recording. A browser that cannot encrypt video sends and shows
+none, and someone on an older build gets no video to or from updated people
+until they reload. Checked in Chromium and Firefox; Safari and iPhone are not
+verified yet. Text, DMs, files and voice never touch the SFU. The design and
+its limits are in [docs/design/video-e2ee.md](docs/design/video-e2ee.md).
+
+All of this rests on the app code, and the instance serves it: a malicious
+instance can serve a modified app. Run your own instance, or use one run by
+someone you trust.
 
 ## Architecture
 

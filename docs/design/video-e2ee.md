@@ -1,7 +1,7 @@
 # End-to-end encrypted video
 
-Status: proposal, not built. Written 2026-12-03 against dev at `f422daf`.
-Revised the same day after a design review; rollout is the hard cutover.
+Status: built and merged 2026-12-03 (#191). Always on, no setting. What is
+left is under Status below.
 
 ## Goal
 
@@ -209,8 +209,8 @@ Built, including the notice text in `QuirksNotice.svelte`. Left:
 - Remove H.264 from the SFU's codec list. This is tidying, not a control:
   the SFU is the party being defended against, and the client's VP8 pin and
   fail-closed receive are what protect.
-- `docs/spec.md`, the README and the landing page: say that video is
-  end-to-end encrypted, and state the limits listed above.
+- Done 2026-12-03: `docs/spec.md`, the README and the landing page: say
+  that video is end-to-end encrypted, and state the limits listed above.
 
 Checked in Chromium and Firefox on the local stack: camera with the SFU
 switching sizes, screen share with audio, Chrome's older API, a client

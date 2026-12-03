@@ -104,7 +104,7 @@
             "name": "Can the server read my messages?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Chat messages, files and voice calls are end-to-end encrypted and travel peer-to-peer - the relay introduces peers, forwards encrypted traffic, and holds a 48-hour encrypted mailbox for offline DMs it cannot open (on by default, can be turned off in settings). The one exception is group video and screen share, which route through the SFU server."
+              "text": "No. Chat messages, files and voice calls are end-to-end encrypted and travel peer-to-peer - the relay introduces peers, forwards encrypted traffic, and holds a 48-hour encrypted mailbox for offline DMs it cannot open (on by default, can be turned off in settings). Group video and screen share route through the SFU server, end-to-end encrypted: it can tell who is in a call and how much they send, but cannot see or hear them."
             }
           },
           {
@@ -128,7 +128,7 @@
             "name": "How do voice and video calls work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Voice is always peer-to-peer over WebRTC. Group video and screen share go through a mediasoup SFU so many people can watch without melting anyone's upload bandwidth."
+              "text": "Voice is always peer-to-peer over WebRTC. Group video and screen share go through a mediasoup SFU so many people can watch without melting anyone's upload bandwidth. They are end-to-end encrypted in your browser first, so the SFU cannot see them."
             }
           },
           {
@@ -160,7 +160,7 @@
             "name": "Can I start a video call without signing up?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Open /qc and send the link. Whoever opens it picks a name and joins: camera, screen share, text chat and the same apps that run in any other room. Voice is peer-to-peer. Nothing about the call is kept - close the tab and the call, its chat and the throwaway identity it ran under are all gone, and it never appears in anybody's saved rooms."
+              "text": "Yes. Open /qc and send the link. Whoever opens it picks a name and joins: camera, screen share, text chat and the same apps that run in any other room. Voice is peer-to-peer, video is end-to-end encrypted. Nothing about the call is kept - close the tab and the call, its chat and the throwaway identity it ran under are all gone, and it never appears in anybody's saved rooms."
             }
           },
           {
