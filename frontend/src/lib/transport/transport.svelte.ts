@@ -1,4 +1,7 @@
 import { MediasoupVideo } from "./mediasoup";
+import { MediaE2ee } from "./media-e2ee";
+import { MediaE2eeSession, mediaRootFingerprint } from "./media-e2ee-session";
+import type { MediaE2eeMode, PeerMediaE2eeState, WireMediaPresence } from "./media-e2ee-types";
 import { acceptsRoomScope } from "$lib/room-security/scope";
 import { captureDmOwnership, allowsUnsignedDmHistory } from "./dm-ownership";
 import { acceptsFileDescriptors } from "$lib/room-security/file-descriptor";
@@ -204,7 +207,7 @@ import { noteCallStartSeen } from "../dm-call-joined";
 import { relayCopyCounts } from "../dm-inbox-notice";
 import { profileStore } from "../profile.svelte";
 import { getPlugin } from "../plugins/registry";
-import { _sendCallPresence, _sendCallState, leaveCall } from "./call.svelte";
+import { _sendCallPresence, _sendCallState, leaveCall, rejoinCallSfu } from "./call.svelte";
 import { _sendWatchPresence } from "./transmission.svelte";
 import { watchedFromWire } from "$lib/watch-presence";
 import { clearTyping, noteTyping, typingPrefs } from "$lib/typing.svelte";
@@ -388,6 +391,7 @@ import {
   DEFAULT_VOICE_CHANNEL,
   callFromPresence,
   callOfPeer,
+  mediaFromPresence,
   peersInCall,
   sameCall,
   type CallTag,
@@ -549,6 +553,13 @@ interface TransportState {
   fileTransfers: Map<string, FileTransferSnapshot>;
   /** `status`: what they say they are doing; null from a build that says nothing. */
   callPeerStates: Map<string, { muted: boolean; deafened: boolean; status?: CallStatus | null }>;
+  /**
+   * Encrypted SFU media (media-e2ee-session.ts): what this client does with
+   * it in the call it is in, and, for each peer in that call, the version it
+   * announces and the kinds failing to decrypt. Replaced whole on every
+   * change, like the call maps above.
+   */
+  mediaE2ee: { mode: MediaE2eeMode; peers: Map<string, PeerMediaE2eeState> };
   chatMode: "room" | "dm";
   activeDmPeerId: string | null;
   dmVersion: number;
@@ -617,6 +628,7 @@ export const transportState = $state<TransportState>({
   transmissionOutputVolume: 1,
   fileTransfers: new Map(),
   callPeerStates: new Map(),
+  mediaE2ee: { mode: "off", peers: new Map() },
   chatMode: "room",
   activeDmPeerId: null,
   dmVersion: 0,
@@ -798,7 +810,40 @@ _transport.setDmIntroduction(() => {
 }, (peer, did, _secret, pqPending) =>
   // See dm-pq-hooks.ts for why a pending upgrade holds off creating the DM.
   onIntroductionVerified(_introductionHookDeps, peer, did, pqPending),
-(peer, did, state) => onIntroductionUpgraded(_introductionHookDeps, peer, did, state));
+(peer, did, state) =>
+  _rejoinCallIfRekeyed(() => onIntroductionUpgraded(_introductionHookDeps, peer, did, state)));
+
+/**
+ * A DM upgrade moves the conversation onto a new secret in place - same room
+ * code, new keys on the wire (LibP2PTransport.joinSecureConversation) - and
+ * nothing holds it off while a call in that DM is up: the profile that
+ * offers it, the introduction that agrees it and the rebind all run
+ * whenever they arrive. The SFU room and the media root come from the
+ * room's keys, so both change under a running call. When they did, leave
+ * the SFU and join it again (docs/design/video-e2ee.md, "DM secret upgrade
+ * during a call"). Compared by a hash: no copy of a key is held across the
+ * await.
+ */
+async function _rejoinCallIfRekeyed(run: () => Promise<void>): Promise<void> {
+  const room = transportState.inCall ? transportState.callRoomCode : null;
+  const before = room?.startsWith("dm-") ? _callMediaRootFingerprint(room) : null;
+  try {
+    await run();
+  } finally {
+    if (room?.startsWith("dm-") && transportState.inCall && transportState.callRoomCode === room) {
+      const after = _callMediaRootFingerprint(room);
+      if (after && after !== before) void rejoinCallSfu().catch(() => {});
+    }
+  }
+}
+
+function _callMediaRootFingerprint(room: string): string | null {
+  try {
+    return mediaRootFingerprint(_transport.mediaRoot(room));
+  } catch {
+    return null;
+  }
+}
 export const _voice = new LibP2PVoice(_transport, _dtln, _dfn);
 export const _video = new MediasoupVideo();
 _video.setRoomAdmission((room, nonce, peer, voiceChannel) =>
@@ -807,6 +852,38 @@ _video.setRoomAdmission((room, nonce, peer, voiceChannel) =>
 _video.setJoinSigner((nonce, room, peer) =>
   signSfuJoin(_ephemeralSession ? quickSessionSeed() : deviceKeySeed(), nonce, room, peer)
 );
+/**
+ * End-to-end encryption of what goes through the SFU (docs/design/video-
+ * e2ee.md). One session for the life of the page; each call resets it.
+ * Our sender peer id is the one the SFU join uses (call.svelte.ts passes
+ * _transport.selfId() to _video.join), which is the peer id the SFU then
+ * reports for our producers to everyone else.
+ */
+export const _mediaE2ee = new MediaE2eeSession({
+  createManager: (events) => new MediaE2ee(events),
+  call: () => {
+    const call = transportState.inCall ? myCall() : null;
+    if (!call || !_transport.isSecureRoom(call.roomCode)) return null;
+    return { voiceChannel: call.voiceChannel, selfPeerId: _transport.selfId() };
+  },
+  mediaRoot: () => {
+    const room = transportState.callRoomCode;
+    if (!room) throw new Error("Not in a call");
+    return _transport.mediaRoot(room);
+  },
+  // Only while in a call: a stream stopped by leaving must not send a
+  // second "not in a call" frame into whatever room is on screen.
+  sendPresence: () => {
+    if (transportState.inCall) _sendCallPresence();
+  },
+  recheckProducers: () => _video.recheckProducers(),
+  republishSources: () => _video.republishSources(),
+  rebuildReceiving: () => _video.rebuildReceiving(),
+  onState: (state) => {
+    transportState.mediaE2ee = state;
+  },
+});
+_video.setMediaE2ee(_mediaE2ee);
 export const _fileTransport = new WebTorrentFileTransport(() =>
   _transport.selfId()
 );
@@ -1566,6 +1643,7 @@ if (typeof window !== "undefined") {
           _peerCallSound(_callOf(pid), null);
           roomNext.delete(pid);
           channelNext.delete(pid);
+          _callPeerMedia.delete(pid);
           // Out of the call is out of its audience, as when they leave it.
           _dropViewer(pid);
           idsNext.delete(pid);
@@ -3171,12 +3249,23 @@ function _dropViewer(peerId: string): void {
  */
 const _callPeerSeen = new Map<string, number>();
 const CALL_PRESENCE_TTL_MS = 60_000;
+/**
+ * What each roster peer last announced about its encrypted media, entry for
+ * entry beside callPeerRooms (null: nothing). Kept for peers in other calls
+ * too, so joining theirs can key their streams at once rather than wait out
+ * a heartbeat. _syncVoiceRoster hands our call's share to _mediaE2ee.
+ */
+const _callPeerMedia = new Map<string, WireMediaPresence | null>();
 
 /**
  * A peer's call presence, as callFromPresence read it off the wire: the call
  * (room and voice channel) it says it is in, or null for none.
  */
-function _handleCallPresence(peerId: string, call: CallTag | null): void {
+function _handleCallPresence(
+  peerId: string,
+  call: CallTag | null,
+  media: WireMediaPresence | null = null
+): void {
   const next = new Set(transportState.callPeerIds);
   const roomNext = new Map(transportState.callPeerRooms);
   const channelNext = new Map(transportState.callPeerVoiceChannels);
@@ -3214,10 +3303,13 @@ function _handleCallPresence(peerId: string, call: CallTag | null): void {
     next.add(peerId);
     roomNext.set(peerId, call.roomCode);
     channelNext.set(peerId, call.voiceChannel);
+    // Admitted on the same rule as the call itself, and nowhere else.
+    _callPeerMedia.set(peerId, media);
     _callPeerSeen.set(peerId, Date.now());
     _peerCallSound(before, call);
   } else {
     _callPeerSeen.delete(peerId);
+    _callPeerMedia.delete(peerId);
     next.delete(peerId);
     roomNext.delete(peerId);
     channelNext.delete(peerId);
@@ -3289,11 +3381,14 @@ export function _syncVoiceRoster(): void {
   const call = myCall();
   if (!transportState.inCall || !call) {
     _voice.setCallPeers([]);
+    _mediaE2ee.updatePeers(new Map());
     return;
   }
-  _voice.setCallPeers(
-    peersInCall(transportState.callPeerRooms, transportState.callPeerVoiceChannels, call)
-  );
+  const peers = peersInCall(transportState.callPeerRooms, transportState.callPeerVoiceChannels, call);
+  _voice.setCallPeers(peers);
+  // Same roster for the media keys: a peer's streams are keyed while it is
+  // in our call, and its keys go when it leaves it.
+  _mediaE2ee.updatePeers(new Map(peers.map((pid) => [pid, _callPeerMedia.get(pid) ?? null])));
   // Same roster, same moment: the SFU's producer announcements are gated on
   // it too, and presence routinely lands after the announcement it admits.
   _video.retryDeferredProducers();
@@ -4207,6 +4302,7 @@ _transport.on("disconnect", (peerId) => {
   const callChannelsNext = new Map(transportState.callPeerVoiceChannels);
   callChannelsNext.delete(peerId);
   transportState.callPeerVoiceChannels = callChannelsNext;
+  _callPeerMedia.delete(peerId);
   _syncVoiceRoster();
 
   const callStates = new Map(transportState.callPeerStates);
@@ -4928,9 +5024,13 @@ _transport.on("message", (peerId, data, room) => {
       case MessageType.Profile:
         _handleProfile(peerId, msg, room ?? null);
         break;
-      case MessageType.CallPresence:
-        _handleCallPresence(peerId, callFromPresence(msg));
+      case MessageType.CallPresence: {
+        const call = callFromPresence(msg);
+        // Epochs only from the call room's own encrypted channel, where we
+        // send ours: that is what makes them the sender's own word.
+        _handleCallPresence(peerId, call, call && room === call.roomCode ? mediaFromPresence(msg) : null);
         break;
+      }
       case MessageType.CallState:
         _handleCallState(peerId, msg);
         break;
@@ -5586,6 +5686,7 @@ function _disconnectWithoutBroadcasting(): void {
   transportState.callPeerRooms = new Map();
   transportState.callPeerVoiceChannels = new Map();
   _callPeerSeen.clear();
+  _callPeerMedia.clear();
   // So do the avatars drawn for it.
   forgetStillFrames();
   // Which channel each room was left on is keyed by room code, the room's

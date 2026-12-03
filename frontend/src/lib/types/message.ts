@@ -2,6 +2,7 @@ import type { WireCallStatus } from "../call-status";
 import type { FileSignalEnvelope } from "$lib/transport/types";
 import { normalizeWireName, stripWireControls } from "$lib/wire-name";
 import type { PqKeyCertificate } from "$lib/identity/pq-identity";
+import type { WireMediaPresence } from "$lib/transport/media-e2ee-types";
 
 export enum MessageType {
   // chat - persisted to IDB, sent over wire
@@ -254,6 +255,12 @@ export interface WireCallPresence {
    */
   voiceRoomCode?: string;
   voiceChannel?: string;
+  /**
+   * The sender's media-encryption version and the epoch of each stream it
+   * sends through the SFU (docs/design/video-e2ee.md). Absent from older
+   * builds and on a leave; read by mediaFromPresence in voice-channel.ts.
+   */
+  media?: WireMediaPresence;
 }
 
 export interface WireCallState {

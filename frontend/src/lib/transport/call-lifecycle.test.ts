@@ -49,6 +49,15 @@ const transportState: Record<string, unknown> = {
   transmissionViewers: new Map(),
   watchingTransmissions: new Map(),
   error: null,
+  mediaE2ee: { mode: "off", peers: new Map() },
+};
+
+// The encryption session (media-e2ee-session.ts): only what call.svelte.ts
+// asks of it - the `media` field, and a reset at each call boundary.
+const mediaE2eeMock = {
+  presence: vi.fn((): Record<string, unknown> | undefined => undefined),
+  reset: vi.fn(),
+  refreshSendCounters: vi.fn(async () => false),
 };
 
 let outputVolume = 1;
@@ -106,6 +115,7 @@ vi.mock("./transport.svelte", () => ({
   _video: videoMock,
   _voice: voiceMock,
   _syncVoiceRoster: syncVoiceRoster,
+  _mediaE2ee: mediaE2eeMock,
   connect: vi.fn(async () => {}),
 }));
 
@@ -113,7 +123,17 @@ vi.mock("./transport.svelte", () => ({
 // vi.mock calls above must resolve before call.svelte.ts's own top-level
 // `import { ... } from "./transport.svelte"` runs, and only a module loaded
 // after those mocks land observes the mocked version.
-const { joinCall, leaveCall, setDeafened, startScreenShare, switchVoiceChannel, _sendCallState } = await import("./call.svelte");
+const {
+  joinCall,
+  leaveCall,
+  setDeafened,
+  startScreenShare,
+  switchVoiceChannel,
+  _sendCallState,
+  cameraOnPressed,
+  shareScreenPressed,
+  rejoinCallSfu,
+} = await import("./call.svelte");
 const { decode } = await import("$lib/utils");
 const { MessageType } = await import("$lib/types/message");
 
@@ -527,5 +547,134 @@ describe("voice channels", () => {
     await joinCall("gaming01");
     expect(transportState).toMatchObject({ callRoomCode: ROOM, callVoiceChannel: "lounge01" });
     expect(videoMock.join).not.toHaveBeenCalled();
+  });
+});
+
+describe("encrypted media", () => {
+  // A group room: a DM call would also post call cards, which is not what
+  // is under test here. rejoinCallSfu does not care which kind it is.
+  const ROOM = "rd2_" + "e".repeat(52);
+  const presences = () =>
+    transportMock.broadcast.mock.calls
+      .map(([payload]) => decode(payload as Uint8Array) as Record<string, unknown>)
+      .filter((frame) => frame.type === MessageType.CallPresence);
+
+  beforeEach(() => {
+    transportState.roomCode = ROOM;
+    transportState.mediaE2ee = { mode: "off", peers: new Map() };
+    transportState.cameraOff = true;
+    transportState.screenSharing = false;
+    transportState.error = null;
+    transportMock.broadcast.mockClear();
+    mediaE2eeMock.presence.mockReset();
+    mediaE2eeMock.presence.mockImplementation(() => undefined);
+    mediaE2eeMock.reset.mockClear();
+    videoMock.leave.mockClear();
+  });
+
+  it("carries the session's media in every presence of a call, and none in the leave", async () => {
+    const media = { v: 1, camera: "AAAAAAAAAAAAAAAAAAAAAA" };
+    mediaE2eeMock.presence.mockImplementation(() => media);
+    await joinCall();
+    expect(presences().at(-1)).toEqual({ type: MessageType.CallPresence, inCall: true, roomCode: ROOM, media });
+    leaveCall();
+    expect(presences().at(-1)).toEqual({ type: MessageType.CallPresence, inCall: false });
+  });
+
+  it("resets the session at the start of a call, after the call is set", async () => {
+    let seen: unknown = null;
+    mediaE2eeMock.reset.mockImplementationOnce(() => {
+      seen = { inCall: transportState.inCall, callRoomCode: transportState.callRoomCode };
+    });
+    await joinCall();
+    expect(seen).toEqual({ inCall: true, callRoomCode: ROOM });
+  });
+
+  it("resets the session when the call ends, after the SFU is left", async () => {
+    await joinCall();
+    mediaE2eeMock.reset.mockClear();
+    videoMock.leave.mockClear();
+    let leftFirst = false;
+    mediaE2eeMock.reset.mockImplementationOnce(() => {
+      leftFirst = videoMock.leave.mock.calls.length > 0 && transportState.inCall === false;
+    });
+    leaveCall();
+    expect(leftFirst).toBe(true);
+  });
+
+  it("resets the session on a channel move, with the new channel already set", async () => {
+    await joinCall();
+    let channel: unknown = null;
+    mediaE2eeMock.reset.mockImplementationOnce(() => {
+      channel = transportState.callVoiceChannel;
+    });
+    await switchVoiceChannel("lounge01");
+    expect(channel).toBe("lounge01");
+  });
+
+  it("rejoins the SFU in the same call when the room's keys change", async () => {
+    await joinCall();
+    videoMock.join.mockClear();
+    videoMock.leave.mockClear();
+    mediaE2eeMock.reset.mockClear();
+    await rejoinCallSfu();
+    expect(videoMock.leave).toHaveBeenCalledTimes(1);
+    expect(mediaE2eeMock.reset).toHaveBeenCalledTimes(1);
+    expect(videoMock.join).toHaveBeenCalledWith(ROOM, "self-id", "");
+    expect(transportState).toMatchObject({ inCall: true, callRoomCode: ROOM });
+    expect(presences().map((f) => f.inCall)).not.toContain(false);
+  });
+
+  it("stops a screen share on that rejoin, and says so", async () => {
+    await joinCall();
+    transportState.screenSharing = true;
+    transportMock.announce.mockClear();
+    await rejoinCallSfu();
+    expect(transportState.screenSharing).toBe(false);
+    expect(videoMock.stopScreenShare).toHaveBeenCalled();
+    expect(transportMock.announce).toHaveBeenCalledWith(expect.objectContaining({ type: "app-warning" }));
+  });
+
+  it("the heartbeat never waits on the worker's counters, and sends a raised one after", async () => {
+    vi.useFakeTimers();
+    try {
+      await joinCall();
+      mediaE2eeMock.refreshSendCounters.mockClear();
+      let answer!: (raised: boolean) => void;
+      mediaE2eeMock.refreshSendCounters.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (answer = resolve))
+      );
+      transportMock.broadcast.mockClear();
+      await vi.advanceTimersByTimeAsync(20_000);
+      // Out already, with the counters last read, while the worker is asked.
+      expect(presences()).toHaveLength(1);
+      expect(mediaE2eeMock.refreshSendCounters).toHaveBeenCalledTimes(1);
+      answer(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(presences()).toHaveLength(2);
+      // An answer that raised nothing sends nothing more.
+      mediaE2eeMock.refreshSendCounters.mockImplementationOnce(async () => false);
+      transportMock.broadcast.mockClear();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(presences()).toHaveLength(1);
+    } finally {
+      leaveCall();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does nothing out of a call", async () => {
+    await rejoinCallSfu();
+    expect(videoMock.leave).not.toHaveBeenCalled();
+  });
+
+  it("refuses camera and screen share up front on a browser that cannot encrypt", async () => {
+    const { VIDEO_UNAVAILABLE_REASON } = await import("$lib/call-media-e2ee");
+    transportState.mediaE2ee = { mode: "unsupported", peers: new Map() };
+    cameraOnPressed();
+    expect(transportState.error).toBe(VIDEO_UNAVAILABLE_REASON);
+    transportState.error = null;
+    shareScreenPressed();
+    expect(transportState.error).toBe(VIDEO_UNAVAILABLE_REASON);
   });
 });
