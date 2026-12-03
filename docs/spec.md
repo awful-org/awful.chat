@@ -1369,6 +1369,17 @@ Startup: the entry bundle is the landing page. /app and /r/ first show the
   own lock screen included. /qs and /qc are chunks of their own. index.html
   carries each page's chunk list, which main.ts preloads while /config.json
   is read.
+Address: the app stays at /app whatever is open. The room and channel, or
+  the DM, a tab is on is kept in its history entry, sealed under a key in
+  localStorage that a wipe or an account change removes (room-location.ts),
+  so a reload, Back and Forward return to it and the address names neither.
+  An /r/ link is read and the address set to /app as the page starts
+  (main.ts), before any other script loads, locked or with no account too;
+  an invitation is parked for the setup, unlock and app screens, and outlives
+  a reload of the tab. Only a page whose first script never runs leaves the
+  link in the address. An old /r/#rd2_... address opens that room. Two tabs
+  that each make the sealing key end on the one stored, and re-seal what they
+  hold under it.
 Install: the deferred beforeinstallprompt is captured at boot and offered
   once the app is usable; iOS gets Share > Add to Home Screen guidance.
 Share Target: POST /share-target (multipart: title, text, url, files),

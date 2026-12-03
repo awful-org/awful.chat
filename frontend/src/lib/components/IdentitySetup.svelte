@@ -648,8 +648,10 @@
           Click to upload, pick a GIF, or enter an image URL
         </p>
         <label for="setup-display-name" class="text-xs font-medium">Display name</label>
+        <!-- autocomplete off: the browser keeps what it saves from a field,
+             where wiping this app's data does not reach. -->
         <Input
-          id="setup-display-name" autocomplete="nickname"
+          id="setup-display-name" autocomplete="off"
           value={profileStore.nickname}
           oninput={(e) => {
             profileStore.nickname = (e.target as HTMLInputElement).value;

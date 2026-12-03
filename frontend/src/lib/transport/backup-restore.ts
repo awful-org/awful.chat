@@ -356,7 +356,7 @@ export async function importDatabase(
     // Clear existing data first
     console.log("[Sync] Wiping local database (replace mode)");
     await wipeLocalDatabase();
-    // What reads the DMs in the tabs' history goes with them. Not a parked
+    // What reads the rooms and DMs in the tabs' history goes with them. Not a parked
     // invitation: a restore may be what it was waiting for.
     forgetPlaces();
     // Replace mode installs a possibly DIFFERENT identity. Sealing the

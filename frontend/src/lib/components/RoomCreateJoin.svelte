@@ -255,8 +255,9 @@
             </div>
           </button>
           <label for="display-name" class="text-xs font-medium">Display name</label>
+          <!-- autocomplete off: see the same field in IdentitySetup. -->
           <Input
-            id="display-name" aria-label="Display name" autocomplete="nickname"
+            id="display-name" aria-label="Display name" autocomplete="off"
             value={profileStore.nickname}
             oninput={(e) => {
               profileStore.nickname = (e.target as HTMLInputElement).value;
@@ -302,9 +303,9 @@
           <label for="join-code" class="text-sm font-medium">Room link or code</label>
           <div class="relative">
             <Input
-              id="join-code" autocomplete="off" aria-describedby={joinError ? "room-join-error" : undefined} aria-invalid={joinError ? "true" : undefined}
+              id="join-code" autocomplete="off" aria-describedby={joinError ? "room-join-error join-code-help" : "join-code-help"} aria-invalid={joinError ? "true" : undefined}
               bind:value={joinCode}
-              placeholder="Link or short code"
+              placeholder="Paste a link or short code"
               class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono pr-16 focus-visible:ring-ring"
             />
             <div class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-2">
@@ -327,6 +328,10 @@
               </button>
             </div>
           </div>
+          <p id="join-code-help" class="text-[11px] leading-relaxed text-muted-foreground">
+            Got an invite link? Paste it here rather than opening it: a browser remembers the
+            links opened in it.
+          </p>
           <!-- Content only while open, so the camera stops when it closes. -->
           <Dialog bind:open={scanning}>
             <DialogContent

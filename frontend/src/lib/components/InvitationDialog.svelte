@@ -37,7 +37,8 @@
     <DialogHeader class="px-6 py-4 border-b border-border shrink-0">
       <DialogTitle class="font-mono text-base font-semibold">Invite to this room</DialogTitle>
       <DialogDescription class="text-xs">
-        Share a short code, or the permanent link below it.
+        Share a short code, or the permanent link below it. Someone who already uses
+        Awful.chat pastes either into Create or join.
       </DialogDescription>
     </DialogHeader>
 

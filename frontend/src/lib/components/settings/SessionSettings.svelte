@@ -287,6 +287,11 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
     remembered password on this device (auto-unlock would skip the screen
     where you would type it).
   </p>
+  <p class="text-xs text-muted-foreground font-mono">
+    It cannot erase what the browser itself remembers, such as invite links
+    opened in it and this site's permissions: if that matters, use short codes,
+    and a browser profile kept for Awful.chat alone.
+  </p>
   {#if duressEnabled === undefined}
     <!-- Loading state: disabled switch reserves space while hasDuressPassword()
          resolves, preventing the switch from flipping after mount. -->

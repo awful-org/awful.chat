@@ -423,6 +423,7 @@
         </div>
         {#if fresh}
           <form
+            autocomplete="off"
             class="flex flex-wrap items-center gap-x-3 gap-y-2"
             onsubmit={(e) => {
               e.preventDefault();

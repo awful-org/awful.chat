@@ -237,6 +237,7 @@
         <input
           bind:this={inputEl}
           bind:value={query}
+          autocomplete="off"
           oninput={() => (selectedId = null)}
           onkeydown={onKeydown}
           placeholder={searchUi.scope

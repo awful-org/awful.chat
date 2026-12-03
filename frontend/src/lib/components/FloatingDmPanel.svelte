@@ -434,6 +434,7 @@
           <input
             bind:this={inputEl}
             bind:value={draft}
+            autocomplete="off"
             onkeydown={onKeydown}
             oninput={() => { syncCaret(); noteDraftTyping(); }}
             onkeyup={syncCaret}

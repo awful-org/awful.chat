@@ -6,7 +6,6 @@
   import ReloadPrompt from "$lib/components/ReloadPrompt.svelte";
   import { notifyState } from "$lib/notify.svelte";
   import { ensurePushSubscription } from "$lib/push.svelte";
-  import { parseRoomCode } from "$lib/palette/query";
   import { applyRouteMeta } from "$lib/page-meta";
   import { setPageTranslatable } from "$lib/page-translation";
   import { playBootSound } from "$lib/boot-sound";
@@ -53,37 +52,6 @@
     );
   });
 
-  /** A percent-encoded URL piece, or the piece itself when it is malformed. */
-  function decode(part: string): string {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  }
-
-  /**
-   * Move an old path-form invite into the fragment before anything else runs.
-   * The request that carried it is already in the server's log, but every
-   * later Referer and share of window.location.href would carry it too.
-   *
-   * The code IS the membership secret, and a path carries it everywhere a
-   * fragment does not: the server's access log, the Referer of every outbound
-   * link, and nginx's own og:url rewrite. Invite links are `/r/#<code>` now.
-   * The palette's parser rather than a local one: it is the only parser that
-   * knows every shape a code has ever had AND strips the `web+awfl://` scheme,
-   * which the manifest registers as `/r/#%s`.
-   */
-  function upgradeLegacyPath(): void {
-    const { pathname, hash, search } = window.location;
-    if (!pathname.startsWith("/r/") || hash.length > 1) return;
-    // The parsed code when there is one, so a protocol-handler link is
-    // rewritten to the plain `/r/#<code>` form rather than to itself.
-    const code =
-      parseRoomCode(decode(pathname)) ?? pathname.slice(3).split("/")[0];
-    if (code) history.replaceState(history.state, "", `/r/${search}#${code}`);
-  }
-
   $effect(() => {
     init();
   });
@@ -115,7 +83,7 @@
   $effect(() => {
     if (identityStore.initializing) return;
 
-    upgradeLegacyPath();
+    // An incoming room link already left the address (main.ts).
     currentRoute = routeFor(window.location.pathname);
     // /qs and /qc are the only routes worth finding from a search, so they
     // say who they are instead of canonicalising to the root - see page-meta.

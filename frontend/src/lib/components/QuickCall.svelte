@@ -319,6 +319,7 @@
 
             <Input
               bind:value={name}
+              autocomplete="off"
               oninput={() => (nameTouched = true)}
               maxlength={64}
               placeholder="Your display name"
