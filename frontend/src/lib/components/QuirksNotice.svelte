@@ -34,7 +34,7 @@
     {
       icon: Video,
       title: "Voice is peer-to-peer, video is relayed encrypted",
-      body: "Your messages, files and voice audio all travel straight between peers, never through a server. Camera and screen share are relayed by a media server so bigger calls work. They are encrypted on your device with a key only the people in the room hold, so the server and whoever runs it cannot see or hear them. It can still tell who is in a call, when, and how much data each person sends.",
+      body: "Your messages, files and voice audio travel between peers, end-to-end encrypted. When two people cannot connect directly, a relay carries the encrypted traffic and cannot read it. Camera and screen share are relayed by a media server so bigger calls work. They are encrypted on your device with a key only the people in the room hold, so the server and whoever runs it cannot see or hear them. It can still tell who is in a call, when, and how much data each person sends.",
     },
     {
       icon: HardDrive,
@@ -49,7 +49,7 @@
     {
       icon: Send,
       title: "DMs are the only messages that wait for you",
-      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay only ever sees ciphertext and delivery times, never the content or who sent it. You can turn the inbox off in Settings > Session, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
+      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay only ever sees ciphertext and delivery times, never the content or who sent it. You can turn the inbox off in Settings > Session/Sync, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
     },
     {
       icon: RefreshCw,
@@ -64,12 +64,12 @@
     {
       icon: FileDown,
       title: "Files come from other people, not a CDN",
-      body: "Attachments move over WebTorrent, directly between people, so a download only progresses while somebody who has that file is online. Downloading also makes you a source: you share it onward, so the more people who keep a copy the faster and more available it gets. Files under 5 MB are stored on this device and shared again automatically after a restart; larger ones are only shared while the app stays open. When the last copy is gone, the file is gone.",
+      body: "Attachments move over WebTorrent, directly between people, so a download only progresses while somebody who has that file is online. Downloading also makes you a source: you share it onward, so the more people who keep a copy the faster and more available it gets. Files you send or download are kept on this device and shared again automatically after a restart; where the browser gives the app no file storage, only while it stays open. When the last copy is gone, the file is gone.",
     },
     {
       icon: Smartphone,
       title: "Extra devices need an explicit pairing",
-      body: "Signing in elsewhere does not pull your history. Pair devices from Settings > Sync with a QR code, which expires after 5 minutes. Pairing copies what exists at that moment, it is not a continuous cloud sync, and it is best to use one device at a time.",
+      body: "Signing in elsewhere does not pull your history. Pair devices from Settings > Session/Sync with a QR code, which expires after 5 minutes. Pairing copies what exists at that moment, it is not a continuous cloud sync, and it is best to use one device at a time.",
     },
     {
       icon: Bell,

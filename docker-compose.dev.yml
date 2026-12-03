@@ -5,8 +5,10 @@ services:
       dockerfile: Dockerfile.dev
     ports:
       # 8080 is the libp2p WebSocket listener; 8081 is the API mux that serves
-      # /og, /klipy and /turn-credentials. In production Traefik splits those
-      # by path onto the right internal port - locally there is no router, so
+      # /og, /klipy, /turn-credentials, /invite, /mailbox, /push,
+      # /plugin-proxy, /plugin-stream and /telemetry. In production Traefik
+      # splits those by path onto the right internal port - locally there is
+      # no router, so
       # 8081 has to be published or none of those endpoints exist at all.
       - "8080:8080"
       - "8081:8081"
@@ -36,7 +38,8 @@ services:
     environment:
       VITE_SFU_URL: ${VITE_SFU_URL:-http://localhost:3000}
       # 8081, not 8080: every VITE_API_URL fetch (klipy, og/preview,
-      # turn-credentials) is served by the API mux, and 8080 is a libp2p
+      # turn-credentials, invite, mailbox, push, plugin proxy, telemetry) is
+      # served by the API mux, and 8080 is a libp2p
       # WebSocket listener that answers none of them.
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8081}
       # Port 8080 to match the listener above. Nothing has ever listened on
@@ -57,7 +60,7 @@ services:
     build:
       context: ./sfu
     ports:
-      - "3001:3000"
+      - "3000:3000"
       - "40000-40003:40000-40003/udp"
       - "40000-40003:40000-40003/tcp"
     environment:

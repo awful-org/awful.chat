@@ -22,18 +22,21 @@ group video, which is end-to-end encrypted too.
 
 ## Features
 
-- **Rooms** with message history that syncs peer-to-peer, replies, emoji
+- **Rooms** with text and voice channels, message history that syncs
+  peer-to-peer, replies, emoji
   reactions, Discord-style markdown (bold, italic, underline, strikethrough,
   spoilers, quotes, lists, code blocks with syntax highlighting), typing
   indicators, and link previews.
 - **Invites by short code**: six characters you read out, send or show as a
-  QR, letting in only the people (up to 25) and minutes (up to 10) you
+  QR, letting in only the people (up to 25) and minutes (up to 30) you
   choose. Each room also has a permanent link, folded away behind a warning:
   it never expires and lets in whoever it reaches.
 - **Direct messages** with an offline queue, delivery and read receipts, a
   phonebook of saved contacts, and message requests: a DM from a stranger
   waits under Requests, without notifying and without telling them it
-  arrived or was read, until you accept it.
+  arrived or was read, until you accept it. A soft block, kept on your
+  device and told to nobody, refuses someone's DMs, folds their room
+  messages and keeps your voice from them.
 - **@Mentions** with autocomplete: tamper-proof (they ride inside the signed
   message), rename-proof (always show the current name), and the mentioned
   person gets a highlighted message and a notification.
@@ -45,10 +48,9 @@ group video, which is end-to-end encrypted too.
   shared window where the OS/browser allow it (Windows 11 / macOS 14.2+ on
   a recent Chrome); everywhere else - including Linux and Firefox - audio
   is only sent once the browser confirms it will not echo, and is withheld
-  by default otherwise (opt-in in Settings > Audio).
+  by default otherwise (opt-in in Settings > Camera & audio).
 - **Files and media**: WebTorrent transfers with no public trackers, inline
-  images, video, audio and GIFs, a GIF picker with saved favorites, and
-  small files delivered inside the message itself so they load instantly.
+  images, video, audio and GIFs, and a GIF picker with saved favorites.
 - **Profiles**: avatar, banner (image or GIF), a colored tag chip, bio, and
   name effects (gradient, shimmer, glow, rainbow), and optionally a separate
   profile per room, which messages, member lists and call tiles follow there.
@@ -109,20 +111,21 @@ someone you trust.
 
 ```
 frontend/   Svelte 5 + Vite PWA - the app
-relay/      Go libp2p relay: circuit relay v2, rendezvous, /og, /klipy, /turn-credentials
+relay/      Go libp2p relay: circuit relay v2, rendezvous, DM mailbox, short codes, push, /og, /klipy, /turn-credentials
 sfu/        mediasoup SFU (Node) for group video and screen share
 coturn      TURN server for voice fallback (compose only, stock image)
 ```
 
-- **Text** rides gossipsub room topics between browsers; the relay forwards
-  encrypted frames it cannot read (noise, e2e between peers). History syncs
-  peer-to-peer via lamport watermarks.
+- **Text** goes to each member of a room over a direct channel sealed with
+  the room's key; the relay forwards encrypted frames it cannot read (noise,
+  e2e between peers). History syncs peer-to-peer via lamport watermarks.
 - **DMs** are direct libp2p streams with tagged envelopes (chat, delivery
   ack, read ack) and an offline queue retried when the peer returns.
 - **Files** are WebTorrent over the peers' own WebRTC connections, signalled
   through libp2p; there are no trackers, peers are introduced by the room.
-  Small attachments (under 5 MB) also persist in IndexedDB and re-seed, and
-  files under 512 KB travel inline in the message.
+  Attachments are encrypted before they are seeded, and the ciphertext is
+  kept on the device (OPFS, where the browser allows) and re-seeded after a
+  restart.
 - **Identity** is BIP39 mnemonic to ed25519 to did:key, encrypted at rest.
   Each device carries its own libp2p key, separate from the identity key, and
   proves which did:key is behind its peerId by signing the binding.
@@ -144,7 +147,7 @@ Or run pieces directly:
 ```sh
 cd frontend && pnpm install && pnpm dev
 cd relay && go run .
-cd sfu && npm install && npm start
+cd sfu && npm install && npm run dev
 ```
 
 `frontend`'s `pnpm install` points git at this repo's hooks for you. Anyone
@@ -166,12 +169,13 @@ Tests and checks:
 cd frontend && pnpm test    # vitest: crypto, peer auth, dm codec, storage,
                             # wire types, plugins, mentions, profile validation
 cd frontend && pnpm check   # svelte-check + tsc
-cd relay && go test ./...   # rendezvous registry + TURN credentials
+cd relay && go test ./...   # rendezvous, mailbox, short codes, push, TURN
+cd sfu && npm test          # join signatures, sessions, limits, telemetry
 ```
 
 Noise suppression defaults to DeepFilterNet3, from the
 `@workadventure/noise-suppression` package, running in an AudioWorklet at
-48 kHz; DTLN can be chosen instead in Settings > Audio. When DeepFilterNet3
+48 kHz; DTLN can be chosen instead in Settings > Camera & audio. When DeepFilterNet3
 cannot run (audio hardware at another rate, no AudioWorklet or WebAssembly
 SIMD, a failed load, or overload) the call falls back to DTLN, and when DTLN
 cannot run either, to the browser's own suppression. Each fallback shows a
@@ -180,7 +184,7 @@ setting, tries the chosen engine again, and the saved setting never changes.
 DeepFilterNet3's WebAssembly and model (about 12 MB) download the first time
 suppression is used; joining a call waits for them for up to 15 seconds, and
 past that the call uses DTLN while the download finishes for the next one.
-Settings > Audio > Advanced settings has DeepFilterNet3's strength while
+Settings > Camera & audio > Advanced settings has DeepFilterNet3's strength while
 speaking and in pauses. Each change rebuilds the model with the new values
 when the slider is released, so a call or mic test on it goes quiet for a
 moment while that happens.

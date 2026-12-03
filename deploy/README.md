@@ -7,7 +7,7 @@ your users: **TURN** and the **SFU**.
 |  | What it buys | What it really costs |
 | --- | --- | --- |
 | Extra TURN | Faster connects and lower relayed latency for peers near it. | The shared secret, visible IP and connection timing for every peer connection of every client worldwide, and open relay abuse risk (size `--total-quota` and `--user-quota` accordingly). A server that stops answering costs an ICE timeout instead of failing fast. |
-| Extra SFU | Rooms spread across servers, each room served by the one it hashes to. | A frontend rebuild, and rooms split until every client has the new bundle. Its operator sees who is in each call and how much they send, not the video itself. |
+| Extra SFU | Rooms spread across servers, each room served by the one it hashes to. | A frontend restart, and rooms split until every client has reloaded. Its operator sees who is in each call and how much they send, not the video itself. |
 
 ## Who you are trusting
 

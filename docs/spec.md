@@ -16,11 +16,13 @@ with reactionTo/reactionEmoji/reactionOp), resolved at render time.
 ## IndexedDB Schema (idb)
 
 ```typescript
-// Current schema is v9 - v2 added savedGifs, v3 re-keyed profiles by did,
+// Current schema is v11 - v2 added savedGifs, v3 re-keyed profiles by did,
 // v4 added phonebook, v5 and v6 added the searchIndex and diagnostics stores
-// and the blinded indexes below, v8 rebuilt roomProfiles, and v9 added
+// and the blinded indexes below, v8 rebuilt roomProfiles, v9 added
 // attachments.byRoom (the blinded roomCode, so a room's files are read
-// without walking every room's). This listing is the v1 shape for
+// without walking every room's), v10 added the blocks store (soft block),
+// and v11 added messages.byRoomChannelLamport (one channel's page without
+// walking the whole room). This listing is the v1 shape for
 // orientation; storage.ts is the authoritative upgrade path.
 export async function getDB(): Promise<AppDB> {
   // singleton - one connection for app lifetime
@@ -124,11 +126,12 @@ interface Message {
   senderName: string
   senderDid?: string
   sig?: string           // ed25519 over the canonical form (see below)
-  sigV?: number          // 3 = the only version accepted on the wire
+  sigV?: number          // 3, or 4 for a message in a channel: the only versions accepted on the wire
   timestamp: number      // wall clock, display only
   lamport: number        // ordering source of truth
   type: ChatMessageType  // only chat types stored in IDB
   content: string
+  channel?: string       // the room channel it was written in; absent = the original chat, and in DMs
   meta?: FileMeta
   attachments: string[]  // Attachment.id refs
   replyTo?: ReplyTo
@@ -143,13 +146,16 @@ enum MessageType {
   File            = "file",
   PluginCard      = "plugin_card",      // plugin surface, see docs/plugin-surface.md
   PluginUpdate    = "plugin_update",
+  CallEvent       = "call_event",       // a DM call's start or end card (call-card.ts)
   // presence - wire only, never persisted
   Profile         = "profile",
   CallPresence    = "call_presence",
   CallState       = "call_state",
   WatchPresence   = "watch_presence",
   VoiceRedial     = "voice_redial",
+  VoiceSignal     = "voice_signal",     // WebRTC voice offer/answer/ICE
   RoomName        = "room_name",
+  ChannelList     = "channel_list",     // a room's text and voice channels (channels.ts)
   PluginEphemeral = "plugin_ephemeral",
   Typing          = "typing",           // { typing: boolean }, see below
   JoinRoom        = "join_room",
@@ -163,7 +169,7 @@ enum MessageType {
 }
 
 // NOTE: DM delivery/read receipts are implemented, but NOT via these wire
-// types - DMs use tagged binary envelopes over the direct libp2p stream:
+// types - DMs use tagged binary envelopes over the DM's protected room channel:
 //   0x01 chat  { id, text, ts }
 //   0x02 ack   → recipient got it        → status "delivered"
 //   0x03 read  string[] of messageIds    → conversation on screen → "read"
@@ -189,6 +195,7 @@ enum MessageType {
 // only chat types are persisted to IDB
 type ChatMessageType = MessageType.Text | MessageType.Reply | MessageType.Reaction
   | MessageType.File | MessageType.PluginCard | MessageType.PluginUpdate
+  | MessageType.CallEvent
 
 type MessageStatus = "sending" | "sent" | "delivered" | "read"
 
@@ -237,8 +244,10 @@ type RoomType = "text" | "dm"
 
 interface Room {
   roomCode: string
+  roomSecret?: string      // secure room's r2_ capability, sealed at rest; never in rosters or plugin APIs
   type: RoomType
   name: string
+  channels?: Channel[]     // text and voice channels (channels.ts); absent until one is made
   lastSeenLamport: number  // unread count derived from this
   seenAt?: number          // when the user last read or wrote here (ms, this device)
   createdAt: number
@@ -353,6 +362,7 @@ interface WireChatMessage {
   timestamp: number
   lamport: number
   content: string
+  channel?: string       // see Message.channel; signed (sigV 4) whenever present
   meta?: FileMeta
   replyTo?: ReplyTo
   reactionTo?: string
@@ -367,7 +377,11 @@ interface WireProfile      { type: MessageType.Profile;      name: string; did: 
 // A profile goes to each connected peer once, over one room the two share,
 // and again only when it changes: a room click, a resume or a network change
 // sends it only to peers that were never delivered the current one.
-interface WireCallPresence { type: MessageType.CallPresence; inCall: boolean }
+interface WireCallPresence { type: MessageType.CallPresence; inCall: boolean
+                             // also: the room and voice channel of the call, and
+                             // `media`, the epochs of the sender's encrypted SFU streams
+                             roomCode?: string; voiceRoomCode?: string; voiceChannel?: string
+                             media?: WireMediaPresence }
 interface WireRoomName     { type: MessageType.RoomName;     name: string }
 
 // sync - wire only
@@ -594,7 +608,9 @@ length-prefixed JSON: REGISTER/UNREGISTER → PEERS/PEER_JOINED/PEER_LEFT;
 a stream that fails or drops is reopened after 2 s, doubling to 60 s,
 jittered, and back to 2 s once the relay answers on one)
 → dials peers via libp2p (WebRTC direct, circuit-relay fallback, 3 dial
-attempts with backoff) → gossipsub topic app:room:{roomCode} per room
+attempts with backoff) → a protected room channel (/awful/room/2.0.0, see
+DataChannel Limits) per secure room or DM and peer; only legacy rooms
+still use the gossipsub topic app:room:{roomCode}
 
 on each connection (both sides independently):
   → send SyncDigest { watermarks }          // vector clock of what I have
@@ -610,8 +626,10 @@ result:
     (spreads data through partial meshes without direct connections)
 
 signature policy on receive (MANDATORY since 2026-08):
-  → sigV 3 ONLY, verified against the canonical rebuilt with the
-    AUTHENTICATED topic room (the wire carries no roomCode). sigV 2 was
+  → sigV 3 ONLY (sigV 4, v3 plus the channel, for a message in a room
+    channel other than the original chat), verified against the canonical
+    rebuilt with the AUTHENTICATED room - the room channel's, or a legacy
+    room's topic (the wire carries no roomCode). sigV 2 was
     retired on 2026-08-28: it signed neither the type nor the room, so a
     valid v2 signature was still a working cross-room replay - and since
     storage puts by the globally unique id, the replay MOVED the receiver's
@@ -620,7 +638,8 @@ signature policy on receive (MANDATORY since 2026-08):
     unsigned rows inside a DM sync batch from the authenticated DM
     counterparty (or the own identity's paired device) are accepted -
     receiver-stored DM history predates signing
-  → deterministic rejects (no sig, sigV outside {2,3}) CLAIM watermarks
+  → deterministic rejects (no sig, sigV outside {3,4}, a channel tag that
+    is malformed or does not match the sigV) CLAIM watermarks
     so the sender stops re-pushing the same dead backlog every digest;
     only signed-but-failing rows keep the floor open for retry
 ```
@@ -663,13 +682,19 @@ const canonicalV2 = JSON.stringify([id, senderId, lamport, content,
 // message can't be replayed into another room or retyped:
 const canonicalV3 = JSON.stringify([3, type, roomCode, id, senderId, lamport,
   content, reactionTo, reactionEmoji, reactionOp, replyTo?.id, metaFileStrings])
+// v4 (msg.sigV === 4) - v3 plus the room channel, used only for a message in
+// a channel other than the original chat (which stays v3, so older builds
+// still verify it), so a message can't be moved to another channel:
+const canonicalV4 = JSON.stringify([4, type, roomCode, channel, id, senderId,
+  lamport, content, reactionTo, reactionEmoji, reactionOp, replyTo?.id,
+  metaFileStrings])
 // sign with private key in memory
 // verify with pubkey decoded from senderDid (did:key); senderDid must ALWAYS
 // equal senderId (a peerId-form senderId once skipped this check, so any key
 // could sign as anyone); ed25519 verification runs with zip215:false, which
 // rejects small-order keys that would otherwise verify any signature; and the
-// verifier reconstructs roomCode from the authenticated gossipsub topic,
-// never from the wire
+// verifier reconstructs roomCode from the authenticated room channel (or a
+// legacy room's gossipsub topic), never from the wire
 ```
 
 ### Peer Identity Binding
@@ -719,10 +744,15 @@ than being attributed to an identity that may not be theirs.
 DMs travel over direct libp2p streams - noise-encrypted end-to-end between
 the two peers (the relay only forwards ciphertext, even on circuit relay).
 
-App-layer primitives exist for future double encryption (messaging.ts):
-  ed25519 → curve25519 ECDH, shared secret = SHA-256("awful-dm-v1" || raw)
-  → AES-256-GCM. Implemented and tested, not yet wired into the DM
-  STREAM path. The offline mailbox (below) has its own sealed-box crypto.
+On top of that, a DM is a secure room of its own: its frames ride the
+protected room channel (/awful/room/2.0.0) sealed with AES-256-GCM under
+the DM's room keys (room-security/envelope.ts). Its room secret comes from
+static X25519 between the two identity keys (room-security/pairwise.ts);
+once both sides advertise an ML-KEM-768 key, the DM introduction moves it
+to a hybrid of that and an ML-KEM shared secret (room-security/pq-dm.ts).
+Static keys: no forward secrecy. The older messaging.ts helpers
+("awful-dm-v1") are not on this path. The offline mailbox (below) has its
+own sealed-box crypto.
 ```
 
 ---
@@ -869,10 +899,13 @@ blobURL:
 ## DataChannel Limits
 
 ```txt
-max per message:   64 KB
+chat text:         16,384 code units (longer goes as message.txt, see
+                   Long Messages); a room channel message up to 4 MB, sent
+                   in 256 KiB sealed pieces; a direct frame up to 4 MB
 SyncBatch:         max 20 messages per batch
 direct streams:    4-byte big-endian length-prefixed frames
-                   (chat DM envelopes, file signaling, rendezvous)
+                   (file signaling, rendezvous; a DM's envelopes ride its
+                   room channel)
 room channels:     one /awful/room/2.0.0 stream per protected room and peer,
                    opened by either side; when both open one at once, the
                    stream the smaller peerId started is kept (as for DM
@@ -910,7 +943,7 @@ Voice:
   - input chain:  mic → GainNode → MediaStreamDestination → peers
   - output chain: remoteStream → GainNode → AudioContext.destination (per peer)
   - gain supports boost above 1.0 via Web Audio
-  - DeepFilterNet3 strength (Settings > Audio > Advanced settings, device-
+  - DeepFilterNet3 strength (Settings > Camera & audio > Advanced settings, device-
     local): most removed while speaking 6-40 dB (default 25), in pauses up
     to 60 dB (default 45), pauses kept 3 dB or more above speech so the
     package always builds its pause gate. The package reads both only when
@@ -925,8 +958,17 @@ Video:
   - recv/send transports created after router capabilities exchange
   - sfu/ is a Node process (mediasoup is not Bun-compatible); the client
     talks to its WebSocket directly (VITE_SFU_URL)
-  - unexpected WS drop mid-call → client emits error + one full automatic
-    rejoin (device + transports + republish of live local tracks)
+  - unexpected WS drop mid-call → the client reconnects with the resume
+    token from auth:joined, and the SFU, which holds the session 15 s
+    (SFU_RESUME_GRACE_MS), answers auth:resumed and keeps it on the new
+    socket; failing that, a full automatic rejoin (device + transports +
+    republish of live local tracks), retried with backoff up to 30 s
+  - cameras are sent at up to three sizes at once (simulcast: a quarter,
+    half and full size, each with a bitrate cap; 1080p captured on a
+    computer, 720p on a phone; transport/camera-quality.ts). The SFU gives
+    each viewer what its connection carries, and the viewer asks for no
+    more than its tile needs (ms:set-layers, spatialLayer on ms:consume).
+    Screen shares are one stream
   - end-to-end encrypted, always, no setting (docs/design/video-e2ee.md):
     camera, screen and screen-share audio frames are sealed in a worker
     with AES-256-GCM (encoded transforms) before packetisation, under a
@@ -961,8 +1003,8 @@ Screen share audio (share-audio.ts):
     NOT confirmed on a non-tab surface), "no-audio" (no audio track at all)
   - default is fail-closed: an "echo-risk" audio track is stopped and
     removed before it reaches the SFU, and the sharer is told why in one
-    sentence. Settings > Audio has a device-local, room-invisible opt-in
-    ("send audio despite echo risk") to publish it anyway
+    sentence. Settings > Camera & audio has a device-local, room-invisible
+    opt-in ("Screen Share Audio") to publish it anyway
   - real per-application audio (not just own-audio filtering) exists only
     on Windows 11 with Chrome 146+ and macOS 14.2+ with Chrome 150+; it
     never exists on Linux, ChromeOS, Firefox, or Safari - those either get
@@ -1025,9 +1067,11 @@ room:  a room secret, "r2_" + 32 random bytes as lowercase base32 (RFC 4648,
        no padding, 52 characters) - see room-security/keys.ts. It is the
        room's capability: holding it is membership. A permanent invite link
        carries it after the "#" (/r/#r2_...) so it never reaches a server,
-       and it is sealed at rest. Peers, the relay and the SFU see only the
-       derived public ID, "rd2_" + 32 bytes of base32 (deriveRoomKeys), which
-       finds the room but cannot join it. Rooms from before security v2
+       and it is sealed at rest. Peers and the relay see only the derived
+       public ID, "rd2_" + 32 bytes of base32 (deriveRoomKeys), which finds
+       the room but cannot join it; the SFU sees a different one per voice
+       channel, "rs2_" + a public key derived from the secret (see SFU
+       Connection Authentication). Rooms from before security v2
        (13-character Crockford, or 16 or 6 hex) open as read-only archives
        and can be moved to a new room (room-security/legacy-move.ts).
 short: six characters, a 2-character public locator and a 4-character
@@ -1041,7 +1085,10 @@ short: six characters, a 2-character public locator and a 4-character
        inviter's app answers each pairing, so it must stay open while the
        code is live. /r/#<code> is the same code as a link.
 DM:    "dm-" + hex(sha256(sort([didA, didB]).join("|")))[0..40]
-       (deterministic - both peers derive the same room without coordination)
+       (deterministic - both peers derive the same local id without
+       coordination). It is a local reference only and never goes on the
+       network: there a DM is a secure room whose secret only the two
+       identities can derive (see DM Encryption), seen as its rd2_ ID.
 ```
 
 ---
@@ -1057,9 +1104,9 @@ unless the user exports a bundle or turns the opt-in on.
 interface DiagEvent {
   seq: number; // 1-based per session; a gap means the ring or throttle dropped
   t: number; // ms since the session's startedAt, integer
-  kind: DiagKind; // 112 frozen literals: session.*, relay.*, rv.*, peer.*,
+  kind: DiagKind; // 121 frozen literals: session.*, relay.*, rv.*, peer.*,
   // stream.*, app.*, dm.*, ice.*, voice.*, sfu.*, file.*,
-  // storage.*, counters, fault.injected, meta.suppressed
+  // storage.*, runtime.*, counters, fault.injected, meta.suppressed
   sev: "debug" | "info" | "warn" | "error";
   peer: string | null; // FULL peerId, or null
   room: string | null; // a bundle-local ordinal ("r1"), NEVER a room code
@@ -1145,8 +1192,10 @@ THREE VANTAGES ON ONE SESSION
   dashboard/src/lib/analysis/merge.ts
 
 FILE TRANSFER SLOTS
-  Files above 512 KiB travel over WebTorrent rather than inline message bytes,
-  regardless of MIME type. Completed downloads release their WebRTC links so
+  Files travel over WebTorrent, whatever their size or MIME type: no sender
+  attaches inline bytes, and received ones are dropped in secure rooms and
+  DMs. Only a legacy room's history push still carries a held file of
+  512 KiB or less inline. Completed downloads release their WebRTC links so
   queued files can use the bounded connection slots. The torrent and bytes
   remain available to serve new inbound requests. Late close/error callbacks
   from retired links must not remove replacement connections.
@@ -1192,7 +1241,7 @@ REDACTION (enforced by tests, not by convention)
 ANALYSIS
   the frontend runs NONE. It records, persists, exports and uploads. A
   separate operator console ingests bundles and raw container logs,
-  reconstructs the topology over time, runs 29 deterministic rules that name
+  reconstructs the topology over time, runs 34 deterministic rules that name
   what went wrong and where, and builds a prompt pack that asks an AI why.
   dashboard/ - not deployed, run locally against a relay admin token.
 ```
@@ -1202,7 +1251,8 @@ ANALYSIS
 ## Server Privacy
 
 ```txt
-relay knows:   libp2p peerId + which roomCodes it registered (rendezvous);
+relay knows:   libp2p peerId + which room IDs it registered (rendezvous;
+               a secure room's or DM's public rd2_ ID, never its secret);
                with the offline mailbox, THAT a DID has pending mail
                (sealed blobs, padded sizes, no sender attribution);
                with Web Push (on by default, per-device switch in Settings),
@@ -1240,7 +1290,7 @@ counters and error codes. Never message or file content, never a did:key,
 never a room code (a bundle carries opaque room refs), never an ICE
 candidate address. Bundles expire after 7 days.
 with SFU telemetry (SFU_TELEMETRY=1) the SFU additionally LOGS, to its own
-container log, the room codes and peerIds it already routes for, plus its
+container log, the SFU room IDs (rs2_) and peerIds it already routes for, plus its
 transport states and producer/consumer scores. Never a remote candidate
 address.
 ```
@@ -1253,9 +1303,11 @@ address.
 Purpose: Biometric/hardware key authentication as alternative to password
 Flow:
   1. Register credential with authenticator during setup
-  2. Authenticate using biometric/hardware key instead of password
+  2. Authenticate using biometric/hardware key instead of password: the
+     credential's PRF output → HKDF → AES-GCM key → the stored password
   3. Same key derivation path: PBKDF2 → AES-GCM → mnemonic decryption
-Storage: Credential ID and public key in IndexedDB "webauthn" store
+Storage: the "webauthn" record of the IndexedDB identity store: credential
+  ID, PRF salt, and the password AES-GCM-encrypted under the PRF-derived key
 ```
 
 ---
@@ -1325,7 +1377,8 @@ Share Target: POST /share-target (multipart: title, text, url, files),
   room picker. nginx also serves the shell at that path for the case where
   no worker controls the page yet.
 File handler: .awfulbackup opens the app with the file parked for restore.
-Protocol handler: web+awfl://<code> maps to /r/<encoded url>; the router
+Protocol handler: web+awfl://<code> maps to /r/#<encoded url> (after the
+  "#", so a capability stays out of request paths and logs); the router
   strips the scheme and joins the room.
 ```
 
@@ -1341,10 +1394,17 @@ public key from the application's canonical libp2p Ed25519 peer ID and consumes
 the nonce once, before allocating a room or probing an incumbent session.
 `auth:joined` acknowledges admission. Unsigned legacy joins are rejected.
 
-Deploy the frontend and SFU together; older clients must reload. This proves
-device-key ownership, not secret room membership. Media is protected from the
-SFU operator separately, by end-to-end encryption (see Voice/Video). Quick
-calls sign with their ephemeral session key.
+The join also proves room membership. Its `roomCode` is an SFU room ID,
+`rs2_` + the base64url Ed25519 public key of a seed derived from the room
+secret (deriveRoomKeys purpose "sfu-signing"; each voice channel other than
+the room's original call gets its own seed, room-security/sfu.ts), and it
+carries a `capability`: that seed's signature over
+`["awful:sfu:room:v2", nonce, roomCode, peerId]`. Only a member can compute
+either. The SFU accepts no other room ID (sfu/auth.ts verifyRoomAdmission).
+
+Deploy the frontend and SFU together; older clients must reload. Media is
+protected from the SFU operator separately, by end-to-end encryption (see
+Voice/Video). Quick calls sign with their ephemeral session key.
 Blank numeric SFU environment variables use defaults; malformed/out-of-range
 values fail startup. Rejoin probes default to 3000 ms and diagnostics to a
 10000 ms minimum interval.
@@ -1496,24 +1556,26 @@ Implemented bidirectional device sync with two modes:
 #### IdentitySetup (New Device Flow)
 
 - Always uses **Replace** mode
-- Shows QR code immediately
-- Target enters code → password prompt → sync
+- The new device (target) scans the QR the existing device shows, or types
+  its code
+- The source allows it → password prompt → sync
 - Complete database replacement
 
 #### Settings - Sync Section
 
-Two buttons added:
+Two buttons:
 
-##### 1. "Sync new device" (Replace mode)
+##### 1. "Generate QR code" (source)
 
-- Shows QR code
-- Target device replaces all data
-- Includes identity sync with password
+- Shows the QR code for the other device (its typed code on request)
+- A new device that scans it replaces all its data, identity included
+  (with the password); a device that scans it from "Scan QR code" merges
+- Shows a comparison code and asks "Allow this device?" before sending
 
-##### 2. "Merge devices" (Addition mode)
+##### 2. "Scan QR code" (Addition mode, target)
 
-- Shows QR code on primary device
-- Target scans and selects "Addition (Merge)"
+- Scans the other device's QR
+- Only between two devices of the same account
 - Target keeps its identity
 - Messages, rooms, attachments merged from both
 
@@ -1574,9 +1636,15 @@ Two buttons added:
 - Imported records are shape-checked (types, sizes, known message types)
   before they touch IndexedDB; malformed ones are dropped and counted.
   Signatures are NOT re-verified on import: pre-v3 history could not pass
-- "Merge devices" never touches the target's identity: an identity section
+- Nothing is sent until someone allows it on the source: both screens show
+  the same six-digit comparison code, derived from both peerIds, the token
+  and a fresh nonce (sync-protocol.ts syncComparisonCode)
+- A merge never touches the target's identity: an identity section
   in the payload is dropped, so a hostile source cannot swap the account
   out from under the device
+- A merge is only between devices of the same account: the source proves
+  it with the account key's signature over its own peerId, and a target on
+  another account refuses the merge
 - The target asks for the account password BEFORE importing, unlocks the
   incoming mnemonic, arms the at-rest key, and only then writes: imported
   rows are sealed on first write, never parked in plaintext for a later
@@ -1593,4 +1661,3 @@ Two buttons added:
 
 - Check saved password before prompting
 - Better merge conflict resolution (thinking in having a events table and merge based on timestamps, latest always wins)
-- Progress indicators for large databases

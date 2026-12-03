@@ -232,6 +232,6 @@ export function classifyShareAudio(
       ? `own-audio removal confirmed but surface "${String(surface)}" is not a recognised safe surface`
       : "non-tab surface with unconfirmed own-audio suppression: the captured audio can contain this call's own voice played back to everyone",
     message:
-      "This share's audio was not confirmed echo-safe, so it was not sent - everyone would otherwise hear themselves a moment later. Share a single window with its audio box checked, or turn on \"Send audio despite echo risk\" in Settings > Audio to send it anyway.",
+      "This share's audio was not confirmed echo-safe, so it was not sent - everyone would otherwise hear themselves a moment later. Share a single window with its audio box checked, or turn on \"Screen Share Audio\" in Settings > Camera & audio to send it anyway.",
   };
 }

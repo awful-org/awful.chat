@@ -20,7 +20,7 @@ this file and the README disagree, the README wins. What has grown since:
   the whole 40-character sha, and the fetched tarball must name that commit;
   an unpinned entry, or one with an abbreviated sha, fails the build unless
   `PLUGIN_SOURCES_ALLOW_UNPINNED=1`),
-  deleting any fetched `.gitignore` so Tailwind scans their markup. A
+  deleting `plugins/.gitignore` so Tailwind scans their markup. A
   pre-commit hook keeps fetched plugins out of the app repo.
 - Host API grew: `cards()` and `sendUpdateImmediately` (host-bound, room
   targeted), a now-playing media surface (`setNowPlaying`), and call-view
@@ -36,8 +36,10 @@ this file and the README disagree, the README wins. What has grown since:
   `/plugin-stream` is its streaming sibling on the same allowlist, for media
   a CDN will not serve cross-origin: no buffering, no cache, no secrets,
   `Range` passed through so a player can seek.
-- Signatures moved to sigV 3 (canonical binds type + roomCode); the "zero
-  signature-format changes" note below describes the v2 era.
+- Signatures moved to sigV 3 (canonical binds type + roomCode), and a row
+  in a room's non-default text channel signs as sigV 4, which binds the
+  channel too; the "zero signature-format changes" note below describes the
+  v2 era.
 - Settings panel leads with a trust notice (plugins are unvetted, run with
   app-level access, can degrade performance).
 - Reference plugins: wheel took an optional question (`/wheel Question? a, b`),
@@ -58,11 +60,16 @@ this file and the README disagree, the README wins. What has grown since:
   outgoing call track, scoped to the calling plugin so one cannot stop
   another's), `callCapture` (the call streams a recorder or transcriber may
   tap), a per-plugin device-local `storage`, `seededRandom` (so a shared
-  outcome is reproducible on every client), and the measurement trio `ping` /
-  `clockSample` / `isRelayed`.
+  outcome is reproducible on every client), the measurement trio `ping` /
+  `clockSample` / `isRelayed`, `selfName`, `setActivity` (what the user is
+  doing in a call tile, which the host tells the room unless the user turned
+  that off), and `showError` (a note in the room's chat that only the person
+  who caused it sees, never sent or stored; a command that throws gets the
+  same note). Esc closes the newest local card.
 - Call tiles carry their own state and menus, and plugins can be pinned as
-  widgets - `callTile`, `callTileActive`, `callTileViewers`, `callTileMenu`
-  and `widget` are all definition surfaces now, alongside `card`,
+  widgets - `callTile`, `callTileActive`, `callTileViewers`,
+  `callTileActivity`, `callTileMenu` and `widget` are all definition
+  surfaces now, alongside `card`,
   `localCard` and `settings`.
 - Plugins can add rows to the Ctrl+K (⌘K on Mac) command palette: `manifest.paletteCommands`
   (eager `{name, title, subtitle?}`, so the catalog lists them without loading
@@ -77,8 +84,18 @@ this file and the README disagree, the README wins. What has grown since:
   removing the room clear them. That replaces section 3's eviction: a state
   lives for the session, so what is held grows with the cards a user has
   looked at. `host.cards()` folds only the caller's own cards. Call tiles
-  read storage only when a card is stored. The old way let one member's pile
-  of cards stall every member's room open.
+  read storage only when a card is stored, and a card in the chat re-renders
+  only for changes to its own state. The old way let one member's pile of
+  cards stall every member's room open.
+- Apps: a built-in `app` plugin, `/app <url> [anything]`, opens any `https:`
+  site that allows being framed as a call tile, in a sandboxed iframe behind
+  a disclosure. A site that speaks `docs/awful-contract.md` learns the
+  session and who has it open.
+- Rooms have text and voice channels. To a plugin the room is still the
+  unit: a card goes into the text channel open when it is sent, its updates
+  carry no channel, `cards()` and `roomContext()` read every channel, and a
+  call tile is shared by all of the room's voice channels. Legacy rooms are
+  read-only, so sends there reject.
 
 ## Goals
 

@@ -331,8 +331,8 @@ services:
   # Loopback and link-local are denied because host networking puts coturn on
   # the host's stack: without them a relay peer reaches services bound to
   # 127.0.0.1 and the cloud metadata endpoint at 169.254.169.254. That matters
-  # all the more while the credentials are a shared secret that ships in the
-  # client bundle.
+  # all the more because /turn-credentials hands a credential to anyone who
+  # asks.
   #
   # network_mode: host rather than published ports - docker publishes a range
   # by starting a userland proxy per port, which does not scale to a usable
