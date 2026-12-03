@@ -38,6 +38,7 @@
   import DeviceSyncDialog from "$lib/components/DeviceSyncDialog.svelte";
   import { toggleDeafen } from "$lib/transport/call.svelte";
   import { loadWhatsNew, whatsNew } from "$lib/whats-new.svelte";
+  import { VIDEO_UNAVAILABLE_REASON, videoUnavailable } from "$lib/call-media-e2ee";
 
   // Once per page: the list is small, and the dot on Settings needs it.
   void loadWhatsNew();
@@ -47,6 +48,14 @@
     collapsed?: boolean;
   }
   let { collapsed = false }: Props = $props();
+
+  // A browser that cannot encrypt video cannot start a camera or a share
+  // (call-media-e2ee.ts). Stopping one stays possible.
+  const videoBlocked = $derived(videoUnavailable(transportState.mediaE2ee.mode));
+  const cameraBlocked = $derived(videoBlocked && transportState.cameraOff);
+  const shareBlocked = $derived(videoBlocked && !transportState.screenSharing);
+  const uid = $props.id();
+  const videoBlockedId = `${uid}-video-blocked`;
 
   // In a column the buttons must grow across, not along, the axis.
   const mediaBtnWidth = $derived(collapsed ? "w-full" : "flex-1");
@@ -109,24 +118,35 @@
         ? 'flex-col gap-1'
         : 'items-center justify-stretch gap-1'}"
     >
+      {#if videoBlocked}
+        <span id={videoBlockedId} class="sr-only">{VIDEO_UNAVAILABLE_REASON}</span>
+      {/if}
       <Tip
-        text={transportState.cameraOff ? "Turn on camera" : "Turn off camera"}
+        text={cameraBlocked
+          ? VIDEO_UNAVAILABLE_REASON
+          : transportState.cameraOff
+            ? "Turn on camera"
+            : "Turn off camera"}
       >
         {#snippet children(props)}
       <button
         {...props}
         type="button"
-        onclick={cameraOnPressed}
+        onclick={cameraBlocked ? undefined : cameraOnPressed}
+        aria-disabled={cameraBlocked || undefined}
+        {...(cameraBlocked ? { "aria-describedby": videoBlockedId } : {})}
         disabled={transportState.cameraPending}
         aria-busy={transportState.cameraPending}
         class:animate-pulse={transportState.cameraPending}
         aria-label={transportState.cameraOff
           ? "Turn on camera"
           : "Turn off camera"}
-        class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 cursor-pointer transition-colors
-          {transportState.cameraOff
-          ? 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
-          : 'bg-destructive/20 text-destructive hover:bg-destructive/30'}"
+        class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 transition-colors
+          {cameraBlocked
+          ? 'bg-secondary text-secondary-foreground opacity-50 cursor-not-allowed'
+          : transportState.cameraOff
+          ? 'cursor-pointer bg-secondary text-secondary-foreground hover:bg-secondary/80'
+          : 'cursor-pointer bg-destructive/20 text-destructive hover:bg-destructive/30'}"
       >
         {#if transportState.cameraOff}
           <Camera class="size-4" />
@@ -138,25 +158,31 @@
       </Tip>
 
       <Tip
-        text={transportState.screenSharing
-          ? "Stop screen share"
-          : "Share screen"}
+        text={shareBlocked
+          ? VIDEO_UNAVAILABLE_REASON
+          : transportState.screenSharing
+            ? "Stop screen share"
+            : "Share screen"}
       >
         {#snippet children(props)}
       <button
         {...props}
         type="button"
-        onclick={shareScreenPressed}
+        onclick={shareBlocked ? undefined : shareScreenPressed}
+        aria-disabled={shareBlocked || undefined}
+        {...(shareBlocked ? { "aria-describedby": videoBlockedId } : {})}
         disabled={transportState.screenSharePending}
         aria-busy={transportState.screenSharePending}
         class:animate-pulse={transportState.screenSharePending}
         aria-label={transportState.screenSharing
           ? "Stop screen share"
           : "Share screen"}
-        class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 cursor-pointer transition-colors
-          {transportState.screenSharing
-          ? 'bg-destructive/20 text-destructive hover:bg-destructive/30'
-          : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'}"
+        class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 transition-colors
+          {shareBlocked
+          ? 'bg-secondary text-secondary-foreground opacity-50 cursor-not-allowed'
+          : transportState.screenSharing
+          ? 'cursor-pointer bg-destructive/20 text-destructive hover:bg-destructive/30'
+          : 'cursor-pointer bg-secondary text-secondary-foreground hover:bg-secondary/80'}"
       >
         {#if transportState.screenSharing}
           <MonitorOff class="size-4" />

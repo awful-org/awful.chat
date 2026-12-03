@@ -16,7 +16,7 @@
   let expanded = $state(false);
   const essentials = [
     "Use an instance you trust: its operator supplies the app code and a modified app can read your messages and recovery phrase.",
-    "Camera and screen sharing pass through a media server whose operator can access them. Voice uses peer-to-peer connections, with TURN fallback when needed.",
+    "Camera and screen sharing are relayed by a media server, end-to-end encrypted: its operator cannot see or hear them. Voice uses peer-to-peer connections, with TURN fallback when needed.",
     "Your history lives on your devices and peers. Back it up before clearing site data. Offline DMs wait encrypted at the relay for up to 48 hours.",
     "Write down your 12 recovery words outside this device. There is no password reset. The words restore your identity, not a guaranteed copy of your history.",
   ];
@@ -33,9 +33,8 @@
     },
     {
       icon: Video,
-      warn: true,
-      title: "Voice is peer-to-peer, video passes through a server",
-      body: "Your messages, files and voice audio all travel straight between peers, never through a server. Camera and screen share are the one exception: they are routed by a media server so bigger calls work, which means that server sees those streams. On a self-hosted instance that server belongs to whoever runs it, and they can access what passes through it, so only turn on your camera or share your screen on an instance you trust.",
+      title: "Voice is peer-to-peer, video is relayed encrypted",
+      body: "Your messages, files and voice audio all travel straight between peers, never through a server. Camera and screen share are relayed by a media server so bigger calls work. They are encrypted on your device with a key only the people in the room hold, so the server and whoever runs it cannot see or hear them. It can still tell who is in a call, when, and how much data each person sends.",
     },
     {
       icon: HardDrive,

@@ -32,9 +32,18 @@
     exitBrowserPip,
   } from "$lib/call-spotlight.svelte";
   import { pipLayoutVideo } from "$lib/call-pip-layout";
+  import { VIDEO_UNAVAILABLE_REASON, videoUnavailable } from "$lib/call-media-e2ee";
 
   // Read the shared spotlight from AppView.
   const spotlightTile = $derived(spotlightStore.spotlightTile);
+
+  // A browser that cannot encrypt video cannot start a camera
+  // (call-media-e2ee.ts); stopping one stays possible.
+  const cameraBlocked = $derived(
+    videoUnavailable(transportState.mediaE2ee.mode) && transportState.cameraOff
+  );
+  const uid = $props.id();
+  const videoBlockedId = `${uid}-video-blocked`;
 
   function handlePipVideoClick(): void {
     void requestReturnToCall();
@@ -155,16 +164,21 @@
         {/snippet}
       </Tip>
 
-      <Tip text={transportState.cameraOff ? "Start camera" : "Stop camera"}>
+      {#if cameraBlocked}
+        <span id={videoBlockedId} class="sr-only">{VIDEO_UNAVAILABLE_REASON}</span>
+      {/if}
+      <Tip text={cameraBlocked ? VIDEO_UNAVAILABLE_REASON : transportState.cameraOff ? "Start camera" : "Stop camera"}>
           {#snippet children(props)}
             <button
               {...props}
               type="button"
-              onclick={cameraOnPressed}
+              onclick={cameraBlocked ? undefined : cameraOnPressed}
+              aria-disabled={cameraBlocked || undefined}
               disabled={transportState.cameraPending}
               aria-busy={transportState.cameraPending}
+              {...(cameraBlocked ? { "aria-describedby": videoBlockedId } : {})}
               aria-label={transportState.cameraOff ? "Start camera" : "Stop camera"}
-              class="{btn} disabled:cursor-wait disabled:opacity-50 {transportState.cameraPending ? 'animate-pulse' : ''}"
+              class="{btn} disabled:cursor-wait disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground {transportState.cameraPending ? 'animate-pulse' : ''}"
             >
               {#if transportState.cameraOff}
                 <VideoOff class="size-4" />

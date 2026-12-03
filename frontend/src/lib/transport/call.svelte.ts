@@ -15,6 +15,7 @@ import { MessageType } from "$lib/types/message";
 import { encode } from "$lib/utils";
 import {
   _syncVoiceRoster,
+  _mediaE2ee,
   _transport,
   _video,
   _voice,
@@ -53,6 +54,7 @@ import {
   roomHasVoiceChannels,
 } from "./voice-channel";
 import { restorePicture } from "$lib/camera-picture";
+import { VIDEO_UNAVAILABLE_REASON } from "$lib/call-media-e2ee";
 
 let _voiceOutputBeforeDeafen = 1;
 let _videoOutputBeforeDeafen = 1;
@@ -133,9 +135,14 @@ export function _sendCallPresence(peerId?: string, leftRoom?: string | null): vo
   // The voice channel rides in the same frame, so it reaches exactly the
   // people the room code does - the members of the call's room - and nobody
   // outside the room learns who sits in which channel.
+  // The epochs of our encrypted streams ride along too (media-e2ee-session),
+  // to the same members only: they are what lets a member decrypt them.
   const payload = encode({
     type: MessageType.CallPresence,
-    ...callPresenceFields(callRoom ? { roomCode: callRoom, voiceChannel: transportState.callVoiceChannel } : null),
+    ...callPresenceFields(
+      callRoom ? { roomCode: callRoom, voiceChannel: transportState.callVoiceChannel } : null,
+      callRoom ? _mediaE2ee.presence() : undefined
+    ),
   });
   const secureCallRoom = leftRoom ?? transportState.callRoomCode ?? transportState.roomCode;
   if (secureCallRoom && _transport.isSecureRoom(secureCallRoom)) {
@@ -400,6 +407,8 @@ async function _switchVoiceChannel(room: string, voiceChannel: string): Promise<
   // Per-peer voice verdicts are about links that are about to go.
   resetPeerQuality();
   transportState.callVoiceChannel = voiceChannel;
+  // Stream keys are bound to the channel: none of the old one's carry over.
+  _mediaE2ee.reset();
   // The roster now names the new channel: the old channel's links go down
   // here, before the presence below lets anyone in it think we still answer.
   _syncVoiceRoster();
@@ -424,6 +433,92 @@ async function _switchVoiceChannel(room: string, voiceChannel: string): Promise<
   }
   _syncVoiceRoster();
   _sendCallPresence();
+}
+
+/**
+ * Leave the SFU and join it again in the same call, because the call's room
+ * changed its keys under us: a DM moved onto its post-quantum secret
+ * (docs/design/video-e2ee.md, "DM secret upgrade during a call"). The SFU
+ * room and the media root both come from the room's keys, so they change
+ * together; staying put would leave our streams in the old SFU room under
+ * keys derived from the old root. Each side of the DM notices on its own and
+ * does this.
+ *
+ * Voice is untouched: it is peer to peer and does not depend on the SFU. A
+ * camera that was on comes back on its own; a screen share cannot without
+ * the picker, so the sharer is told.
+ */
+export function rejoinCallSfu(): Promise<void> {
+  if (!transportState.inCall) return Promise.resolve();
+  const room = transportState.callRoomCode;
+  const voiceChannel = transportState.callVoiceChannel;
+  if (_joinPromise) {
+    // Whatever is in flight lands first; then ours, if still the same call.
+    const leaves = _leaveCount;
+    return _joinPromise
+      .catch(() => {})
+      .then(() =>
+        leaves === _leaveCount && transportState.callRoomCode === room && transportState.callVoiceChannel === voiceChannel
+          ? rejoinCallSfu()
+          : undefined
+      );
+  }
+  if (!room) return Promise.resolve();
+  _joinAbandoned = false;
+  _joinTarget = voiceChannel;
+  transportState.joiningCall = true;
+  _joinPromise = _rejoinCallSfu(room, voiceChannel).finally(() => {
+    _joinPromise = null;
+    transportState.joiningCall = false;
+  });
+  return _joinPromise;
+}
+
+async function _rejoinCallSfu(room: string, voiceChannel: string): Promise<void> {
+  const cameraWasOn = !transportState.cameraOff;
+  // leave() stops the published tracks anyway: stop them properly, so the
+  // state and the browser's capture indicator agree.
+  if (cameraWasOn) stopCamera();
+  if (transportState.screenSharing) {
+    stopScreenShare();
+    _transport.announce({
+      type: "app-warning",
+      message: "This conversation moved to a new encryption key, which stopped your screen share. Share it again to go on.",
+    });
+  }
+  _video.leave();
+  _mediaE2ee.reset();
+  _syncVoiceRoster();
+  _sendCallPresence();
+  try {
+    await _video.join(room, _transport.selfId(), voiceChannel);
+  } catch {
+    // As in a join: the call stands without the SFU, which heals behind it.
+    _video.ensureLive();
+  }
+  if (_joinAbandoned) {
+    // Hung up while the SFU join was out, as in _switchVoiceChannel.
+    _video.leave();
+    return;
+  }
+  _syncVoiceRoster();
+  _sendCallPresence();
+  if (cameraWasOn && transportState.cameraOff) await startCamera().catch(() => {});
+}
+
+/**
+ * The frame counters our encrypted streams have reached, for the floor a
+ * peer that starts decrypting them now refuses earlier frames below
+ * (media-e2ee-session, refreshSendCounters). Asked of the worker AFTER the
+ * beat's presence is out, with the counters last read: the heartbeat must
+ * never wait on a worker that may not answer. When the answer raises a
+ * counter, one more presence carries it at once, rather than a beat late,
+ * so the footage the SFU could replay to a newcomer stays seconds long.
+ */
+function _refreshMediaCounters(): void {
+  void _mediaE2ee.refreshSendCounters().then((raised) => {
+    if (raised && transportState.inCall) _sendCallPresence();
+  });
 }
 
 /** Thrown to unwind a join the user has already left. Never surfaced. */
@@ -470,6 +565,8 @@ async function _joinCall(voiceChannel: string): Promise<void> {
     transportState.callRoomCode = callRoom;
     transportState.callVoiceChannel = voiceChannel;
     if (callRoom) _noteDmCallJoin(callRoom, openCallAtStart);
+    // A clean slate of keys and epochs, in the mode this call's room gives.
+    _mediaE2ee.reset();
     _syncVoiceRoster();
     // Announce BEFORE the SFU join: presence is what lets everyone else
     // dial us, voice is P2P and does not need the SFU - and a dead or slow
@@ -486,6 +583,7 @@ async function _joinCall(voiceChannel: string): Promise<void> {
       _sendCallPresence();
       _sendCallState();
       _sendWatchPresence();
+      _refreshMediaCounters();
     }, 20_000);
     // Voice is peer-to-peer; only camera and screen share go through the SFU.
     // Awaiting this unguarded meant a media server that was down (or a VPS
@@ -524,6 +622,7 @@ async function _joinCall(voiceChannel: string): Promise<void> {
     transportState.inCall = false;
     transportState.callRoomCode = null;
     transportState.callVoiceChannel = DEFAULT_VOICE_CHANNEL;
+    _mediaE2ee.reset();
     transportState.muted = false;
     transportState.localCameraStream = null;
     transportState.localScreenStream = null;
@@ -586,6 +685,9 @@ export function leaveCall(): void {
   transportState.inCall = false;
   transportState.callRoomCode = null;
   transportState.callVoiceChannel = DEFAULT_VOICE_CHANNEL;
+  // Every key and epoch of the call goes with it, after the SFU, so nothing
+  // is left that could still use one.
+  _mediaE2ee.reset();
   transportState.muted = false;
   transportState.deafened = false;
   transportState.participants = new Map();
@@ -715,7 +817,18 @@ export function toggleCamera(): Promise<void> {
  */
 export function cameraOnPressed(): void {
   if (!transportState.cameraOff) void toggleCamera();
-  else openCameraPicker();
+  else if (!_refuseUnencryptableVideo()) openCameraPicker();
+}
+
+/**
+ * A browser that cannot encrypt video may not send any (media-e2ee-types,
+ * "unsupported"). Said before the picker, not after a capture nobody could
+ * receive; publishing refuses on its own as well (prepareSend).
+ */
+function _refuseUnencryptableVideo(): boolean {
+  if (transportState.mediaE2ee.mode !== "unsupported") return false;
+  setErrorWithAutoClear(transportState, VIDEO_UNAVAILABLE_REASON);
+  return true;
 }
 
 /**
@@ -724,7 +837,7 @@ export function cameraOnPressed(): void {
  */
 export function shareScreenPressed(): void {
   if (transportState.screenSharing) void toggleScreenShare();
-  else openSharePicker();
+  else if (!_refuseUnencryptableVideo()) openSharePicker();
 }
 
 export function toggleScreenShare(): Promise<void> {
