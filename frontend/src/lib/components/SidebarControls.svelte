@@ -87,10 +87,9 @@
     syncDialogOpen = true;
     params.delete("sync");
     const query = params.toString();
-    // The hash carries the room code - rebuilding the url without it would
-    // drop the room out of the address bar along with the query param.
+    // The entry's state is the place open: kept, as is the rest of the url.
     history.replaceState(
-      {},
+      history.state,
       "",
       window.location.pathname +
         (query ? `?${query}` : "") +

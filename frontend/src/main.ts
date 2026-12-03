@@ -6,6 +6,13 @@ import { sweepOrphanQuickStorage } from "$lib/quick/quick-storage";
 import { setPageTranslatable } from "$lib/page-translation";
 import { captureInstallPrompt } from "$lib/install-prompt.svelte";
 import { firstPage, optionalRoute, preloadPage, routeFor } from "./pages";
+import { settleKeys, takeRoomFromAddress } from "$lib/room-location";
+
+// Before anything else runs or loads: an incoming room link leaves the
+// address bar, and an invitation is parked for the screens that join it.
+takeRoomFromAddress();
+// Another tab's change to the keys that seal places and invitations.
+window.addEventListener("storage", settleKeys);
 
 // First, so that a browser finds it when it decides about translating. Whether
 // /qs and /qc exist is not known yet; App says it again once it is.

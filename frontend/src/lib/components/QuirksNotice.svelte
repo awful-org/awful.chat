@@ -59,7 +59,7 @@
     {
       icon: Hash,
       title: "A short code invites; the permanent link is the key",
-      body: "A short code lets in the number of people you choose, for up to 30 minutes, and only while your app is open: it is the careful way to invite someone. The room's permanent link never expires - anyone holding it can join, now or later, including anyone it is forwarded to. Either way, whoever gets in holds the room like any member and can invite others too. There are no roles, bans or moderation tools yet.",
+      body: "A short code lets in the number of people you choose, for up to 30 minutes, and only while your app is open: it is the careful way to invite someone. The room's permanent link never expires - anyone holding it can join, now or later, including anyone it is forwarded to, and a browser it was opened in remembers it, so paste it into the join field instead. Either way, whoever gets in holds the room like any member and can invite others too. There are no roles, bans or moderation tools yet.",
     },
     {
       icon: FileDown,

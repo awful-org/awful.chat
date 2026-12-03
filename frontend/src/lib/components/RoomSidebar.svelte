@@ -1642,6 +1642,7 @@
   <input
     type="text"
     bind:value={renameValue}
+    autocomplete="off"
     aria-label="Channel name"
     maxlength={MAX_CHANNEL_NAME}
     {@attach focusAndSelect}
@@ -1673,6 +1674,7 @@
     <input
       type="text"
       bind:value={createValue}
+      autocomplete="off"
       aria-label="New {kind} channel name"
       placeholder="new-channel"
       maxlength={MAX_CHANNEL_NAME}

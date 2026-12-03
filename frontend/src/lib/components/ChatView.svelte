@@ -4005,6 +4005,7 @@
     class="relative border-t border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] min-h-18.75 bg-background"
   >
     <form
+      autocomplete="off"
       onsubmit={(e) => {
         e.preventDefault();
         submit();

@@ -149,7 +149,7 @@ export class Peer {
       () => this.eval(`(() => {
         const t = document.body.innerText;
         if (/Welcome back/i.test(t)) return 'locked';
-        if (document.querySelector('input[placeholder="Room code, short code or link"]')) return 'ready';
+        if (document.querySelector('#join-code')) return 'ready';
         if (document.querySelector('textarea')) return 'ready';
         if (/Create new identity/i.test(t)) return 'ready';
         if (/Quick (send|call)/i.test(t)) return 'ready'; // /qs and /qc have no identity at all
@@ -292,7 +292,7 @@ export class Peer {
     await sleep(800);
     await this.clickText("skip for now");
     await this.waitFor("landing", () =>
-      this.eval(`!!document.querySelector('input[placeholder="Room code, short code or link"]')`));
+      this.eval(`!!document.querySelector('#join-code')`));
     await this.clickText("Got it");
     return this;
   }
@@ -309,7 +309,7 @@ export class Peer {
     await this.waitFor("create form", () => this.fill("Room name (optional)", name));
     await this.waitFor("room created", async () => {
       await this.clickText("Create Room");
-      return this.eval(`/Share this code/i.test(document.body.innerText)`);
+      return this.eval(`/Room created/.test(document.body.innerText)`);
     });
     // Retry the click: a single one can land before the handler is wired, and
     // the resulting "it just sat there" failure is indistinguishable from an
@@ -324,7 +324,7 @@ export class Peer {
     return this.waitFor("room entered", async () => {
       const seen = await this.eval(`window.__awful?.state.roomCode ?? null`);
       if (seen && seen !== before) return seen;
-      if (await this.eval(`/Share this code/i.test(document.body.innerText)`)) {
+      if (await this.eval(`/Room created/.test(document.body.innerText)`)) {
         // The share screen's own button, and the only one matching here.
         await this.clickText("Join Room");
         return null;
@@ -340,10 +340,10 @@ export class Peer {
     if (await this.eval(`!!window.__awful?.state.roomCode`)) {
       await this.clickLabel("Create or join room");
     }
-    await this.waitFor("join field", () => this.fill("Room code, short code or link", code));
+    await this.waitFor("join field", () => this.fill("Paste a link or short code", code));
     return this.waitFor(`room ${code}`, async () => {
       if ((await this.eval(`window.__awful?.state.roomCode`)) === code) return true;
-      await this.fill("Room code, short code or link", code);
+      await this.fill("Paste a link or short code", code);
       await this.clickText("Join Room");
       return false;
     });
