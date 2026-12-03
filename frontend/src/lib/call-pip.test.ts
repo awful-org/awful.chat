@@ -4,10 +4,12 @@ import {
   HEIGHT,
   WIDTH,
   callPipPanel,
+  callPipPanelShown,
   clampPanelToViewport,
   defaultPanelPosition,
   panelHeight,
   panelWidth,
+  settleCallPipPanel,
 } from "./call-pip.svelte";
 
 // This suite runs in node (vitest.config.ts sets environment: "node") and the
@@ -89,5 +91,51 @@ describe("clamping on resize", () => {
     clampPanelToViewport();
     expect(callPipPanel.x).toBeGreaterThanOrEqual(0);
     expect(callPipPanel.y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("when the panel floats", () => {
+  const onCall = { inCall: true, onCallView: true };
+  const away = { inCall: true, onCallView: false };
+  const ended = { inCall: false, onCallView: false };
+
+  beforeEach(() => {
+    settleCallPipPanel(ended);
+  });
+
+  it("does nothing by itself with the automatic setting off", () => {
+    settleCallPipPanel(onCall);
+    settleCallPipPanel(away);
+    expect(callPipPanelShown(false, away)).toBe(false);
+  });
+
+  it("follows you away from the call with the setting on", () => {
+    settleCallPipPanel(away);
+    expect(callPipPanelShown(true, away)).toBe(true);
+    expect(callPipPanelShown(true, onCall)).toBe(false);
+  });
+
+  it("floats once asked for by hand, setting off, until you are back on the call", () => {
+    settleCallPipPanel(onCall);
+    callPipPanel.requested = true; // the stage's button, pressed on the call
+    settleCallPipPanel(onCall);
+    expect(callPipPanel.requested).toBe(true);
+    settleCallPipPanel(away);
+    expect(callPipPanelShown(false, away)).toBe(true);
+    settleCallPipPanel(onCall);
+    expect(callPipPanel.requested).toBe(false);
+    settleCallPipPanel(away);
+    expect(callPipPanelShown(false, away)).toBe(false);
+  });
+
+  it("a hand-opened panel shuts with its X and with the call", () => {
+    settleCallPipPanel(away);
+    callPipPanel.requested = true; // from the palette, already away
+    expect(callPipPanelShown(false, away)).toBe(true);
+    callPipPanel.dismissed = true;
+    expect(callPipPanelShown(false, away)).toBe(false);
+    settleCallPipPanel(ended);
+    expect(callPipPanel.requested).toBe(false);
+    expect(callPipPanel.dismissed).toBe(false);
   });
 });

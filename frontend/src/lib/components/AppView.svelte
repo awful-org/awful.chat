@@ -160,7 +160,7 @@
     spotlightStore,
     buildTilesWithTracking,
     trackStartTimes,
-    enterBrowserPip,
+    autoBrowserPipHandler,
     exitBrowserPip,
   } from "$lib/call-spotlight.svelte";
   import type { CallState } from "$lib/call-tiles";
@@ -1416,25 +1416,18 @@
 
   // Wire up Media Session auto-PiP handler (for Chromium tab switch).
   // When the browser's Media Session initiates PiP, this handler is called.
+  // Only with the automatic setting on; the PiP button works either way.
   $effect(() => {
-    if (!transportState.inCall || !pipVideoElement || !displayPrefs.callPip) {
-      setOnPictureInPictureEnter(null);
-      return;
-    }
-
-    const handler = async () => {
-      // Nothing to see in a voice-only call: an avatar floating over another
-      // tab is noise, not a call. The user can still open it by hand.
-      if (!hasPipVideo) return;
-      // A stream already in a window of its own stays in view whatever tab
-      // is on top - that is what the window is for - so a floating copy of
-      // the call on a tab switch is a second picture of the same thing. The
-      // PiP button still opens one on purpose.
-      if (poppedOut.size > 0) return;
-      await enterBrowserPip(() => void returnToCall());
-    };
-
-    setOnPictureInPictureEnter(handler);
+    setOnPictureInPictureEnter(
+      autoBrowserPipHandler({
+        auto: displayPrefs.callPip,
+        inCall: transportState.inCall,
+        hasPipElement: !!pipVideoElement,
+        hasVideo: () => hasPipVideo,
+        poppedOut: () => poppedOut.size > 0,
+        onReturn: () => void returnToCall(),
+      }),
+    );
   });
 
   // The palette cannot navigate on its own: this component owns activeRoomCode,

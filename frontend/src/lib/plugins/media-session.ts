@@ -6,6 +6,8 @@
  * clears it if you still own it (the tile-presence rule, generalized).
  */
 
+import { displayPrefs } from "$lib/display-prefs.svelte";
+
 export interface NowPlayingInfo {
   title: string;
   artist?: string;
@@ -18,7 +20,8 @@ export interface NowPlayingInfo {
   /**
    * The element to float when the browser enters picture-in-picture on its
    * own (Chromium pops the window on a tab switch while media plays). A
-   * call in progress keeps its own spotlight as the target instead.
+   * call in progress keeps its own spotlight as the target instead. Only
+   * with automatic picture-in-picture on (displayPrefs.callPip).
    */
   pipVideo?: HTMLVideoElement;
 }
@@ -123,7 +126,11 @@ export function setNowPlayingFor(
 // Picture-in-Picture. The module owns media-related global resources, so
 // the one enterpictureinpicture action (Chromium's auto-PiP on tab switch)
 // is registered here for whoever should float: a call's spotlight while a
-// call is on, else the video the now-playing plugin named.
+// call is on, else the video the now-playing plugin named. Only with the
+// automatic setting on (displayPrefs.callPip): off, nothing floats by
+// itself, in a call or out of one. Cleared, not a no-op - a handler at all
+// tells Chromium the page does automatic picture-in-picture. A plugin's own
+// button (requestElementPip) is not gated.
 let _pipEnterHandler: (() => void) | null = null;
 let _pluginPipVideo: HTMLVideoElement | null = null;
 
@@ -131,9 +138,10 @@ function syncPipAction(): void {
   const ms = typeof navigator !== "undefined" ? navigator.mediaSession : null;
   if (!ms) return;
   const video = _pluginPipVideo;
-  const fn =
-    _pipEnterHandler ??
-    (video ? () => void requestElementPip(video) : null);
+  const fn = !displayPrefs.callPip
+    ? null
+    : _pipEnterHandler ??
+      (video ? () => void requestElementPip(video) : null);
   try {
     // enterpictureinpicture is not in the TS action union yet.
     ms.setActionHandler(
@@ -148,7 +156,8 @@ function syncPipAction(): void {
 /**
  * Register the call's auto-PiP entry handler, or clear it. While set it
  * wins over any plugin video; clearing it hands the action back to the
- * plugin's, if one is playing.
+ * plugin's, if one is playing. Also re-reads the automatic setting, so the
+ * caller runs it again when that changes.
  */
 export function setOnPictureInPictureEnter(
   handler: (() => void) | null

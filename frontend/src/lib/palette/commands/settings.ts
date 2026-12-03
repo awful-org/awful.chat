@@ -151,8 +151,9 @@ export const settingsCommands: CmdSource = () => {
 
   cmds.push({
     id: "settings.toggle:callPip",
-    title: "Call picture-in-picture",
-    keywords: ["toggle", "enable", "disable", "pip", "floating", "call"],
+    title: "Automatic call picture-in-picture",
+    subtitle: "Float the call or a playing video by itself when you look away; PiP buttons work either way",
+    keywords: ["toggle", "enable", "disable", "pip", "floating", "call", "auto"],
     group: "Settings",
     badge: displayPrefs.callPip ? "On" : "Off",
     action: {

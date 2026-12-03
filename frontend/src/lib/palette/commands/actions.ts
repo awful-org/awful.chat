@@ -26,6 +26,7 @@ import {
 } from "@lucide/svelte";
 import { openSearch } from "$lib/search/ui.svelte";
 import {
+  _transport,
   transportState,
   connect,
   peerIdToDid,
@@ -36,12 +37,10 @@ import {
   stopWatchingTransmission,
   watchTransmission,
 } from "$lib/transport/transmission.svelte";
-import { callPipPanel } from "$lib/call-pip.svelte";
 import {
-  browserPipSupported,
-  enterBrowserPip,
-  exitBrowserPip,
+  callPipOpen,
   spotlightStore,
+  toggleCallPip,
 } from "$lib/call-spotlight.svelte";
 import {
   joinCall,
@@ -254,11 +253,13 @@ export const actionCommands: CmdSource = () => {
       });
     }
 
-    // Only with a picture to float - a voice-only call has none.
-    if (browserPipSupported() && spotlightStore.spotlightTile?.videoTrack) {
+    // Only with a picture to float - a voice-only call has none. The same
+    // as the stage's button: the setting does not gate it, and without a
+    // browser window (Firefox) it floats the in-app panel instead.
+    if (spotlightStore.spotlightTile?.videoTrack) {
       cmds.push({
         id: "actions.call.pip",
-        title: callPipPanel.browserPip
+        title: callPipOpen()
           ? "Exit picture-in-picture"
           : "Picture-in-picture",
         keywords: ["pip", "float", "popout", "window"],
@@ -267,9 +268,11 @@ export const actionCommands: CmdSource = () => {
         action: {
           kind: "act",
           perform: () =>
-            void (callPipPanel.browserPip
-              ? exitBrowserPip()
-              : enterBrowserPip(() => requestReturnToCall())),
+            void toggleCallPip({
+              onReturn: () => requestReturnToCall(),
+              onCallView: transportState.uiRoomCode === transportState.callRoomCode,
+              notify: (message) => _transport.announce({ type: "app-warning", message }),
+            }),
         },
       });
     }

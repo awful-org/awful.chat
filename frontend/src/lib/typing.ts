@@ -192,14 +192,55 @@ export class TypingTracker {
   }
 }
 
+/** One piece of the typing line: a name (drawn bold) or the words around it. */
+export interface TypingPart {
+  text: string;
+  name: boolean;
+}
+
 /**
- * The line under the messages: every name up to three, then a count.
- * Null when nobody is typing.
+ * The typing line, in pieces so the view can set the names apart: every
+ * name up to three, then "Several people". Null when nobody is typing.
  */
-export function typingLine(names: string[]): string | null {
+export function typingParts(names: string[]): TypingPart[] | null {
   const n = names.length;
   if (n === 0) return null;
-  if (n === 1) return `${names[0]} is typing…`;
-  if (n > TYPING_MAX_NAMES) return `${n} people are typing…`;
-  return `${names.slice(0, -1).join(", ")} and ${names[n - 1]} are typing…`;
+  const name = (text: string): TypingPart => ({ text, name: true });
+  const words = (text: string): TypingPart => ({ text, name: false });
+  if (n === 1) return [name(names[0]), words(" is typing…")];
+  if (n > TYPING_MAX_NAMES) return [words("Several people are typing…")];
+  const parts: TypingPart[] = [];
+  names.slice(0, -1).forEach((who, i) => {
+    if (i > 0) parts.push(words(", "));
+    parts.push(name(who));
+  });
+  parts.push(words(" and "), name(names[n - 1]), words(" are typing…"));
+  return parts;
+}
+
+/** The same line as plain text, for a screen reader. Null when nobody is typing. */
+export function typingLine(names: string[]): string | null {
+  return typingParts(names)?.map((p) => p.text).join("") ?? null;
+}
+
+/**
+ * What a screen reader is told, kept quiet: the words at the moment typing
+ * starts in the open conversation (nobody, then somebody), and nothing more
+ * while anyone keeps typing - not each person joining or leaving, not a
+ * name that resolves late. Emptied when the last one stops, so the next
+ * start is news again. Another conversation starts over.
+ */
+export interface TypingAnnouncement {
+  room: string;
+  text: string;
+}
+
+export function nextTypingAnnouncement(
+  prev: TypingAnnouncement,
+  room: string,
+  line: string | null
+): TypingAnnouncement {
+  if (line === null) return prev.text === "" && prev.room === room ? prev : { room, text: "" };
+  if (prev.room === room && prev.text !== "") return prev;
+  return { room, text: line };
 }

@@ -587,15 +587,16 @@ async function loadLocalFonts(): Promise<void> {
   </div>
   <div class="flex items-center justify-between gap-3">
     <div class="flex flex-col gap-1 min-w-0">
-      <span class="text-xs font-mono">Picture-in-picture</span>
+      <span class="text-xs font-mono">Automatic picture-in-picture</span>
       <span class="text-xs font-mono text-muted-foreground leading-relaxed">
-        Keeps the call in a small floating panel when you open another room
-        or DM, and in the browser's own window when you switch tabs (Chrome).
-        Also in the call's right-click menu.
+        Floats the call by itself when you open another room or DM, and the
+        call or a playing video in the browser's own window when you switch
+        tabs (Chrome). Off, nothing floats until you press a
+        picture-in-picture button. Also in the call's right-click menu.
       </span>
     </div>
     <Switch
-      aria-label="Picture-in-picture"
+      aria-label="Automatic picture-in-picture"
       checked={displayPrefs.callPip}
       onCheckedChange={(checked) => setCallPip(checked)}
     />
