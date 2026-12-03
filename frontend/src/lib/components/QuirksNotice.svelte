@@ -34,7 +34,7 @@
     {
       icon: Video,
       title: "Voice is peer-to-peer, video is relayed encrypted",
-      body: "Your messages, files and voice audio all travel straight between peers, never through a server. Camera and screen share are relayed by a media server so bigger calls work. They are encrypted on your device with a key only the people in the room hold, so the server and whoever runs it cannot see or hear them. It can still tell who is in a call, when, and how much data each person sends.",
+      body: "Your messages, files and voice audio travel between peers, end-to-end encrypted. When two people cannot connect directly, a relay carries the encrypted traffic and cannot read it. Camera and screen share are relayed by a media server so bigger calls work. They are encrypted on your device with a key only the people in the room hold, so the server and whoever runs it cannot see or hear them. It can still tell who is in a call, when, and how much data each person sends.",
     },
     {
       icon: HardDrive,

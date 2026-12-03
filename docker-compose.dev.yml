@@ -60,7 +60,7 @@ services:
     build:
       context: ./sfu
     ports:
-      - "3001:3000"
+      - "3000:3000"
       - "40000-40003:40000-40003/udp"
       - "40000-40003:40000-40003/tcp"
     environment:

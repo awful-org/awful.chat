@@ -30,8 +30,9 @@
     },
   ];
 
-  // Mirrored in index.html's FAQPage JSON-LD - keep the two in sync, search
-  // engines cross-check the structured data against the visible text.
+  // Mirrored in index.html's FAQPage JSON-LD. An answer there may be shorter
+  // than here, but must never contradict it: search engines cross-check the
+  // structured data against the visible text.
   const faqs = [
     {
       q: "Do I need a phone number or an email?",

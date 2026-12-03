@@ -762,7 +762,8 @@
       <p id="qs-how" class="px-6 pb-4 text-xs text-muted-foreground leading-relaxed">
         Hand a file to one person or several, with no account. The relay
         introduces you and TURN may carry the connection when two sides cannot
-        reach each other directly · the file itself never touches a server.
+        reach each other directly · the file is never stored on a server, and none
+        can read it.
         Everyone holding the link is in one swarm and serves what they have
         finished, so the sender can leave once somebody has it - which also
         means anyone with the link can join. Send it to the people you mean to.
