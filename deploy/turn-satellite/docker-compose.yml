@@ -49,12 +49,14 @@ services:
     # --no-tcp-relay: browsers never use RFC6062 TCP relaying, so refusing it
     # removes a whole class of abuse the operator would be blamed for.
     #
-    # PUBLIC_IP is denied as a PEER. network_mode: host puts coturn on the
-    # host's stack, and Linux delivers a packet addressed to a local public IP
-    # over loopback - so without that line a TURN client asking for a
-    # permission to PUBLIC_IP reaches anything bound to 0.0.0.0 on this box
-    # (an admin UI, an exporter, a stray database), straight through the
-    # provider's ingress firewall.
+    # PUBLIC_IP is NOT denied as a peer (see the note above the command for
+    # why it cannot be). network_mode: host puts coturn on the host's stack,
+    # and Linux delivers a packet addressed to a local public IP over
+    # loopback - so a TURN client asking for a permission to PUBLIC_IP can
+    # reach any UDP service bound to 0.0.0.0 on this box, straight through
+    # the provider's ingress firewall. TCP is not exposed this way
+    # (--no-tcp-relay). Run nothing else that listens on UDP here, or bind
+    # it to 127.0.0.1, which is denied below.
     #
     # --user-quota caps the allocations under one credential id and
     # --total-quota is the pool for everybody. The credentials the main

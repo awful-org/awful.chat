@@ -20,7 +20,8 @@ the frontend. This test does not need the mediasoup worker; running the SFU's ow
 tests requires its normal `npm ci` install with scripts enabled.
 
 Env (`../.env`): `VITE_RELAY_MULTIADDR` (libp2p relay), `VITE_API_URL`
-(og/klipy proxies), `VITE_SFU_URL` (mediasoup signaling). These are read by
+(the relay's HTTP API: og/klipy proxies, TURN credentials, invites, mailbox,
+push), `VITE_SFU_URL` (mediasoup signaling). These are read by
 `pnpm dev` only. A built app reads the same three values from `/config.json`,
 which the container writes from its environment at start, so a production
 bundle carries no instance addresses at all, and two differently configured

@@ -50,7 +50,7 @@ script chose it, so it never named a real room.
 
 ```sh
 # relay, from a checkout, with a writable data dir
-TELEMETRY_ENABLED=1 TELEMETRY_ADMIN_TOKEN=dev TELEMETRY_DIR=/tmp/awful-telemetry go run ./relay
+cd relay && TELEMETRY_ENABLED=1 TELEMETRY_ADMIN_TOKEN=dev TELEMETRY_DIR=/tmp/awful-telemetry go run .
 
 # sfu
 cd sfu && SFU_TELEMETRY=1 npx tsx index.ts
@@ -68,3 +68,7 @@ Then follow the five steps above and copy the two bundles out through
 
 Note: the relay hardcodes `/app/data` for its key. A local run needs that path
 to exist, or a dev-only override.
+
+Note: `capture-sfu-vantage.ts` predates the SFU's signed join. It sends a
+join with no signature for a plain room name, and today's SFU refuses that,
+so the script needs updating before the SFU vantage can be captured again.

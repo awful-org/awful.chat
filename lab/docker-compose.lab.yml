@@ -10,8 +10,8 @@
 #
 # DOMAIN is deliberately unset: the relay's origin gate is strict only when
 # DOMAIN is set or NODE_ENV is production (relay/cors.go), so the lab's
-# http://frontend:5173 origin is accepted without weakening anything that
-# ships.
+# http://localhost:5173 origin (mapped to the frontend container by up.sh) is
+# accepted without weakening anything that ships.
 name: awful-lab
 
 services:

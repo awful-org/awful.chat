@@ -909,7 +909,7 @@ export async function startScreenShare(stream?: MediaStream): Promise<void> {
       if (prefs.shareAudioDespiteEchoRisk) {
         _transport.announce({
           type: "app-warning",
-          message: `${verdict.message} Sending it anyway - "Send screen-share audio despite echo risk" is on in Settings > Audio.`,
+          message: `${verdict.message} Sending it anyway - "Screen Share Audio" is on in Settings > Camera & audio.`,
         });
       } else {
         // Default to safety: withhold the track so nobody hears themselves.

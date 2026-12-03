@@ -156,7 +156,9 @@ within about 45 seconds.
 ### `activity` (app → host)
 
 Advertise what this player is doing, shown under their name in the room's
-user list while they are in the call with the app open:
+user list, and as the Apps icon beside it in the voice channel list, while
+they are in the call with the app open - unless they turned that off in
+their settings:
 
 ```js
 { awful: 1, type: "activity", name: "Jeopardy" }   // "Playing Jeopardy"

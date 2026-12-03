@@ -2,9 +2,9 @@
 
 ## What this is for
 
-A watch-party plugin does not send video. Every participant opens their
-own local file. This library answers the one hard problem that design
-creates: given a snapshot of where the other person's player is, how do
+A watch-party plugin does not send video. Every participant plays it in
+their own player (an embed such as YouTube, or their own copy). This
+library answers the one hard problem that design creates: given a snapshot of where the other person's player is, how do
 you keep your own player in step with theirs, over a network with
 variable delay, without the correction itself being visible or audible.
 
@@ -16,11 +16,13 @@ this library on an interval.
 
 ## Why a bare `{playing, position}` snapshot cannot hold video in sync
 
-The comparable plugin already in this repo, `waffle-party`, models its
-shared state as `MusicState { playing: boolean; position: number }` — an
-absolute position with no timestamp and no rate. That is fine for a music
-plugin where being a couple of seconds off just means one person's chorus
-lands a beat late. It fails for video.
+The comparable plugin, `waffle-party` (in awful-org/awfully-awesome),
+first modelled its shared state as `MusicState { playing: boolean;
+position: number }` — an absolute position with no timestamp and no rate.
+That is fine for a music plugin where being a couple of seconds off just
+means one person's chorus lands a beat late. It fails for video. (It has
+since added the sender's clock, `tickAtMs`, and reads its state as a
+`WatchTick`.)
 
 The reason is that a bare position number starts going stale the instant
 it is written. Every reader applies it at a different wall-clock moment,
