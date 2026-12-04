@@ -93,6 +93,24 @@ export interface DmSection<T> {
 }
 
 /**
+ * The DM list with the conversation on screen in it. A conversation is only
+ * listed once a message is in it, so one just opened sat beside a list that
+ * said "No DMs yet"; it goes first, as the newest.
+ *
+ * @param same Whether two ids are one person (a peer id and a DID).
+ * @param make The row for the open conversation, when it is not listed.
+ */
+export function withOpenConversation<T extends { peerId: string }>(
+  entries: readonly T[],
+  open: string | null,
+  same: (a: string, b: string) => boolean,
+  make: (peerId: string) => T
+): T[] {
+  if (!open || entries.some((e) => same(e.peerId, open))) return entries as T[];
+  return [make(open), ...entries];
+}
+
+/**
  * Accepted conversations first, then requests whatever their recency, then
  * the blocked, each in the order given. Empty sections are left out.
  */

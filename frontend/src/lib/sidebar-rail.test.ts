@@ -19,7 +19,27 @@ import {
   roomInitials,
   sidebarColumn,
   timeAgo,
+  withOpenConversation,
 } from "./sidebar-rail";
+
+describe("the DM list and the conversation on screen", () => {
+  const same = (a: string, b: string) => a.replace(/^peer:/, "did:") === b.replace(/^peer:/, "did:");
+  const make = (peerId: string) => ({ peerId, nickname: "new" });
+  const alice = { peerId: "did:alice", nickname: "Alice" };
+
+  it("lists a conversation just opened, first, before it has a message", () => {
+    expect(withOpenConversation([alice], "did:bob", same, make)).toEqual([
+      { peerId: "did:bob", nickname: "new" },
+      alice,
+    ]);
+    expect(withOpenConversation([], "did:bob", same, make)).toEqual([{ peerId: "did:bob", nickname: "new" }]);
+  });
+
+  it("leaves the list as it is when the conversation is in it, under any of its ids, or none is open", () => {
+    expect(withOpenConversation([alice], "peer:alice", same, make)).toEqual([alice]);
+    expect(withOpenConversation([alice], null, same, make)).toEqual([alice]);
+  });
+});
 
 describe("which column the sidebar shows", () => {
   const rooms = ["r1", "r2"];
