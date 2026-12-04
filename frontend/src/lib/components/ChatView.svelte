@@ -2533,8 +2533,8 @@
         ? "Remove conversation"
         : "Remove room"
   );
-  /** The sidebar menu's trash for a removal; a door for leaving a quick call. */
-  const LeaveIcon = $derived(ephemeral ? LogOut : Trash2);
+  /** The door, for a removal too: it reads as "out of this room" at a glance. */
+  const LeaveIcon = LogOut;
 
   // Desktop only: below sm there is no room for two columns, and the call
   // stage would squeeze the messages to nothing.
