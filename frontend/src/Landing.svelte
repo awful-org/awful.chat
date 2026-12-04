@@ -1069,6 +1069,13 @@
     display: grid;
     gap: 2.5rem;
   }
+  /* The questions sit in from the heading's edge, so they read as a list
+     under it. */
+  @media (min-width: 900px) {
+    .faq-list {
+      margin-left: 4rem;
+    }
+  }
   .faq-q {
     font-size: 1.2rem;
     font-weight: 600;
