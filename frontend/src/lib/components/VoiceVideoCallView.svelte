@@ -1829,7 +1829,8 @@ import {
       <Tip text={VIDEO_ENCRYPTED_TIP}>
         {#snippet children(props)}
           <span {...props} class="inline-flex cursor-help items-center">
-            <Lock class="size-3 shrink-0" aria-hidden="true" />
+            <!-- Up a pixel: centred in the line its base sits under the digits. -->
+            <Lock class="size-3 shrink-0 -translate-y-px" aria-hidden="true" />
             <span class="sr-only">{VIDEO_ENCRYPTED_LABEL}</span>
           </span>
         {/snippet}
