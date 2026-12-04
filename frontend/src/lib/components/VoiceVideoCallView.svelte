@@ -2626,6 +2626,7 @@ import {
                 type="button"
                 onclick={toggleMute}
                 aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                aria-pressed={muted}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {muted
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2652,6 +2653,7 @@ import {
                 type="button"
                 onclick={toggleDeafen}
                 aria-label={deafened ? "Undeafen" : "Deafen"}
+                aria-pressed={deafened}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {deafened
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2679,18 +2681,17 @@ import {
                 aria-busy={transportState.cameraPending}
                 class:animate-pulse={transportState.cameraPending}
                 aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
+                aria-pressed={!cameraOff}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                   {cameraBlocked
                   ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                   : !cameraOff
-                  ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
+                  ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
               >
-                {#if cameraOff}
-                  <Camera class="size-3.5" />
-                {:else}
-                  <CameraOff class="size-3.5" />
-                {/if}
+                <!-- The icon is the state; the label is what a press does.
+                     Red is kept for muted, deafened and leaving. -->
+                <Camera class="size-3.5" />
               </button>
                 {/snippet}
               </Tip>
@@ -2709,18 +2710,15 @@ import {
                   aria-label={screenSharing
                     ? "Stop screen share"
                     : "Share screen"}
+                  aria-pressed={screenSharing}
                   class="flex group relative h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                     {shareBlocked
                     ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                     : screenSharing
-                    ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                     : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
                 >
-                  {#if screenSharing}
-                    <MonitorOff class="size-3.5" />
-                  {:else}
-                    <Monitor class="size-3.5" />
-                  {/if}
+                  <Monitor class="size-3.5" />
                 </button>
                   {/snippet}
                 </Tip>
@@ -2823,6 +2821,7 @@ import {
               type="button"
               onclick={toggleMute}
               aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+              aria-pressed={muted}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
               {muted
                 ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2849,6 +2848,7 @@ import {
                 type="button"
                 onclick={toggleDeafen}
                 aria-label={deafened ? "Undeafen" : "Deafen"}
+                aria-pressed={deafened}
                 class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {deafened
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2876,18 +2876,16 @@ import {
               aria-busy={transportState.cameraPending}
               class:animate-pulse={transportState.cameraPending}
               aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
+              aria-pressed={!cameraOff}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {cameraBlocked
                 ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                 : !cameraOff
-                ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
+                ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                 : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
             >
-              {#if cameraOff}
-                <Camera class="size-4" />
-              {:else}
-                <CameraOff class="size-4" />
-              {/if}
+              <!-- The icon is the state; the label is what a press does. -->
+              <Camera class="size-4" />
             </button>
               {/snippet}
             </Tip>
@@ -2907,18 +2905,15 @@ import {
                 aria-label={screenSharing
                   ? "Stop screen share"
                   : "Share screen"}
+                aria-pressed={screenSharing}
                 class="flex group relative {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                   {shareBlocked
                   ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                   : screenSharing
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
               >
-                {#if screenSharing}
-                  <MonitorOff class="size-4" />
-                {:else}
-                  <Monitor class="size-4" />
-                {/if}
+                <Monitor class="size-4" />
               </button>
                 {/snippet}
               </Tip>
