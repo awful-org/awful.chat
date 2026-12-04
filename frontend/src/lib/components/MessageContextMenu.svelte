@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Component } from "svelte";
   import { messageMenuPosition } from "$lib/message-context-menu";
+  import { MENU_ITEM, MENU_PANEL } from "$lib/menu-item";
 
   interface Props {
     x: number;
@@ -67,7 +68,7 @@
   tabindex="-1"
   onkeydown={keydown}
   oncontextmenu={(e) => e.preventDefault()}
-  class="fixed z-50 w-52 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-md border border-border bg-card p-1 text-foreground shadow-xl"
+  class="fixed z-50 w-52 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto {MENU_PANEL}"
   style={`left:${position.left}px;top:${position.top}px;`}
 >
   {#each actions as action (action.label)}
@@ -75,14 +76,14 @@
       type="button"
       role="menuitem"
       tabindex="-1"
-      class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left text-xs outline-none hover:bg-muted focus:bg-muted"
+      class="{MENU_ITEM} focus:bg-muted"
       onclick={(e) => {
         // React needs this item's rect before closing unmounts it.
         action.run(e.currentTarget);
         onClose(false);
       }}
     >
-      <action.icon class="size-3.5 text-muted-foreground" />
+      <action.icon class="text-muted-foreground" />
       {action.label}
     </button>
   {/each}

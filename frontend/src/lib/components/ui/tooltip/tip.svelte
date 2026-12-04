@@ -26,6 +26,7 @@
     delayDuration = 250,
     disabled = false,
     ignoreNonKeyboardFocus = false,
+    suppressed = false,
     content,
     children,
   }: {
@@ -39,9 +40,19 @@
      * itself when it opens (a close button can be the first thing in it).
      */
     ignoreNonKeyboardFocus?: boolean;
+     * Keep the tooltip shut for now, and close it if it is up: while what the
+     * control opened covers the spot. Unlike `disabled`, the control is not
+     * rendered again, so it keeps focus.
+     */
+    suppressed?: boolean;
     content?: Snippet;
     children: Snippet<[Record<string, unknown>]>;
   } = $props();
+
+  let open = $state(false);
+  $effect(() => {
+    if (suppressed) open = false;
+  });
 </script>
 
 {#if disabled || !text}
@@ -51,7 +62,7 @@
        'Context "Tooltip.Provider" not found' at render time without it, which
        takes the whole component tree down, not just the tooltip. -->
   <TooltipPrimitive.Provider {delayDuration} {ignoreNonKeyboardFocus}>
-    <TooltipPrimitive.Root>
+    <TooltipPrimitive.Root bind:open disabled={suppressed}>
       <TooltipPrimitive.Trigger>
         {#snippet child({ props })}
           {@render children(props)}

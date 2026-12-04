@@ -31,10 +31,38 @@ export function channelHeading(
   return textChannels.find((c) => c.id === current)?.name ?? null;
 }
 
-/** The composer's placeholder: it names the channel once there is a choice. */
+/**
+ * The composer's placeholder: it names the channel once there is a choice.
+ * Not on a phone: beside the composer's icons "Message #name" wraps onto a
+ * second line that the one-line box cuts off, and the header above already
+ * names the channel there.
+ */
 export function composerPlaceholder(heading: string | null, mobile: boolean): string {
+  if (mobile) return "Message...";
   if (heading) return `Message #${heading}`;
-  return mobile ? "Message..." : "Type a message...";
+  return "Type a message...";
+}
+
+/** What a room with no name anybody chose is called: the sidebar's placeholder. */
+export const UNNAMED_ROOM = "Room";
+
+/**
+ * The title the chat header gives a conversation: the name it was opened
+ * with, else the stored one, else the placeholder. Never the room code: it is
+ * the room's key to join it, not a name, and someone who joined from a bare
+ * link has nothing else until a member announces the real name.
+ */
+export function conversationTitle(
+  given: string,
+  roomCode: string,
+  stored: string | null | undefined,
+  formattedCode = roomCode
+): string {
+  const isCode = (name: string | null | undefined) =>
+    !name || name === roomCode || name === formattedCode;
+  if (!isCode(given)) return given;
+  if (!isCode(stored)) return stored!;
+  return UNNAMED_ROOM;
 }
 
 // ── Notifications ───────────────────────────────────────────────────────────
