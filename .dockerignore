@@ -13,6 +13,7 @@
 
 # Build output, rebuilt in the image.
 frontend/dist
+frontend/dist-ssr
 frontend/dev-dist
 
 # Secrets have no business in a build context, even unreferenced: the whole

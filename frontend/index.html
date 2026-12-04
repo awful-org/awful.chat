@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>Awful.chat - private peer-to-peer chat</title>
+    <title>Awful.chat - encrypted peer-to-peer chat, no account</title>
     <link rel="canonical" href="https://awful.chat" />
     <meta
       name="description"
@@ -82,7 +82,14 @@
         "operatingSystem": "Web",
         "description": "End-to-end encrypted P2P chat with voice, video, and file sharing. Open source. No accounts, no phone numbers, no personal data required.",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "browserRequirements": "Requires a modern browser with WebRTC support"
+        "browserRequirements": "Requires a modern browser with WebRTC support",
+        "image": "https://awful.chat/pwa-512x512.png",
+        "screenshot": [
+          "https://awful.chat/screenshot-wide.png",
+          "https://awful.chat/screenshot-narrow.png"
+        ],
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "sameAs": "https://github.com/awful-org/awful.chat"
       }
     </script>
     <!-- Mirrors the FAQ section in Landing.svelte. Answers here may be shorter, but must never contradict the page. -->
@@ -105,6 +112,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "No. Chat messages, files and voice calls are end-to-end encrypted and travel peer-to-peer - the relay introduces peers, forwards encrypted traffic, and holds a 48-hour encrypted mailbox for offline DMs it cannot open (on by default, can be turned off in settings). Group video and screen share route through the SFU server, end-to-end encrypted: it can tell who is in a call and how much they send, but cannot see or hear them."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can the people I talk to see my IP address?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. A direct connection means the devices you talk to learn your IP address, as in any peer-to-peer app, and so does the server that introduces you. If that matters to you, use a VPN."
             }
           },
           {
@@ -145,22 +160,6 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "It is gone, and so is the identity - there is no reset email because there is no account. Back up the 12 words; syncing a second device via QR code also works as a backup."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I send someone a file without either of us having an account?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Open /qs, drop the file in and send the short link it gives you. The file goes straight to whoever opens it over an encrypted peer-to-peer connection, so it is never uploaded to a server and nothing caps its size but your own machine. Everyone holding the link shares what they have already finished, so sending something large to a group does not mean uploading it once per person, and you can close the tab once somebody has it. There is also a one-time switch that closes the link the moment it has delivered."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I start a video call without signing up?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Open /qc and send the link. Whoever opens it picks a name and joins: camera, screen share, text chat and the same apps that run in any other room. Voice is peer-to-peer, video is end-to-end encrypted. Nothing about the call is kept - close the tab and the call, its chat and the throwaway identity it ran under are all gone, and it never appears in anybody's saved rooms."
             }
           },
           {

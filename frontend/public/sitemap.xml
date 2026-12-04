@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!--
+    lastmod is kept by hand: change it when a page's content changes. A date
+    written at build time would make two builds of one commit differ, and
+    .github/workflows/publish-build.yml needs them byte for byte the same.
+  -->
   <url>
     <loc>https://awful.chat/</loc>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>monthly</changefreq>
     <priority>1.0</priority>
   </url>
@@ -15,11 +21,13 @@
   -->
   <url>
     <loc>https://awful.chat/qs</loc>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://awful.chat/qc</loc>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
