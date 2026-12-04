@@ -512,7 +512,10 @@
           >Verify this instance</a
         >
       </div>
-      <div class="footer-license">Open source, Apache-2.0</div>
+      <div class="footer-license">
+        <a href={GITHUB} target="_blank" rel="noopener">Open source</a>,
+        <a href="{GITHUB}/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
+      </div>
     </div>
   </footer>
 
@@ -1140,6 +1143,12 @@
     font-size: 0.875rem;
     transition: color 0.2s;
   }
+  .footer-license a {
+    color: inherit;
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  .footer-license a:hover,
   .footer-links a:hover {
     color: var(--fg);
   }
