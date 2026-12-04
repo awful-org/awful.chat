@@ -5,6 +5,7 @@ import {
   channelHeading,
   channelModeToStore,
   composerPlaceholder,
+  conversationTitle,
   notifyLabel,
   notifyMenuItems,
   showsStage,
@@ -31,6 +32,27 @@ describe("the composer placeholder", () => {
     expect(composerPlaceholder(null, false)).toBe("Type a message...");
     expect(composerPlaceholder(null, true)).toBe("Message...");
     expect(composerPlaceholder("random", false)).toBe("Message #random");
+  });
+
+  it("stays one short line on a phone, where the header names the channel", () => {
+    expect(composerPlaceholder("random", true)).toBe("Message...");
+  });
+});
+
+describe("the conversation title in the chat header", () => {
+  const code = "rd2_6ew3sf2fvxjkk6vj63js42apyyb5qvf7npq23vwt4abdxpy2yxaa";
+
+  it("is the name it was opened with", () => {
+    expect(conversationTitle("Book club", code, "Room")).toBe("Book club");
+    expect(conversationTitle("Alice", "dm-abc", undefined)).toBe("Alice");
+  });
+
+  it("falls back to the stored name, then the placeholder, never the room code", () => {
+    expect(conversationTitle(code, code, "Room")).toBe("Room");
+    expect(conversationTitle(code, code, "Book club")).toBe("Book club");
+    expect(conversationTitle("", code, undefined)).toBe("Room");
+    expect(conversationTitle(code, code, code)).toBe("Room");
+    expect(conversationTitle("abcd-efgh", "abcdefgh", null, "abcd-efgh")).toBe("Room");
   });
 });
 
