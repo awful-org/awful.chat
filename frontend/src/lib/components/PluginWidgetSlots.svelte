@@ -12,12 +12,8 @@
   } from "$lib/plugins/prefs.svelte";
 
   const hasPlugins = getRegistry().size > 0;
-  // With nothing pinned yet, one slot is enough to say what the area is for:
-  // a column of identical empty boxes said it several times.
   const emptySlots = $derived(
-    pluginPrefs.pinnedWidgets.length === 0
-      ? Math.min(1, MAX_PINNED_WIDGETS)
-      : Math.max(0, MAX_PINNED_WIDGETS - pluginPrefs.pinnedWidgets.length)
+    Math.max(0, MAX_PINNED_WIDGETS - pluginPrefs.pinnedWidgets.length)
   );
 
   let pickerOpen = $state(false);
