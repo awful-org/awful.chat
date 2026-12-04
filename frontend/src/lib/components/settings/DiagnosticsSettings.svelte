@@ -282,7 +282,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-sky-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Recorder</Label
@@ -372,7 +372,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-sky-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Exits</Label
@@ -413,7 +413,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-sky-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Actions</Label
@@ -520,7 +520,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-sky-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Recent Events</Label

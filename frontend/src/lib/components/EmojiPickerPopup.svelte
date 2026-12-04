@@ -131,7 +131,8 @@
          the first open and the flip decision is made on a bogus size. -->
     <emoji-picker
       bind:this={picker}
-      style="display:block;height:420px;"
+      class="dark"
+      style="display:block;width:100%;height:420px;"
       onemoji-click={(e: any) => {
         onSelect(e.detail.unicode);
         onClose();
@@ -139,3 +140,29 @@
     ></emoji-picker>
   </div>
 {/if}
+
+<style>
+  /* The picker draws in its own shadow root and only reads these variables,
+     so the app's tokens are handed in here: one surface, the app's border and
+     focus colours, and the primary green for the category marker. Text
+     inherits the body font. The tighter category padding lets every
+     category fit the panel's width. */
+  emoji-picker {
+    --background: var(--card);
+    --border-color: var(--border);
+    --border-size: 0;
+    --indicator-color: var(--primary);
+    --input-border-color: var(--input);
+    --input-border-radius: calc(var(--radius) - 2px);
+    --input-font-color: var(--foreground);
+    --input-placeholder-color: var(--muted-foreground);
+    --input-font-size: 0.8125rem;
+    --input-padding: 0.25rem 0.5rem;
+    --outline-color: var(--ring);
+    --category-font-color: var(--muted-foreground);
+    --category-font-size: 0.75rem;
+    --button-hover-background: var(--muted);
+    --button-active-background: var(--muted);
+    --category-emoji-padding: 0.3rem;
+  }
+</style>

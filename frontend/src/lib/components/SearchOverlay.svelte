@@ -157,7 +157,7 @@
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     if (ts >= today.getTime())
-      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 

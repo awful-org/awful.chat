@@ -136,7 +136,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-violet-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Notifications</Label
@@ -254,7 +254,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-amber-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Appearance</Label
@@ -389,7 +389,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-teal-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Chat text</Label
@@ -549,7 +549,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-emerald-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Calls</Label
@@ -622,7 +622,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-red-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Blocked people</Label
@@ -660,7 +660,7 @@ async function loadLocalFonts(): Promise<void> {
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-sky-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Debug</Label
