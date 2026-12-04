@@ -1,8 +1,9 @@
 # Adding servers to an instance
 
-The main instance (`docker-compose.dokploy.yml` at the repo root) runs
-everything on one box. Two of those pieces can be multiplied and put closer to
-your users: **TURN** and the **SFU**.
+The main instance (`docker-compose.yml` at the repo root, or
+`docker-compose.dokploy.yml` behind Dokploy) runs everything on one box. Two
+of those pieces can be multiplied and put closer to your users: **TURN** and
+the **SFU**.
 
 |  | What it buys | What it really costs |
 | --- | --- | --- |
@@ -304,10 +305,11 @@ empty. It used to trust the whole private address space by default, which on
 this compose shape let any other container on `dokploy-network` forge the
 header and pick its own bucket for every per-IP limit the relay has
 (`/turn-credentials`, `/invite`, `/mailbox`, `/push`, `/og`, `/plugin-proxy`,
-`/plugin-stream`, `/telemetry`). The compose now defaults it to
-`dokploy-traefik`, the name of Dokploy's Traefik container, which the relay
-re-resolves every 30 seconds so a recreated Traefik is followed rather than
-turned into "the client". If your proxy has another name, set it; the relay
+`/plugin-stream`, `/telemetry`). The dokploy compose now defaults it to
+`dokploy-traefik`, the name of Dokploy's Traefik container, and the
+standalone `docker-compose.yml` to `traefik`, its own proxy service; the relay
+re-resolves either every 30 seconds so a recreated Traefik is followed rather
+than turned into "the client". If your proxy has another name, set it; the relay
 logs what the name resolved to at boot, and says so loudly when it resolves
 to nothing, because every user then shares one rate-limit bucket.
 

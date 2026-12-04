@@ -17,8 +17,12 @@ Status: a plan, not a commitment. Written 2026-09-02.
   egress and SFU capacity. Text, DMs, files and voice never touch the server.
 - Optional add-on: encrypted backup storage for the user's own export, which
   the server can only store, never read.
-- Self-hosting stays first class. The docs, the compose file and the Terraform
-  the service uses are the same ones a self-hoster gets.
+- Self-hosting stays first class. The docs, the compose files and the
+  Terraform the service uses are the same ones a self-hoster gets. A
+  self-hoster's starting point is `docker-compose.yml`, a whole instance with
+  its own Traefik and certificates (README, "Self-hosting");
+  `docker-compose.dokploy.yml` is the same services behind an existing
+  Traefik.
 
 Apache 2.0 allows all of this. Register the project name as a trademark before
 the first customer, so hosting under the name is licensed rather than assumed.

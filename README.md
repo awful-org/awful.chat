@@ -218,17 +218,98 @@ and the model's existing latency.
 
 ## Self-hosting
 
-`docker-compose.dokploy.yml` runs relay + sfu + coturn + frontend behind
-Traefik. One VPS is enough; give it swap before the first deploy, the
-frontend build is memory-hungry. Copy [.env.example](.env.example) to `.env`
-as a starting point.
+One Linux server with Docker and a domain is enough. `docker-compose.yml`
+runs the whole instance - relay, SFU, coturn, the frontend, and Traefik in
+front of them with certificates from Let's Encrypt:
 
-Before the first `docker compose up`, disable docker's userland proxy by setting
-`{"userland-proxy": false}` in `/etc/docker/daemon.json` and restarting docker.
-Without this, docker spawns one proxy process per published port per protocol.
-The SFU media range (500 ports, published for both UDP and TCP) measured at 2000
-processes and 8.4 GB of RAM, which will OOM a small VPS. With the flag off, the range uses
-iptables DNAT instead, which costs nothing.
+```bash
+git clone https://github.com/awful-org/awful.chat.git
+cd awful.chat && cp .env.example .env    # set DOMAIN, ANNOUNCED_IP, TURN_SECRET
+docker compose up -d
+```
+
+The first `up` builds the images, which takes several minutes. When
+`docker compose ps` shows every service running (relay and traefik
+`healthy`), open `https://<DOMAIN>`.
+
+Already running [Dokploy](https://dokploy.com)? Use
+`docker-compose.dokploy.yml` instead: the same services, routed by Dokploy's
+own Traefik. See [Behind Dokploy](#behind-dokploy) below.
+
+#### Before the first `up`
+
+- **DNS.** An A record for `DOMAIN` and one for `relay.DOMAIN` (or your
+  `RELAY_DOMAIN`), both pointing at the server. Certificates are requested
+  on first start and fail without them. Do not add AAAA records unless
+  Docker on that host is set up for IPv6: with the userland proxy off (next
+  point) and an IPv4-only Docker network, nothing answers on the IPv6
+  address, and Let's Encrypt validates over IPv6 whenever a AAAA record
+  exists. No CDN in front either: TURN and the media ports are UDP, and the
+  per-client limits expect Traefik to see client addresses directly.
+- **Firewall.** 80 and 443 tcp; 3478 tcp and udp (TURN); the SFU media range
+  `SFU_RTC_MIN_PORT`-`SFU_RTC_MAX_PORT`, 61000-61499 by default, **tcp and
+  udp**; coturn's relay range `TURN_MIN_PORT`-`TURN_MAX_PORT`, 49152-50151 by
+  default, udp only. 5349 tcp and udp only once TURN over TLS is configured
+  ([TURN](#turn)). The details are under the variables table below.
+- **Docker's userland proxy off.** Put `{"userland-proxy": false}` in
+  `/etc/docker/daemon.json` and restart docker. Without it docker spawns one
+  proxy process per published port per protocol: the SFU media range (500
+  ports, published for both UDP and TCP) measured at 2000 processes and 8.4
+  GB of RAM, which will OOM a small VPS. With the flag off, the range uses
+  iptables DNAT instead, which costs nothing.
+- **Memory.** The frontend image build peaked at about 3.7 GB resident in
+  one measurement. A 2 GB VPS needs swap for it (2 GB or more) before the
+  first `up`; the running instance needs far less.
+- **Docker Compose v2.25 or newer** (`docker compose version`). Docker's own
+  packages ship a current one.
+
+`.env` needs three values. `DOMAIN` and `ANNOUNCED_IP` are the domain and the
+server's public IPv4 address; `TURN_SECRET` is generated with `openssl rand
+-hex 32`. `ACME_EMAIL` is optional. Everything else has a default.
+`VITE_API_URL` and `VITE_RELAY_MULTIADDR` stay empty: the compose derives the
+relay's address from `DOMAIN`, and the frontend container asks the relay for
+its peerId (which only exists once the relay has generated its key on the
+first start) when it starts.
+
+#### Checking it
+
+```bash
+docker compose ps                         # relay and traefik "healthy"
+docker compose logs traefik               # certificate errors show here
+curl -sS https://<DOMAIN>/config.json     # relayMultiaddr ends in /p2p/12D3KooW...
+curl -sS https://relay.<DOMAIN>/turn-credentials
+docker compose logs relay | grep TRUSTED  # "trusting traefik at [...]"
+```
+
+The relay's `TRUSTED_PROXY_CIDRS` defaults to `traefik`, the service in this
+file, and Traefik replaces any `X-Forwarded-For` a client sends with the
+address the connection came from, so the relay's per-client limits key on
+the real client and cannot be dodged by forging the header. The libp2p
+WebSocket is capped per client at Traefik itself (`RELAY_CONNS_PER_IP`,
+`RELAY_DIALS_PER_MINUTE`): see [deploy/README.md](deploy/README.md), "The
+libp2p side cannot see client addresses". That is why the proxy is Traefik
+rather than Caddy: Caddy has no per-client connection cap.
+
+Traefik never holds the Docker socket. It reads container labels through
+`docker-api`, a proxy that allows only read-only container queries, on a
+network nothing else joins.
+
+To update: `git pull && docker compose up -d --build`.
+
+#### Behind Dokploy
+
+`docker-compose.dokploy.yml` expects Dokploy's Traefik (container
+`dokploy-traefik`, entrypoints `web` and `websecure`, resolver `letsencrypt`)
+and its external `dokploy-network`. `docker-compose.yml` takes its services
+from that file with `extends`, labels included, so the routes, middlewares
+and hardening are written once and a change to a service reaches both. The
+differences with Dokploy: `VITE_API_URL` and `VITE_RELAY_MULTIADDR` must be
+set by hand (read the peerId from `docker compose logs relay` after the
+first deploy, then redeploy the frontend), `STACK` must be unique per stack,
+and the prerequisites above about the userland proxy, firewall and memory
+apply the same way.
+
+#### Configuration
 
 `VITE_API_URL`, `VITE_RELAY_MULTIADDR` and the two SFU variables are the
 instance's own addresses. They are NOT compiled into the app: the frontend
@@ -255,12 +336,15 @@ whose context holds no repository declares no commit.
 
 | Variable | Required | What it is |
 | --- | --- | --- |
-| `DOMAIN` | yes | public domain of the instance |
-| `RELAY_DOMAIN` | no | hostname the relay is served on; defaults to `relay.<DOMAIN>`. Set it when the relay lives under another name (a `dev-relay.example.com`), and point `VITE_API_URL` and `VITE_RELAY_MULTIADDR` at the same name |
-| `STACK` | no (yes if two stacks share one server) | unique prefix for this deployment's traefik router/service/middleware names, default `awful`. Traefik names are GLOBAL across every compose project behind one dokploy - a second stack reusing them takes the first one down. A second stack on the same box must also move its ports: `SFU_RTC_MIN_PORT`/`SFU_RTC_MAX_PORT`, `TURN_PORT` + `TURN_MIN_PORT`/`TURN_MAX_PORT` (coturn is host-network; set `TURN_URLS` to match the moved `TURN_PORT`) |
+| `DOMAIN` | yes | public domain of the instance; the app is served at `https://<DOMAIN>` and the relay at `https://relay.<DOMAIN>` |
+| `RELAY_DOMAIN` | no | hostname the relay is served on; defaults to `relay.<DOMAIN>`. Set it when the relay lives under another name (a `dev-relay.example.com`); with the Dokploy file, also point `VITE_API_URL` and `VITE_RELAY_MULTIADDR` at the same name |
+| `STACK` | no (Dokploy: yes if two stacks share one server) | unique prefix for this deployment's traefik router/service/middleware names, default `awful`. Traefik names are GLOBAL across every compose project behind one dokploy - a second stack reusing them takes the first one down. A second stack on the same box must also move its ports: `SFU_RTC_MIN_PORT`/`SFU_RTC_MAX_PORT`, `TURN_PORT` + `TURN_MIN_PORT`/`TURN_MAX_PORT` (coturn is host-network; set `TURN_URLS` to match the moved `TURN_PORT`) |
 | `ANNOUNCED_IP` | yes | the server's public IP (SFU and coturn announce it) |
-| `VITE_API_URL` | yes | relay API origin, e.g. `https://relay.<domain>` |
-| `VITE_RELAY_MULTIADDR` | yes | the relay's libp2p multiaddr shown on boot |
+| `ACME_EMAIL` | no | `docker-compose.yml` only: contact address on the Let's Encrypt account |
+| `ACME_CA_SERVER` | no | `docker-compose.yml` only: ACME directory, default Let's Encrypt production. Let's Encrypt staging (`https://acme-staging-v02.api.letsencrypt.org/directory`) for a trial run; delete the `letsencrypt` volume when switching back |
+| `PUBLIC_HTTP_PORT` / `PUBLIC_HTTPS_PORT` | no | `docker-compose.yml` only: host ports Traefik is published on, default 80 and 443. For testing next to something that holds them; certificates are validated on 80 and redirects go to 443 |
+| `VITE_API_URL` | Dokploy only | relay API origin, e.g. `https://relay.<domain>`. `docker-compose.yml` defaults it to `https://<RELAY_DOMAIN>` |
+| `VITE_RELAY_MULTIADDR` | Dokploy only | the relay's libp2p multiaddr shown on boot. `docker-compose.yml` builds it from `RELAY_DOMAIN` and the peerId the relay reports when the frontend starts |
 | `TURN_SECRET` | yes | shared secret between the relay and coturn (`openssl rand -hex 32`); coturn refuses to start without it |
 | `TURN_HOST` | no (yes behind a CDN) | hostname the relay puts in the TURN urls it mints; defaults to `DOMAIN`. Set it whenever `DOMAIN` is proxied: a CDN forwards HTTP, not UDP or raw TCP, so TURN points at something that cannot serve it and every allocation times out while the credential fetch still succeeds. Point it at a name that resolves to the server itself, usually the relay's |
 | `TURN_PORT` | no | port coturn listens on, default 3478. The relay builds its TURN urls from it, so moving one moves both |
@@ -285,7 +369,7 @@ whose context holds no repository declares no commit.
 | `SFU_REJOIN_PROBE_MS` | no | how often a client is probed to confirm its SFU session is still live, default 3000 |
 | `TURN_REALM` | no | coturn realm, defaults to `DOMAIN` |
 | `TURN_ALT_PORT` | no | coturn's alternate listening port, default 5349. Host-wide like `TURN_PORT`, so a second stack on one box must move it too |
-| `TRUSTED_PROXY_CIDRS` | no | comma-separated CIDRs, addresses or hostnames whose `X-Forwarded-For` the relay believes. Empty trusts nothing (every request is keyed on its socket peer). The dokploy compose defaults it to `dokploy-traefik`, re-resolved every 30s so it survives Traefik being recreated; name your own proxy if it differs, and add a CDN's ranges when one sits in front. `private` restores the old trust-every-private-range behaviour |
+| `TRUSTED_PROXY_CIDRS` | no | comma-separated CIDRs, addresses or hostnames whose `X-Forwarded-For` the relay believes. Empty trusts nothing (every request is keyed on its socket peer). `docker-compose.yml` defaults it to `traefik` (its own proxy service), the dokploy compose to `dokploy-traefik`; a hostname is re-resolved every 30s so it survives Traefik being recreated. Name your own proxy if it differs, and add a CDN's ranges when one sits in front. `private` restores the old trust-every-private-range behaviour |
 | `PLUGIN_SOURCES_ALLOW_UNPINNED` | no | `1` allows a plugin source that names no commit, or only an abbreviated sha (a pin is the whole 40-character sha). Leave it off: plugins compile into the bundle, so an unpinned source can ship different code on the next build with no diff to review |
 | `SFU_TELEMETRY` | no | `1` answers a client's `ms:diag` with a live snapshot and prints one `[sfu-telemetry]` line per room per sweep to the SFU log |
 | `SFU_ALLOWED_ORIGINS` | no | extra origins the SFU accepts a signalling socket from, besides `https://<DOMAIN>` (the compose passes `DOMAIN` to the SFU for this). Required on an SFU satellite, where it is the main instance's origin |
@@ -379,9 +463,12 @@ nothing else in common, so one can live on somebody else's VPS entirely.
 
 **TLS.** `turns:` on 5349 is what gets through restrictive mobile carriers.
 Point `TURN_TLS_DIR` at a directory holding `fullchain.pem` and `privkey.pem`,
-set `TURN_TLS_ARGS`, and uncomment the volume in the compose file. Traefik
-holds 443 on the host, so `turns:` cannot also live there without a second
-address.
+set `TURN_TLS_ARGS`, and uncomment the volume in the compose file (with
+`docker-compose.yml`, add `volumes: ["${TURN_TLS_DIR}:/certs:ro"]` under its
+`coturn` service instead, so the Dokploy file stays as it is). Neither compose
+writes those files: the certificate Traefik obtains lives inside its
+`acme.json`, not as PEM files coturn can read. Traefik holds 443 on the host,
+so `turns:` cannot also live there without a second address.
 
 ### More than one SFU
 
