@@ -1,0 +1,230 @@
+# A complete awful.chat instance on one server, with its own reverse proxy and
+# automatic HTTPS. Nothing else has to be running on the machine but Docker.
+#
+#   git clone https://github.com/awful-org/awful.chat.git
+#   cd awful.chat && cp .env.example .env     # set DOMAIN, ANNOUNCED_IP, TURN_SECRET
+#   docker compose up -d
+#
+# Before the first `up` (README, "Self-hosting", says why for each):
+#   - DNS: A records for DOMAIN and relay.DOMAIN pointing at this server, and
+#     no AAAA records unless Docker itself is set up for IPv6.
+#   - Firewall: 80 and 443 tcp, 3478 tcp+udp, the SFU media range tcp+udp
+#     (61000-61499) and coturn's relay range udp (49152-50151).
+#   - {"userland-proxy": false} in /etc/docker/daemon.json, then restart docker.
+#   - About 4 GB of memory, swap included, for the frontend image build.
+#
+# docker-compose.dokploy.yml is the same instance for a server where Dokploy
+# already runs Traefik. This file does not repeat it: relay, sfu, coturn and
+# frontend are taken from there with `extends`, labels included, and only what
+# differs off Dokploy is written below - the proxy itself, the network the
+# proxy shares with the services, which proxy the relay trusts, and how the
+# frontend learns the relay's address. A change to a service there is a change
+# here too.
+#
+# THE PROXY IS TRAEFIK, NOT CADDY. deploy/sfu-satellite uses Caddy, which is
+# enough for one WebSocket. Here, the relay's libp2p WebSocket arrives at the
+# relay from the proxy's address, so the relay cannot hold any one client to a
+# per-address limit there (deploy/README.md, "The libp2p side cannot see
+# client addresses"). The only per-client cap on it is at the edge: Traefik's
+# inFlightReq (connections at once) and rateLimit (new connections a minute)
+# middlewares, already declared in the relay's labels. Caddy has no
+# per-client concurrent-connection limit at all and rate limiting only as a
+# third-party plugin in a custom build, so with Caddy one machine could hold
+# every one of RELAY_MAX_CONNS and keep everybody else out. Traefik also reads
+# the same labels Dokploy's does, so every route is written once.
+#
+# Needs Docker Compose v2.25 or newer (`docker compose version`). Older ones
+# refuse `extends` on a service with depends_on, or the `!override` tags.
+
+x-logging: &logging
+  # Same rotation as every service in docker-compose.dokploy.yml: nothing
+  # rotates docker's json-file driver by default.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  traefik:
+    # Pinned to a minor line: a floating :latest changes what runs on every
+    # pull with no diff to review. The relay's labels need 3.2 or newer
+    # (ipv6subnet on its two per-client middlewares).
+    image: traefik:v3.8
+    restart: unless-stopped
+    # Everything below is static configuration. Routes, middlewares and
+    # certificates per hostname come from the labels on relay and frontend in
+    # docker-compose.dokploy.yml, which name the entrypoints "web" and
+    # "websecure" and the resolver "letsencrypt" - the names Dokploy uses, so
+    # one set of labels serves both.
+    command:
+      # Container discovery goes through docker-api below, never the socket
+      # itself: see that service.
+      - --providers.docker.endpoint=tcp://docker-api:2375
+      - --providers.docker.exposedbydefault=false
+      # Only this compose project's containers, so a second stack on the same
+      # machine (or anything else carrying traefik labels) is never routed by
+      # this proxy - and only over the network the proxy shares with them.
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`${COMPOSE_PROJECT_NAME}`)
+      - --providers.docker.network=${COMPOSE_PROJECT_NAME}_edge
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      # No forwardedHeaders.trustedIPs on either entrypoint, on purpose:
+      # Traefik is the edge, so an X-Forwarded-For a client sends is dropped
+      # and replaced with the address the connection really came from. That
+      # is the header the relay reads, and it believes it only from this
+      # container (TRUSTED_PROXY_CIDRS below). Behind a CDN, see .env.example.
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      # For the healthcheck below. Served on Traefik's own internal
+      # entrypoint (8080), which is not published.
+      - --ping=true
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      # No access log: it would be a record of every client address and when
+      # it connected, which this instance has no use for.
+    # PUBLIC_HTTP_PORT / PUBLIC_HTTPS_PORT exist for testing on a machine
+    # where 80 and 443 are taken. A real instance keeps both: certificates
+    # are validated on port 80, and the redirects to https go to 443.
+    ports:
+      - "${PUBLIC_HTTP_PORT:-80}:80"
+      - "${PUBLIC_HTTPS_PORT:-443}:443"
+    volumes:
+      # Certificates and the ACME account key. Lose this volume and the
+      # certificates are requested again, which Let's Encrypt rate limits.
+      - letsencrypt:/letsencrypt
+    # Runs as root inside the container (it writes acme.json to a volume
+    # created root-owned) but with no capabilities at all: ports 80 and 443
+    # need no NET_BIND_SERVICE inside a non-host network namespace, where
+    # docker sets ip_unprivileged_port_start=0. Read-only root filesystem:
+    # the volume above is the only thing it writes.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      - docker-api
+    networks:
+      - edge
+      - docker-api
+
+  # Traefik learns about containers from Docker's API, and a process holding
+  # the Docker socket holds the machine: the API can start a privileged
+  # container with / mounted. Mounting the socket into Traefik, the one
+  # internet-facing process here, would make any flaw in it a root shell on
+  # the host. This proxy answers Traefik's read-only questions (list and
+  # inspect containers, follow events) and refuses everything else, every
+  # POST included, and it sits on a network nothing else can reach. What a
+  # compromised Traefik could still read through it is what `docker inspect`
+  # shows: every container's environment and command line, TURN_SECRET and
+  # TELEMETRY_ADMIN_TOKEN among them. Less than the machine, not nothing.
+  docker-api:
+    # Pinned to a minor line of the HAProxy it is built on, which upstream
+    # rebuilds weekly: the way nginx:1.30-alpine is pinned. Upstream retired
+    # its own version tags in favour of these.
+    image: tecnativa/docker-socket-proxy:3.4
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      # Everything else stays at the image default, which is off, except the
+      # three harmless read endpoints Traefik also uses: EVENTS, PING and
+      # VERSION. POST stays 0: nothing through here can change anything.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - docker-api
+
+  relay:
+    extends:
+      file: docker-compose.dokploy.yml
+      service: relay
+    environment:
+      # Whose X-Forwarded-For the relay believes: this stack's Traefik, by
+      # its service name, which docker's DNS answers on the edge network and
+      # the relay re-resolves every 30 seconds. Traefik replaces whatever a
+      # client sent with the address the connection came from, so what the
+      # relay reads is the real client and nobody can choose it. The Dokploy
+      # file's default, dokploy-traefik, names nothing here.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-traefik}
+    # Started after Traefik so the name above resolves at the relay's first
+    # lookup, rather than at the next one 30 seconds later - every request in
+    # between would be keyed on Traefik's address.
+    depends_on:
+      - traefik
+    # The API port answers only once libp2p is listening, and the frontend
+    # waits for this before it starts (it asks the relay for its peerId).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/peer-id"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    networks: !override
+      - edge
+
+  sfu:
+    extends:
+      file: docker-compose.dokploy.yml
+      service: sfu
+
+  coturn:
+    extends:
+      file: docker-compose.dokploy.yml
+      service: coturn
+
+  frontend:
+    extends:
+      file: docker-compose.dokploy.yml
+      service: frontend
+    environment:
+      # The relay's addresses, derived from DOMAIN rather than typed in. The
+      # Dokploy file reads VITE_API_URL and VITE_RELAY_MULTIADDR from .env and
+      # has no defaults; here either one still wins when set.
+      APP_API_URL: ${VITE_API_URL:-https://${RELAY_DOMAIN:-relay.${DOMAIN}}}
+      APP_RELAY_MULTIADDR: ${VITE_RELAY_MULTIADDR:-}
+      # With no VITE_RELAY_MULTIADDR, the container asks the relay for its
+      # peerId at start and writes APP_RELAY_ADDR/p2p/<peerId> into
+      # /config.json (docker-entrypoint.d/40-awful-config.sh). The peerId
+      # comes from a key the relay makes on its first start, so it cannot be
+      # in .env beforehand.
+      APP_RELAY_ADDR: /dns4/${RELAY_DOMAIN:-relay.${DOMAIN}}/tcp/${PUBLIC_HTTPS_PORT:-443}/wss
+      APP_RELAY_PEER_ID_URL: http://relay:8081/peer-id
+    depends_on:
+      relay:
+        condition: service_healthy
+    networks: !override
+      # edge for Traefik; internal to reach the SFU it proxies /sfu to, as in
+      # the Dokploy file.
+      - edge
+      - internal
+
+networks:
+  # Traefik, the relay and the frontend. Created per project, like
+  # everything here.
+  edge:
+  # The frontend and the SFU, which only the frontend reaches (by the name
+  # "sfu", over its /sfu proxy). See the note on the SFU's networks in
+  # docker-compose.dokploy.yml.
+  internal:
+  # Traefik and the Docker API proxy, and nothing else. internal: no route
+  # out, and no other container can reach the API through it.
+  docker-api:
+    internal: true
+
+volumes:
+  relay_data:
+  letsencrypt:
