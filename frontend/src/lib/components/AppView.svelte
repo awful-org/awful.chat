@@ -41,6 +41,7 @@
   } from "$lib/call-status.svelte";
   import TransportStatus from "$lib/components/TransportStatus.svelte";
   import AppNotices from "$lib/components/AppNotices.svelte";
+  import { STORAGE_WARNING, storageWarningDue } from "$lib/app-notices";
   import {
     transportState,
     joinRoom,
@@ -297,18 +298,15 @@
     );
     // Persistence IS requested at every unlock, but a denial was silent -
     // and eviction on a denied origin is exactly how a phone loses its
-    // identity. Say it out loud, once per page load. ($lib/storage is
-    // already statically imported here; a dynamic import of it was a
-    // synthetic no-op promise.)
+    // identity. Say it out loud: once per page load until the user closes
+    // it, then weekly (storageWarningDue). ($lib/storage is already
+    // statically imported here; a dynamic import of it was a synthetic
+    // no-op promise.)
     requestPersistentStorage()
       .then(async (granted) => {
-        if (granted) return;
+        if (granted || !storageWarningDue()) return;
         const { _transport } = await import("$lib/transport/transport.svelte");
-        _transport.announce({
-          type: "app-warning",
-          message:
-            "Storage is not protected - the browser may clear this app's data (identity included) when space runs low. See Settings > Data.",
-        });
+        _transport.announce({ type: "app-warning", message: STORAGE_WARNING });
       })
       .catch(() => {});
     // OS-launched backup files (file_handlers) park in launch-file.ts; the
@@ -2518,8 +2516,9 @@
 
   <!-- The warnings a user must see whatever their settings are, plus the
        offline / no-relay bar. TransportStatus above is debug chrome and is
-       hidden by default; see AppNotices. -->
-  <AppNotices />
+       hidden by default; see AppNotices. On a phone they sit above the
+       composer, and with no conversation open there is none to clear. -->
+  <AppNotices overComposer={!!activeRoomCode} />
 
   <!--
     Here, not inside ChatView or the call view: both unmount when the user
