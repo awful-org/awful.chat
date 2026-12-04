@@ -638,8 +638,9 @@
     // the whole screen and opening one would close it before it is seen.
     if (!window.matchMedia("(min-width: 640px)").matches) return;
     const listed = (dmGroups.find((g) => g.key === "messages")?.entries ?? []).map((e) => e.peerId);
-    const target = lastDm && listed.includes(lastDm) ? lastDm : listed[0];
-    if (target) onSelectDm(target);
+    // Only one already opened this session: opening marks it read, and the
+    // top of the list is the one with new messages nobody has looked at.
+    if (lastDm && listed.includes(lastDm)) onSelectDm(lastDm);
   }
 
   /** The conversation last on screen, for the rail's button to go back to. */
@@ -837,7 +838,9 @@
       ];
     }
     if (t.kind === "dm") {
-      const entry = phonebook.find((e) => e.peerId === t.peerId);
+      // The listed row, not the phonebook's: a conversation just opened is
+      // listed before the phonebook has it.
+      const entry = dmConversations.find((e) => e.peerId === t.peerId);
       const actions = dmContextActions?.length
         ? dmContextActions
         : dmMenuActions(t.peerId, {

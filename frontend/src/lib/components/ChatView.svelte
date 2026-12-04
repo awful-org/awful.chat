@@ -2510,10 +2510,12 @@
   );
   /**
    * The header names the channel alone: beside a sidebar that names the
-   * room, and on a phone, where the room's name and the channel's together
-   * left room for a bare "#".
+   * room, and on a phone in a room with more than one text channel, where
+   * the room's name and the channel's together left room for a bare "#". A
+   * room with only its chat keeps its name there: nothing else on a phone
+   * says which room this is.
    */
-  const channelOnly = $derived((nameInSidebar || isMobile) && !!channelName);
+  const channelOnly = $derived((nameInSidebar && !!channelName) || (isMobile && !!heading));
   const receiptIds = $derived(
     // Every message held, not the mounted window: scrolled up, the window's
     // last row is not the end of its run.
