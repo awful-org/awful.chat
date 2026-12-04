@@ -30,8 +30,10 @@ service is exactly that server, so the page has to say plainly:
 
 - Text, DMs, files and voice: never readable by the host. They are
   end-to-end encrypted between peers and never pass through the SFU.
-- Camera and screen share: visible to the host. An SFU decrypts media to route
-  it. This is the one honest exception and it stays one.
+- Camera and screen share: not visible to the host. They are end-to-end
+  encrypted in the browser and the SFU forwards frames it cannot open. The
+  SFU still sees who is in each call, from which address, when, for how long,
+  and how much each person sends (see design/video-e2ee.md).
 - Metadata the relay holds: peerIds, room codes registered for rendezvous,
   client IP addresses, sealed mailbox blobs, and telemetry only if the tenant
   turned it on and the user opted in.
@@ -62,17 +64,20 @@ control plane writes for that tenant; a self-hoster sets the same variables
 to whatever their machine can carry. Verifiable builds stay intact because
 all of it is runtime configuration.
 
-Today there is nothing to turn: camera is 720p at 30 fps, screen share at
-15 fps, one encoding, and the SFU forwards what arrives. Three pieces give
-graceful degradation under load, in order of value:
+Today there is little to turn: a camera is sent as three simulcast levels
+(from a 1080p capture on a computer, 720p on a phone, at 30 fps) and each
+viewer gets the level its tile and its link call for; a screen share is one
+encoding at the size and frame rate the sharer picks (30 fps by default).
+Three pieces give graceful degradation under load, in order of value:
 
 1. A hard cap at the SFU. `SFU_MAX_VIDEO_KBPS` applied as the maximum incoming
    bitrate on a producer's transport. The browser's congestion control obeys
    it, a modified client cannot exceed it, unset means today's behaviour.
-2. Simulcast. The sender encodes three layers (roughly 180p, 360p, 720p) and
-   the SFU picks a layer per viewer with `setPreferredLayers`. Under pressure
-   everyone steps down one layer; no call drops or renegotiates. This also
-   fixes one slow viewer dragging the sharer down, so self-hosters want it too.
+2. Simulcast. Shipped for cameras: the sender encodes three layers (a
+   quarter, half and full size of the capture) and the SFU picks a layer per
+   viewer with `setPreferredLayers`. What is left is stepping everyone down
+   one layer under pressure, with no call dropped or renegotiated, and screen
+   share, which is still one encoding.
 3. A load controller in the SFU's existing sweep: read worker CPU and
    per-transport egress; over a threshold, lower the caps and preferred
    layers, raise them when it clears. For bigger tenants, run several
@@ -150,9 +155,9 @@ Self-healing without a placement service, two small changes:
    server, so they all land on the same next one. No split-brain.
 
 Central placement (a relay-issued "this SFU, this signed token" per room) is
-the same feature as the SFU membership proof that has been on the open list
-since August. Build it when a customer forces it: per-tenant isolation on
-shared servers, or moving a live room.
+not needed to keep strangers out: the SFU already refuses a join without a
+signature only a room member can make. Build it when a customer forces it:
+per-tenant isolation on shared servers, or moving a live room.
 
 ## The automation
 
@@ -211,7 +216,7 @@ The three things that actually cause maintenance, designed out early:
 
 ## Abuse and legal exposure
 
-The part nobody budgets for. The host cannot read chat but can see video and
+The part nobody budgets for. The host cannot read chat or see video but
 holds the metadata above. Once public, there will be takedown demands and
 law-enforcement requests. Before the first paying customer:
 

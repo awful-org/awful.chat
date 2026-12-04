@@ -71,7 +71,7 @@ vi.mock("./libp2p/transport", () => ({ LibP2PTransport: class {
 } }));
 vi.mock("./libp2p/voice", () => ({ LibP2PVoice: class { setCallPeers() {} } }));
 vi.mock("./mediasoup", () => ({ MediasoupVideo: class {
-  setRoomAdmission() {} setJoinSigner() {} setCallPeerAdmission() {}
+  setRoomAdmission() {} setJoinSigner() {} setCallPeerAdmission() {} setMediaE2ee() {}
 } }));
 vi.mock("../audio/dtln-processor", () => ({ DtlnProcessor: class {} }));
 vi.mock("./voice.svelte", () => ({ initVoice() {} }));

@@ -82,11 +82,13 @@ export const displayPrefs = $state({
    */
   showConnectionInfo: readStored(CONNECTION_INFO_KEY, false),
   /**
-   * Keep the call in view when it is not on screen: the floating panel when
-   * you move to another room or DM, and the browser's own PiP window on a
-   * tab switch (Chromium). Off means the call is only the stage.
+   * Float the call by itself when it is not on screen: the floating panel
+   * when you move to another room or DM, and the browser's own PiP window on
+   * a tab switch (Chromium) - the call's, or a playing plugin video's
+   * (media-session.ts). Off by default: then picture-in-picture opens only
+   * from a button (toggleCallPip, a plugin's own), which this does not gate.
    */
-  callPip: readStored(CALL_PIP_KEY, true),
+  callPip: readStored(CALL_PIP_KEY, false),
   /** Show the presenting banner over your focused screen share. */
   showScreenShareBanner: readStored(SCREEN_SHARE_BANNER_KEY, true),
   /**

@@ -848,6 +848,23 @@ export class LibP2PTransport implements PeerTransport {
     return roomSfuAdmission(keys, nonce, peer, voiceChannel);
   }
 
+  /**
+   * The room's media root, the key every SFU stream key is derived from
+   * (room-security/media-crypto.ts). A copy: leaveRoom zero-fills the
+   * room's key arrays in place, and a stream key derived from a held
+   * reference after that would come from 32 zero bytes, a key the SFU can
+   * compute. Fails closed, like sfuAdmission, whenever the room has no keys:
+   * a room without them sends nothing rather than something weaker.
+   */
+  mediaRoot(room: string): Uint8Array {
+    if (!this.dmCurrent(room)) throw new Error("Identity session ended");
+    room = this.wireRoom(room);
+    if (!room.startsWith("rd2_")) throw new Error("Room capability unavailable");
+    const keys = this.secureRooms.get(room as DiscoveryId);
+    if (!keys) throw new Error("Room capability unavailable");
+    return Uint8Array.from(keys.mediaKey);
+  }
+
   private ensureSecureRoom(peerId: string, room: DiscoveryId): Promise<SecureRoomChannel | null> {
     if (!this.dmCurrent(room)) return Promise.resolve(null);
     const keys = this.secureRooms.get(room);
@@ -1740,6 +1757,7 @@ export class LibP2PTransport implements PeerTransport {
     const keys = this.secureRooms.get(roomCode as DiscoveryId);
     if (keys) {
       keys.membershipKey.fill(0); keys.encryptionKey.fill(0); keys.sfuSigningSeed.fill(0);
+      keys.mediaKey.fill(0);
       this.secureRooms.delete(roomCode as DiscoveryId);
     }
     this.roomMembers.delete(roomCode as DiscoveryId);

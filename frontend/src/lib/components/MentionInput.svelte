@@ -226,6 +226,7 @@
   <textarea
     bind:this={el}
     bind:value
+    autocomplete="off"
     {placeholder}
     onkeydown={handleKeydown}
     onkeyup={syncCaret}

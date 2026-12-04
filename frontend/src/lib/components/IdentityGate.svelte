@@ -17,11 +17,13 @@
   import UnlockIdentity from "./UnlockIdentity.svelte";
 
   // What AppView does when it mounts locked: the invitation leaves the
-  // address bar at once, and waits (parkedRoom) for AppView to join it.
+  // address bar, and waits (parkedRoom) for AppView to join it. main.ts did
+  // so already, as the page started; this finds what it parked.
   parkedRoom.code = consumeRoomLocation() ?? parkedRoom.code;
 
   // And on every navigation, as AppView's popstate handler does while locked:
-  // the address is the truth, an address with no room included.
+  // the entry is the truth, one with no invitation included. A room's place
+  // stays in its entry, where AppView reads it.
   function handlePopState() {
     parkedRoom.code = consumeRoomLocation();
   }

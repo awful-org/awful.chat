@@ -17,6 +17,10 @@ const s = vi.hoisted(() => {
     roster: [] as string[],
     dialled: [] as string[],
     producerAdmission: null as ((peerId: string) => boolean) | null,
+    upgraded: null as ((peer: string, did: string, state: unknown) => Promise<void>) | null,
+    mediaRoots: new Map<string, Uint8Array>(),
+    upgrade: null as (() => void) | null,
+    rejoinCallSfu: vi.fn(async () => {}),
   };
 });
 
@@ -32,7 +36,12 @@ vi.mock("$lib/identity/identity.svelte", () => ({ identityStore: s.identity }));
 vi.mock("./libp2p/transport", () => ({
   LibP2PTransport: class {
     on(event: string, fn: Function) { s.handlers.set(event, fn); }
-    setDmIntroduction() {}
+    setDmIntroduction(_identity: unknown, _verified: unknown, upgraded: typeof s.upgraded) { s.upgraded = upgraded; }
+    mediaRoot(room: string) {
+      const root = s.mediaRoots.get(room);
+      if (!root) throw new Error("Room capability unavailable");
+      return Uint8Array.from(root);
+    }
     selfId() { return "12D3-self"; }
     rooms() { return [...s.joined]; }
     peers() { return [...s.connected]; }
@@ -57,7 +66,7 @@ vi.mock("./libp2p/voice", () => ({
 }));
 vi.mock("./mediasoup", () => ({
   MediasoupVideo: class {
-    setRoomAdmission() {} setJoinSigner() {} retryDeferredProducers() {}
+    setRoomAdmission() {} setJoinSigner() {} retryDeferredProducers() {} setMediaE2ee() {}
     setCallPeerAdmission(fn: (peerId: string) => boolean) { s.producerAdmission = fn; }
   },
 }));
@@ -66,7 +75,13 @@ vi.mock("./voice.svelte", () => ({ initVoice() {} }));
 vi.mock("./transmission.svelte", () => ({ initTransmission() {}, _sendWatchPresence() {} }));
 vi.mock("./call.svelte", () => ({
   leaveCall: vi.fn(), joinCall: vi.fn(), switchVoiceChannel: vi.fn(),
-  _sendCallPresence() {}, _sendCallState() {},
+  _sendCallPresence() {}, _sendCallState() {}, rejoinCallSfu: s.rejoinCallSfu,
+}));
+// The DM upgrade itself is dm.svelte's; here it is only what it does to the
+// room's keys, which s.upgrade stands in for.
+vi.mock("./dm-pq-hooks", async (original) => ({
+  ...(await original<typeof import("./dm-pq-hooks")>()),
+  onIntroductionUpgraded: async () => { s.upgrade?.(); },
 }));
 vi.mock("./file/webtorrent", () => ({
   WebTorrentFileTransport: class {
@@ -87,7 +102,8 @@ vi.mock("./mailbox.svelte", () => ({
   depositDmToMailbox: async () => "sent",
 }));
 
-import { isInMyCall, transportState } from "./transport.svelte";
+import { _mediaE2ee, isInMyCall, transportState } from "./transport.svelte";
+import { newMediaEpoch } from "$lib/room-security/media-crypto";
 import { peersInMyCall, voiceChannelsIn } from "./voice-channels";
 import { encode } from "$lib/utils";
 import { MessageType } from "$lib/types/message";
@@ -377,5 +393,134 @@ describe("our own call status", () => {
     expect(ownCallStatus()).toEqual({ sharing: false, activities: [] });
     transportState.screenSharing = false;
     close();
+  });
+});
+
+describe("encrypted media announcements", () => {
+  const camera = newMediaEpoch();
+  const withMedia = (frame: object, media: unknown) => ({ ...frame, media });
+  /** What the session was last told about our call's peers. */
+  const lastPeers = (spy: { mock: { calls: unknown[][] } }) =>
+    Object.fromEntries((spy.mock.calls.at(-1)![0] as Map<string, unknown>).entries());
+
+  it("hands our call's peers and their media to the session", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }));
+    receive("12D3-bob", withMedia(presence(ROOM, GAMING), { v: 1, camera: newMediaEpoch() }));
+    receive("12D3-carol", presence(ROOM, LOUNGE));
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": { v: 1, camera }, "12D3-carol": null });
+  });
+
+  it("takes media only over the call room's own channel", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }), null);
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }), OTHER_ROOM);
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+  });
+
+  it("takes nothing from a peer the room does not hold", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-dave", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }));
+    expect(lastPeers(spy)).toEqual({});
+  });
+
+  it("reads malformed media as none", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera: "nope" }));
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+  });
+
+  it("drops a peer's media when it leaves, and an older frame clears what it announced", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }));
+    receive("12D3-alice", presence(ROOM, LOUNGE));
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }));
+    receive("12D3-alice", presence(null));
+    expect(lastPeers(spy)).toEqual({});
+    // Back in the call with no media: the old announcement is not revived.
+    receive("12D3-alice", presence(ROOM, LOUNGE));
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+  });
+
+  it("keeps a peer's media from another channel for when we join theirs", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    receive("12D3-bob", withMedia(presence(ROOM, GAMING), { v: 1, camera }));
+    expect(lastPeers(spy)).toEqual({});
+    inCall(ROOM, GAMING);
+    receive("12D3-carol", presence(ROOM, GAMING));
+    expect(lastPeers(spy)).toEqual({ "12D3-bob": { v: 1, camera }, "12D3-carol": null });
+  });
+
+  it("forgets the media of a peer the ghost sweep removes", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    inCall(ROOM, LOUNGE);
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(t0);
+    receive("12D3-alice", withMedia(presence(ROOM, LOUNGE), { v: 1, camera }));
+    now.mockReturnValue(t0 + 100_000);
+    vi.advanceTimersByTime(15_000);
+    expect(lastPeers(spy)).toEqual({});
+    // Not revived by a later frame that carries none.
+    now.mockReturnValue(t0 + 101_000);
+    receive("12D3-alice", presence(ROOM, LOUNGE));
+    expect(lastPeers(spy)).toEqual({ "12D3-alice": null });
+  });
+
+  it("tells the session nobody is there outside a call", () => {
+    const spy = vi.spyOn(_mediaE2ee, "updatePeers");
+    receive("12D3-alice", withMedia(presence(ROOM), { v: 1, camera }));
+    expect(lastPeers(spy)).toEqual({});
+  });
+});
+
+describe("a DM secret upgrade during a call", () => {
+  const DM = "dm-" + "a".repeat(40);
+  const before = new Uint8Array(32).fill(1);
+  const after = new Uint8Array(32).fill(2);
+
+  beforeEach(() => {
+    s.rejoinCallSfu.mockClear();
+    s.mediaRoots = new Map([[DM, before]]);
+    s.upgrade = null;
+  });
+
+  it("rejoins the SFU when the call's DM moved onto new keys", async () => {
+    inCall(DM, "");
+    s.upgrade = () => s.mediaRoots.set(DM, after);
+    await s.upgraded!("12D3-alice", "did:key:zAlice", {});
+    expect(s.rejoinCallSfu).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when the keys stayed the same", async () => {
+    inCall(DM, "");
+    await s.upgraded!("12D3-alice", "did:key:zAlice", {});
+    expect(s.rejoinCallSfu).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a DM the call is not in, or out of a call", async () => {
+    s.upgrade = () => s.mediaRoots.set(DM, after);
+    inCall(ROOM, "");
+    await s.upgraded!("12D3-alice", "did:key:zAlice", {});
+    transportState.inCall = false;
+    await s.upgraded!("12D3-alice", "did:key:zAlice", {});
+    expect(s.rejoinCallSfu).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the call ended while the upgrade ran", async () => {
+    inCall(DM, "");
+    s.upgrade = () => {
+      s.mediaRoots.set(DM, after);
+      Object.assign(transportState, { inCall: false, callRoomCode: null });
+    };
+    await s.upgraded!("12D3-alice", "did:key:zAlice", {});
+    expect(s.rejoinCallSfu).not.toHaveBeenCalled();
   });
 });

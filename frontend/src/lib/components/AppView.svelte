@@ -144,6 +144,9 @@
     dmPlace,
     noteChannel,
     parkedRoom,
+    placeToReopen,
+    roomOfPlace,
+    roomPlace,
     showPlace,
   } from "$lib/room-location";
   import { warnBeforeLeavingCall } from "$lib/call-beforeunload";
@@ -160,7 +163,7 @@
     spotlightStore,
     buildTilesWithTracking,
     trackStartTimes,
-    enterBrowserPip,
+    autoBrowserPipHandler,
     exitBrowserPip,
   } from "$lib/call-spotlight.svelte";
   import type { CallState } from "$lib/call-tiles";
@@ -202,9 +205,11 @@
   /** What the address bar held when this tab opened. */
   const openedWith = consumeRoomLocation() ?? parkedRoom.code;
   parkedRoom.code = openedWith;
-  let pendingRoomCode = $state<string | null>(openedWith);
+  /** That, or the room this tab was on when it was reloaded. */
+  const openingRoom = openedWith ?? roomOfPlace();
+  let pendingRoomCode = $state<string | null>(openingRoom);
   /** The DM this tab was on when it was reloaded, until it is open again. */
-  let pendingDm = $state<string | null>(openedWith ? null : dmOfPlace());
+  let pendingDm = $state<string | null>(openingRoom ? null : dmOfPlace());
   let alive = true;
   $effect(() => () => {
     alive = false;
@@ -215,8 +220,8 @@
    * that one holds the node, and this tab only queued behind it: the join
    * waited on a relay connection that never came, behind a pulsing dot. An
    * invitation opened on purpose is a clear "use this one", so it takes the
-   * node the way "Use here" does. A saved room's own address (a reload, a
-   * restored session) is no such request and still queues.
+   * node the way "Use here" does. A saved room (a reload, a restored session,
+   * an old address of it) is no such request and still queues.
    */
   let claimForInvite = $state(
     openedWith !== null && parseJoinInput(openedWith).kind !== "invalid"
@@ -807,7 +812,7 @@
     if (!payload) return;
     incomingSharedFiles = payload.files;
     incomingSharedText = payload.text ?? payload.url ?? "";
-    history.replaceState({}, "", "/app");
+    history.replaceState(history.state, "", "/app");
   }
 
   /** Bumped per join so a failed one only backs out if nothing newer ran. */
@@ -864,8 +869,10 @@
         const imported = await storeSecureInvitation(roomCode, roomName);
         if (!current()) return;
         if (seq !== joinSeq) return;
+        // Nothing to take out of the address: an incoming link left it as the
+        // page loaded (main.ts), and a pasted one never was there. The entry
+        // stays the place it stands for - the room this was joined from.
         roomCode = imported.roomCode;
-        history.replaceState({}, "", "/app");
       } catch (err) {
         if (current()) joinError = err instanceof Error ? err.message : "Invalid room invitation";
         return;
@@ -907,7 +914,7 @@
       activeDmPeerId = null;
       sidebarView = "rooms";
       if (isLegacyArchive(roomCode)) {
-        showPlace({ roomCode }, `/r/#${roomCode}`);
+        showPlace(roomPlace(roomCode));
         return;
       }
       transportState.roomName = label;
@@ -923,7 +930,7 @@
         transportState.roomName = saved.name;
       }
       announceRoomName(roomCode);
-      showPlace({ roomCode, channel: currentChannel(roomCode) }, `/r/#${roomCode}`);
+      showPlace(roomPlace(roomCode, currentChannel(roomCode)));
     } catch (err) {
       if (!current()) return;
       backOut();
@@ -1170,7 +1177,7 @@
     activeDmPeerId = normalizedPeerId;
     sidebarView = "dms";
     sidebarOpen = false;
-    showPlace(activeRoomCode ? dmPlace(activeRoomCode) : {}, "/app");
+    showPlace(activeRoomCode ? dmPlace(activeRoomCode) : {});
     await refreshDmRooms();
     const dmCode = activeRoomCode;
     if (!dmCode) return;
@@ -1416,25 +1423,18 @@
 
   // Wire up Media Session auto-PiP handler (for Chromium tab switch).
   // When the browser's Media Session initiates PiP, this handler is called.
+  // Only with the automatic setting on; the PiP button works either way.
   $effect(() => {
-    if (!transportState.inCall || !pipVideoElement || !displayPrefs.callPip) {
-      setOnPictureInPictureEnter(null);
-      return;
-    }
-
-    const handler = async () => {
-      // Nothing to see in a voice-only call: an avatar floating over another
-      // tab is noise, not a call. The user can still open it by hand.
-      if (!hasPipVideo) return;
-      // A stream already in a window of its own stays in view whatever tab
-      // is on top - that is what the window is for - so a floating copy of
-      // the call on a tab switch is a second picture of the same thing. The
-      // PiP button still opens one on purpose.
-      if (poppedOut.size > 0) return;
-      await enterBrowserPip(() => void returnToCall());
-    };
-
-    setOnPictureInPictureEnter(handler);
+    setOnPictureInPictureEnter(
+      autoBrowserPipHandler({
+        auto: displayPrefs.callPip,
+        inCall: transportState.inCall,
+        hasPipElement: !!pipVideoElement,
+        hasVideo: () => hasPipVideo,
+        poppedOut: () => poppedOut.size > 0,
+        onReturn: () => void returnToCall(),
+      }),
+    );
   });
 
   // The palette cannot navigate on its own: this component owns activeRoomCode,
@@ -1463,10 +1463,9 @@
     createJoinOpen = true;
     params.delete("new");
     const query = params.toString();
-    // The hash carries the room code - rebuilding the url without it would
-    // drop the room out of the address bar along with the query param.
+    // The entry's state is the place open: kept, as is the rest of the url.
     history.replaceState(
-      {},
+      history.state,
       "",
       window.location.pathname +
         (query ? `?${query}` : "") +
@@ -1496,18 +1495,18 @@
   }
 
   /** Leaves a place to be opened at the next unlock. */
-  function park(code: string | null): void {
-    pendingRoomCode = code;
-    parkedRoom.code = code;
-    pendingDm = code ? null : dmOfPlace();
+  function park(place: { room: string | null; dm: string | null }): void {
+    pendingRoomCode = place.room;
+    parkedRoom.code = place.room;
+    pendingDm = place.dm;
     openingDm = pendingDm !== null && !transportState.error && !transportState.nodeHeldElsewhere;
   }
 
   // A lock takes the room out of the transport. Left on screen, the unlock
   // showed a room nothing had joined, under its raw id. Closed here instead,
   // it is opened again at the unlock as a reload opens it - and so is a room
-  // still opening or waiting for the relay, which the address does not name
-  // yet, and an invitation whose join the lock cut short.
+  // still opening or waiting for the relay, which the history entry does not
+  // name yet, and an invitation whose join the lock cut short.
   $effect(() =>
     onIdentityLock(() => {
       if (!identityStore.isUnlocked) return;
@@ -1516,16 +1515,16 @@
       ++joinRun;
       joiningRoom = false;
       showStartScreen();
-      park(opening ?? consumeRoomLocation() ?? parkedRoom.code);
+      park(placeToReopen(opening));
     })
   );
 
   function handlePopState() {
-    const code = consumeRoomLocation();
+    const code = consumeRoomLocation() ?? roomOfPlace();
     const dm = code ? null : dmOfPlace();
     pendingDm = null;
     if (!identityStore.isUnlocked) {
-      park(code);
+      park({ room: code, dm });
       return;
     }
     // Gone elsewhere than what this tab was opened for.
@@ -1541,7 +1540,7 @@
       }
       return;
     }
-    // The URL is the truth: even if the view already names this room, the
+    // The entry is the truth: even if the view already names this room, the
     // transport can be elsewhere (a DM opened underneath) - re-join then.
     if (code && (code !== activeRoomCode || transportState.roomCode !== code)) {
       const room = roomsStore.rooms.find((r) => r.roomCode === code);

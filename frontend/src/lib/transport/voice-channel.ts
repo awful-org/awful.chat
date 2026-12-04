@@ -18,6 +18,8 @@
 // list arrives over sync like any other room state, and a call in a channel
 // whose entry has not reached us yet must still connect.
 import { DEFAULT_VOICE_CHANNEL, isChannelId } from "../channels";
+import { isMediaEpoch } from "$lib/room-security/media-crypto";
+import { MEDIA_KINDS, type MediaKind, type WireMediaPresence } from "./media-e2ee-types";
 export { DEFAULT_VOICE_CHANNEL, isChannelId };
 
 export function isVoiceChannel(value: unknown): value is string {
@@ -57,11 +59,75 @@ export function sameCall(
  * its default call that it keeps dialling and that never answers.
  */
 export function callPresenceFields(
-  call: CallTag | null
-): { inCall: boolean; roomCode?: string; voiceRoomCode?: string; voiceChannel?: string } {
+  call: CallTag | null,
+  media?: WireMediaPresence
+): { inCall: boolean; roomCode?: string; voiceRoomCode?: string; voiceChannel?: string; media?: WireMediaPresence } {
   if (!call) return { inCall: false, roomCode: undefined };
-  if (call.voiceChannel === DEFAULT_VOICE_CHANNEL) return { inCall: true, roomCode: call.roomCode };
-  return { inCall: true, voiceRoomCode: call.roomCode, voiceChannel: call.voiceChannel };
+  // `media` is one more field beside the ones an old client reads, and an
+  // old client reads nothing else, so a frame with it means to an old
+  // client exactly what the same frame without it does. Never on a leave:
+  // out of a call there is nothing to announce.
+  const extra = media ? { media } : {};
+  if (call.voiceChannel === DEFAULT_VOICE_CHANNEL) return { inCall: true, roomCode: call.roomCode, ...extra };
+  return { inCall: true, voiceRoomCode: call.roomCode, voiceChannel: call.voiceChannel, ...extra };
+}
+
+/**
+ * What a CallPresence frame says about its sender's encrypted media
+ * (docs/design/video-e2ee.md, "Epochs"), or null for nothing.
+ *
+ * `v` is the version the sender encrypts what it sends with. One below
+ * MEDIA_E2EE_VERSION, or none at all, is a build that needs updating; 0 is
+ * read like any other version, so the call UI can say so.
+ *
+ * Strict, because an epoch read here becomes a key: `v` must be a
+ * non-negative integer and every epoch present a well-formed one. Anything malformed
+ * counts as no announcement at all, the same as an older build's frame, so
+ * a half-read field can never put one kind under a wrong epoch. Unknown
+ * keys are ignored: a later version may add some.
+ */
+export function mediaFromPresence(frame: unknown): WireMediaPresence | null {
+  if (!frame || typeof frame !== "object") return null;
+  const media = (frame as Record<string, unknown>).media;
+  if (!media || typeof media !== "object" || Array.isArray(media)) return null;
+  const m = media as Record<string, unknown>;
+  const v = m.v;
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return null;
+  const out: WireMediaPresence = { v };
+  for (const kind of MEDIA_KINDS) {
+    if (!Object.prototype.hasOwnProperty.call(m, kind)) continue;
+    const epoch = m[kind];
+    if (epoch === undefined) continue;
+    if (!isMediaEpoch(epoch)) return null;
+    out[kind] = epoch;
+  }
+  const counters = countersFromPresence(m.c);
+  if (counters && Object.keys(counters).length) out.c = counters;
+  return out;
+}
+
+/** Largest frame counter a sender can have reached: it is 4 bytes. */
+const MAX_FRAME_COUNTER = 2 ** 32;
+
+/**
+ * The `c` of a media announcement: per kind, a frame counter the sender had
+ * reached. Each a non-negative integer no larger than 2^32; unknown kinds
+ * ignored. Anything malformed is no counters at all - which only means a
+ * floor of 0, what every stream had before counters were announced - and
+ * never costs the epochs beside it.
+ */
+function countersFromPresence(value: unknown): Partial<Record<MediaKind, number>> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const c = value as Record<string, unknown>;
+  const out: Partial<Record<MediaKind, number>> = {};
+  for (const kind of MEDIA_KINDS) {
+    if (!Object.prototype.hasOwnProperty.call(c, kind)) continue;
+    const n = c[kind];
+    if (n === undefined) continue;
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0 || n > MAX_FRAME_COUNTER) return undefined;
+    out[kind] = n;
+  }
+  return out;
 }
 
 /**

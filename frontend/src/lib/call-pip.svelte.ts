@@ -16,11 +16,20 @@ export interface CallPipPanelState {
   /** Y coordinate relative to viewport top (pixels). */
   y: number;
   /**
-   * Closed with its X for the current call. Cleared on returning to the
-   * call's room or when the call ends, so it never silently stays gone for
-   * the next one; the sidebar's call chip still leads back meanwhile.
+   * Closed with its X (or the PiP button) for this visit away from the call.
+   * Cleared on returning to the call's room or when the call ends, so it
+   * never silently stays gone for the next one; the sidebar's call chip
+   * still leads back meanwhile.
    */
   dismissed: boolean;
+  /**
+   * Opened by hand with the PiP button on a browser with no PiP window of its
+   * own (Firefox): the panel floats the call while you are away from it even
+   * with the automatic setting off. Lasts until you return to the call's
+   * view, close the panel, press the button again, or the call ends. Never
+   * set together with `dismissed`: each of the two clears the other.
+   */
+  requested: boolean;
   /** Browser Element PiP window is open (via requestPictureInPicture). */
   browserPip: boolean;
 }
@@ -35,8 +44,77 @@ export const callPipPanel = $state<CallPipPanelState>({
   x: 0,
   y: 0,
   dismissed: false,
+  requested: false,
   browserPip: false,
 });
+
+/** Where the call is relative to the screen, as the panel needs it. */
+export interface CallPipView {
+  inCall: boolean;
+  /** The conversation on screen is the call's, so its stage is showing. */
+  onCallView: boolean;
+}
+
+/**
+ * The panel is up, or comes up as soon as you leave the call's view: the
+ * setting or a hand-opened request, and not closed for this visit. `auto` is
+ * the setting (displayPrefs.callPip).
+ */
+export function callPipPanelFloats(auto: boolean): boolean {
+  return (auto || callPipPanel.requested) && !callPipPanel.dismissed;
+}
+
+/**
+ * Whether the in-app panel shows. With the setting off, it only comes up
+ * when it was asked for by hand.
+ */
+export function callPipPanelShown(auto: boolean, view: CallPipView): boolean {
+  return view.inCall && !view.onCallView && callPipPanelFloats(auto);
+}
+
+/** Ask for the panel by hand; undoes an earlier close. */
+export function requestCallPipPanel(): void {
+  callPipPanel.requested = true;
+  callPipPanel.dismissed = false;
+}
+
+/**
+ * Close the panel for this visit away from the call: its X, or the PiP
+ * button pressed again. A hand-opened request goes with it, so nothing
+ * claims a panel that is not there.
+ */
+export function closeCallPipPanel(): void {
+  callPipPanel.dismissed = true;
+  callPipPanel.requested = false;
+}
+
+// Left the call's view since the last time it was on screen. A hand-opened
+// panel is usually asked for FROM the call's view, so it ends on coming back
+// to it, not on merely being there.
+let leftCallView = false;
+
+/**
+ * A close, and a hand-opened panel, last for one visit away from the call:
+ * going back to the call's view, or the call ending, resets both. True when
+ * this is the call's view coming back after being away from it.
+ */
+export function settleCallPipPanel(view: CallPipView): boolean {
+  if (!view.inCall) {
+    callPipPanel.dismissed = false;
+    callPipPanel.requested = false;
+    leftCallView = false;
+    return false;
+  }
+  if (!view.onCallView) {
+    leftCallView = true;
+    return false;
+  }
+  const cameBack = leftCallView;
+  callPipPanel.dismissed = false;
+  if (cameBack) callPipPanel.requested = false;
+  leftCallView = false;
+  return cameBack;
+}
 
 /**
  * Bottom-left position by default, so the panel never covers the DM panel's

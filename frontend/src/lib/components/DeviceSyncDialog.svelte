@@ -484,6 +484,7 @@ import {
               <div class="flex gap-2">
                 <Input
                   value={syncState.plaintextToken ?? ""}
+                  autocomplete="off"
                   readonly
                   class="font-mono text-center text-sm bg-muted"
                 />
@@ -585,6 +586,7 @@ import {
           </p>
           <Input
             bind:value={manualToken}
+            autocomplete="off"
             placeholder="Sync code"
             class="font-mono text-center"
             autocapitalize="off"

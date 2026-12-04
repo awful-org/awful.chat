@@ -7,7 +7,7 @@ your users: **TURN** and the **SFU**.
 |  | What it buys | What it really costs |
 | --- | --- | --- |
 | Extra TURN | Faster connects and lower relayed latency for peers near it. | The shared secret, visible IP and connection timing for every peer connection of every client worldwide, and open relay abuse risk (size `--total-quota` and `--user-quota` accordingly). A server that stops answering costs an ICE timeout instead of failing fast. |
-| Extra SFU | Rooms spread across servers, each room served by the one it hashes to. | A frontend rebuild, and rooms split until every client has the new bundle. Its operator can watch the video. |
+| Extra SFU | Rooms spread across servers, each room served by the one it hashes to. | A frontend restart, and rooms split until every client has reloaded. Its operator sees who is in each call and how much they send, not the video itself. |
 
 ## Who you are trusting
 
@@ -50,17 +50,22 @@ it they can mint valid credentials for **every** TURN server on the instance,
 including yours. There is one secret, so handing it over is handing over the
 right to use all of them.
 
-**An SFU operator sees the video.** An SFU decrypts media to route it - the
-honest exception the [main README](../README.md) names - and there is no
-end-to-end encryption for media anywhere in the client. So whoever runs one
-can see camera and screen share for every room placed on their server. Rooms
-are placed by hashing the room code, so neither you nor the participants
-choose which conversations land there, and nothing in the UI says which server
-is in use. The room codes themselves also pass through their logs.
+**An SFU operator sees call metadata, not the video.** Camera, screen share and
+screen-share audio are end-to-end encrypted in the browser with a key only the
+people in the room hold, so the SFU forwards frames it cannot see or hear (see
+[docs/design/video-e2ee.md](../docs/design/video-e2ee.md)). What whoever runs
+one does see, for every room placed on their server: who is in each call, from
+which address, when and for how long, and how much each person sends (frame
+sizes and timing). They can also drop, delay or freeze a stream. Rooms are
+placed by hashing the room code, so neither you nor the participants choose
+which conversations land there, and nothing in the UI says which server is in
+use. Their logs carry each room's SFU id, which is derived from the room's
+secret and cannot be used to join the room or read it.
 
-The SFU is additionally **open to the internet with no authentication**:
-anyone who knows a room code can join one directly. That is true of the main
-instance too, but each satellite is another door.
+The SFU is **open to the internet**, but it does not let strangers into a
+room: a join must carry a signature that only someone holding the room's
+secret can make, and video is encrypted on top of that. That is true of the
+main instance too, but each satellite is another door.
 
 Text and DMs never touch either kind of server. Voice and file transfer are
 peer to peer and normally do not either, but when a direct path cannot be
@@ -69,8 +74,10 @@ exists - they are relayed through TURN, encrypted, with the operator seeing the
 endpoints and volumes but not the content.
 
 So: a TURN server is a reasonable thing to accept from someone you trust to
-run a machine. An SFU is not. Only add an SFU you would be comfortable letting
-watch your calls.
+run a machine, and so is an SFU, as long as you are comfortable with them
+seeing who is in which call, when, and how much each person sends. One case goes further: an SFU
+operator who is also a member of a room can forge another member's video in
+it, because every member can derive every sender's key.
 
 **Web Push adds a third party too, and it is on by default** (`PUSH_ENABLED`).
 A phone with the app closed is only reachable through its push vendor - Google,

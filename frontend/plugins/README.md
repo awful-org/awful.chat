@@ -123,7 +123,7 @@ the sections below or right here when one line covers it:
 | `sendUpdate(cardId, data, opts?)` | Attach an update; `{ ephemeral: true }` for live-only |
 | `sendUpdateImmediately(cardId, data)` | Teardown-safe sendUpdate for departure beacons |
 | `cards()` | This plugin's existing cards in the host's room |
-| `onCardStateChange(cb)` | Fires after a persisted update folds; returns unsubscribe |
+| `onCardStateChange(cb)` | Fires when a card's state changes (any card, any plugin, live updates included); returns unsubscribe |
 | `roomCode()` / `selfDid()` | The room this host is bound to; the user's own DID |
 | `selfName()` | The user's own display name, as their updates carry it |
 | `setActivity(label \| null)` | What the user is doing in your call tile ("Playing Jeopardy"). The host tells the room, if the user lets it |
@@ -146,7 +146,11 @@ the sections below or right here when one line covers it:
 ### Cards
 
 Cards are chat messages your component renders. They persist, sync to
-peers who were offline, and survive reloads. Your card component receives
+peers who were offline, and survive reloads. A room can have several text
+channels: a card goes into the one open in the host's room when it is sent
+and shows there, while its updates carry no channel. The rest of the host's
+"room" is the whole room - `cards()` and `roomContext()` read every channel,
+and a call tile is shared by all its voice channels. Your card component receives
 `{ card, cardState, host }`: the card message, your reduced state, and
 the host API. The prop is `cardState`, never `state`: in Svelte 5 a
 binding named `state` makes the compiler treat your own `$state(...)`
@@ -154,7 +158,7 @@ runes as store subscriptions to that prop, and the component crashes on
 mount.
 
 The host renders every card inside a framed container with a default
-minimum size (about 38rem wide, capped to the chat column on small
+minimum size (about 42rem wide, capped to the chat column on small
 screens) and the plugin name and version in its header. Give your card's
 root `w-full` and let the frame own the sizing; only cap inner elements
 that should not stretch (a banner image, a fixed-size canvas).
@@ -188,7 +192,7 @@ the widget, call tile, local card and settings surfaces have `WidgetProps`,
 
 Updates attach to a card. `host.sendUpdate(cardId, data)` persists and
 replays; `{ ephemeral: true }` sends live-only (cursors, ticks) and is
-capped at about 4 per second per sender. Receivers cap the rest too: 20
+capped at about 4 per second per sender and plugin. Receivers cap the rest too: 20
 persisted updates per 10 seconds from one person in a room, every plugin's
 together, and 10 cards a minute, dropping what is over. The host keeps to
 the same caps when sending, so past them `sendUpdate` and `sendCard`
@@ -317,8 +321,10 @@ host }`); `localCard` has its own (below):
   previewed, replied to, or reacted to, and it never scrolls away with
   the history. The component receives `{ localCard, host, close }` -
   `localCard.data` carries whatever you passed to `showLocalCard`, and
-  `close()` dismisses the surface (so does the host's X button, and
-  `host.closeLocalCard(id)` with the id `showLocalCard` returned). One
+  `close()` dismisses the surface (so does the host's X button, Esc for
+  the newest one when no dialog, menu or composer popup takes the key -
+  in a text field inside the card the first Esc only leaves the field -
+  and `host.closeLocalCard(id)` with the id `showLocalCard` returned). One
   local card exists per plugin and room; calling `showLocalCard` again
   replaces its local data. Use it for personal controls such as a
   device-local soundboard.
@@ -348,8 +354,8 @@ host }`); `localCard` has its own (below):
   locally on every client and only card state syncs, so it costs the SFU
   nothing. Pair it with `callTileActive(cardState)`, a PURE predicate
   deciding whether the newest card of your plugin currently occupies a
-  tile, and optionally `callTileViewers(cardState)` returning the display
-  names using it - the host shows them in the same audience chip screen
+  tile (one per plugin per room, in every voice channel of it), and
+  optionally `callTileViewers(cardState)` returning the display names using it - the host shows them in the same audience chip screen
   shares get. Both must be deterministic: every client evaluates them on
   the same folded state. Joining a tile also focuses it, like opening a
   stream; set `callTileFocusOnJoin: false` for a tile meant to sit in the
@@ -364,9 +370,8 @@ host }`); `localCard` has its own (below):
   `focused` (the tile is on the big stage) and `setFocused(on)`: clicking
   a tile focuses it, but an iframe or a canvas that takes the pointer
   swallows that click, so give such a tile a visible Focus button. The
-  host's Leave button sits in the tile's top-left corner, 3rem in when
-  unfocused and 6.5rem in when focused (the stage's grid menu takes the
-  corner): keep that clear. `callTileActivity(cardState, selfDid)`, also
+  host's Leave button sits in the tile's top-left corner, focused or not:
+  keep about 3rem there clear. `callTileActivity(cardState, selfDid)`, also
   PURE, says what this user is doing in the tile ("In Waffle Party"), or
   null; `host.setActivity(label)` says what your state cannot, and wins. One
   plain line of up to 48 characters. The host tells the call's room - your
@@ -481,7 +486,8 @@ should pause for everyone, exactly like an in-card button. The shape:
 onPrevious?, pipVideo? }`. `pipVideo` is the `<video>` the browser should
 float when it enters picture-in-picture on its own (Chromium does on a tab
 switch while media plays); a call in progress keeps its spotlight as the
-target. For a button, `host.pictureInPicture(video)` opens the browser's
+target. That only happens for someone who turned on automatic
+picture-in-picture in settings, which is off by default. For a button, `host.pictureInPicture(video)` opens the browser's
 own floating window from a click and resolves false where there is no API
 (Firefox has only its hover toggle). Both are for media the plugin renders
 itself: nobody but the browser can float a video inside a cross-origin
@@ -809,7 +815,7 @@ hls.loadSource(streamUrl("https://cdn.example.com/show/master.m3u8"));
 It streams the body through instead of buffering it, passes `Range` in both
 directions so a player can seek, and keeps no copy - the upstream's own
 `Cache-Control` is what lets the browser cache segments. Ceilings are 64 MB
-per request, 8 concurrent requests per client (240/minute), and 256 across
+per request, 8 concurrent requests per client (240/minute), and 1024 across
 the instance; over either concurrency ceiling you get a 503, so let the
 player retry rather than treating it as fatal. A playlist's segment urls are
 relative to the playlist, so pass each one through `streamUrl` too, which is
@@ -855,7 +861,7 @@ source into this folder before bundling (the docker-minecraft-server model,
 at build time because plugins compile into the app):
 
 ```
-PLUGIN_SOURCES=https://github.com/you/awful-plugin-dice#v1,you/plugin-pack
+PLUGIN_SOURCES=https://github.com/you/awful-plugin-dice@v1,you/plugin-pack@<commit-sha>
 ```
 
 - Accepted forms: a github url, `user/repo`, either with `@ref` or `#ref`

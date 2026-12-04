@@ -18,37 +18,39 @@ Your identity is a BIP39 mnemonic that never leaves your device. Messages
 travel peer-to-peer over libp2p with end-to-end encryption, files move
 browser-to-browser over WebTorrent, and voice is direct WebRTC. The servers
 you (or anyone) can self-host only introduce peers to each other and route
-group video.
+group video, which is end-to-end encrypted too.
 
 ## Features
 
-- **Rooms** with message history that syncs peer-to-peer, replies, emoji
+- **Rooms** with text and voice channels, message history that syncs
+  peer-to-peer, replies, emoji
   reactions, Discord-style markdown (bold, italic, underline, strikethrough,
   spoilers, quotes, lists, code blocks with syntax highlighting), typing
   indicators, and link previews.
 - **Invites by short code**: six characters you read out, send or show as a
-  QR, letting in only the people (up to 25) and minutes (up to 10) you
+  QR, letting in only the people (up to 25) and minutes (up to 30) you
   choose. Each room also has a permanent link, folded away behind a warning:
   it never expires and lets in whoever it reaches.
 - **Direct messages** with an offline queue, delivery and read receipts, a
   phonebook of saved contacts, and message requests: a DM from a stranger
   waits under Requests, without notifying and without telling them it
-  arrived or was read, until you accept it.
+  arrived or was read, until you accept it. A soft block, kept on your
+  device and told to nobody, refuses someone's DMs, folds their room
+  messages and keeps your voice from them.
 - **@Mentions** with autocomplete: tamper-proof (they ride inside the signed
   message), rename-proof (always show the current name), and the mentioned
   person gets a highlighted message and a notification.
 - **Voice calls**, fully peer-to-peer, with optional neural noise
   suppression (DeepFilterNet3 by default, or DTLN) and per-peer volume.
-- **Camera and screen share** at 30 fps through a self-hosted SFU: sharing is
-  opt-in to watch, the sharer sees who is watching, and a streamers-only
+- **Camera and screen share** at 30 fps through a self-hosted SFU, end-to-end
+  encrypted so the SFU cannot see them: sharing is opt-in to watch, the sharer sees who is watching, and a streamers-only
   view hides everyone without video. Screen-share audio is scoped to the
   shared window where the OS/browser allow it (Windows 11 / macOS 14.2+ on
   a recent Chrome); everywhere else - including Linux and Firefox - audio
   is only sent once the browser confirms it will not echo, and is withheld
-  by default otherwise (opt-in in Settings > Audio).
+  by default otherwise (opt-in in Settings > Camera & audio).
 - **Files and media**: WebTorrent transfers with no public trackers, inline
-  images, video, audio and GIFs, a GIF picker with saved favorites, and
-  small files delivered inside the message itself so they load instantly.
+  images, video, audio and GIFs, and a GIF picker with saved favorites.
 - **Profiles**: avatar, banner (image or GIF), a colored tag chip, bio, and
   name effects (gradient, shimmer, glow, rainbow), and optionally a separate
   profile per room, which messages, member lists and call tiles follow there.
@@ -87,31 +89,43 @@ group video.
 | --- | --- | --- |
 | Messages, DMs, files | peer-to-peer (relay forwards ciphertext) | only participants |
 | Voice | direct WebRTC between peers | only participants |
-| Camera / screen share | mediasoup SFU | participants **and the SFU operator** |
+| Camera / screen share | mediasoup SFU (forwards end-to-end encrypted frames) | only participants |
 
-The one honest exception is group video: an SFU must decrypt media to route
-it, so whoever runs that server can see streams that pass through it. Text,
-DMs, files and voice never touch the SFU. Run your own instance and the
-exception is you.
+Camera, screen share and screen-share audio go through the SFU, but each frame
+is encrypted in the browser with a key only the people in the room hold, so
+whoever runs that server cannot see or hear them. It still learns who is in a
+call, from which address, when and for how long, and how much each person
+sends (frame sizes and timing). The video key comes from the room's secret,
+so there is no forward secrecy: someone who holds that secret and a recording
+can decrypt the recording. A browser that cannot encrypt video sends and shows
+none, and someone on an older build gets no video to or from updated people
+until they reload. Checked in Chromium and Firefox; Safari and iPhone are not
+verified yet. Text, DMs, files and voice never touch the SFU. The design and
+its limits are in [docs/design/video-e2ee.md](docs/design/video-e2ee.md).
+
+All of this rests on the app code, and the instance serves it: a malicious
+instance can serve a modified app. Run your own instance, or use one run by
+someone you trust.
 
 ## Architecture
 
 ```
 frontend/   Svelte 5 + Vite PWA - the app
-relay/      Go libp2p relay: circuit relay v2, rendezvous, /og, /klipy, /turn-credentials
+relay/      Go libp2p relay: circuit relay v2, rendezvous, DM mailbox, short codes, push, /og, /klipy, /turn-credentials
 sfu/        mediasoup SFU (Node) for group video and screen share
 coturn      TURN server for voice fallback (compose only, stock image)
 ```
 
-- **Text** rides gossipsub room topics between browsers; the relay forwards
-  encrypted frames it cannot read (noise, e2e between peers). History syncs
-  peer-to-peer via lamport watermarks.
+- **Text** goes to each member of a room over a direct channel sealed with
+  the room's key; the relay forwards encrypted frames it cannot read (noise,
+  e2e between peers). History syncs peer-to-peer via lamport watermarks.
 - **DMs** are direct libp2p streams with tagged envelopes (chat, delivery
   ack, read ack) and an offline queue retried when the peer returns.
 - **Files** are WebTorrent over the peers' own WebRTC connections, signalled
   through libp2p; there are no trackers, peers are introduced by the room.
-  Small attachments (under 5 MB) also persist in IndexedDB and re-seed, and
-  files under 512 KB travel inline in the message.
+  Attachments are encrypted before they are seeded, and the ciphertext is
+  kept on the device (OPFS, where the browser allows) and re-seeded after a
+  restart.
 - **Identity** is BIP39 mnemonic to ed25519 to did:key, encrypted at rest.
   Each device carries its own libp2p key, separate from the identity key, and
   proves which did:key is behind its peerId by signing the binding.
@@ -133,7 +147,7 @@ Or run pieces directly:
 ```sh
 cd frontend && pnpm install && pnpm dev
 cd relay && go run .
-cd sfu && npm install && npm start
+cd sfu && npm install && npm run dev
 ```
 
 `frontend`'s `pnpm install` points git at this repo's hooks for you. Anyone
@@ -155,12 +169,13 @@ Tests and checks:
 cd frontend && pnpm test    # vitest: crypto, peer auth, dm codec, storage,
                             # wire types, plugins, mentions, profile validation
 cd frontend && pnpm check   # svelte-check + tsc
-cd relay && go test ./...   # rendezvous registry + TURN credentials
+cd relay && go test ./...   # rendezvous, mailbox, short codes, push, TURN
+cd sfu && npm test          # join signatures, sessions, limits, telemetry
 ```
 
 Noise suppression defaults to DeepFilterNet3, from the
 `@workadventure/noise-suppression` package, running in an AudioWorklet at
-48 kHz; DTLN can be chosen instead in Settings > Audio. When DeepFilterNet3
+48 kHz; DTLN can be chosen instead in Settings > Camera & audio. When DeepFilterNet3
 cannot run (audio hardware at another rate, no AudioWorklet or WebAssembly
 SIMD, a failed load, or overload) the call falls back to DTLN, and when DTLN
 cannot run either, to the browser's own suppression. Each fallback shows a
@@ -169,7 +184,7 @@ setting, tries the chosen engine again, and the saved setting never changes.
 DeepFilterNet3's WebAssembly and model (about 12 MB) download the first time
 suppression is used; joining a call waits for them for up to 15 seconds, and
 past that the call uses DTLN while the download finishes for the next one.
-Settings > Audio > Advanced settings has DeepFilterNet3's strength while
+Settings > Camera & audio > Advanced settings has DeepFilterNet3's strength while
 speaking and in pauses. Each change rebuilds the model with the new values
 when the slider is released, so a call or mic test on it goes quiet for a
 moment while that happens.

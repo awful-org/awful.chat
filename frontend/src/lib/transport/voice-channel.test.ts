@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   callFromPresence,
   callPresenceFields,
+  mediaFromPresence,
   isChannelId,
   isVoiceChannel,
   peersInCall,
   voiceChannelRoster,
 } from "./voice-channel";
 import { MessageType } from "$lib/types/message";
+import { decode, encode } from "$lib/utils";
+import { newMediaEpoch } from "$lib/room-security/media-crypto";
 
 const ROOM = "rd2_room";
 
@@ -83,6 +86,121 @@ describe("call presence on the wire", () => {
   it("refuses what is not a frame at all", () => {
     expect(callFromPresence(null)).toBeNull();
     expect(callFromPresence("call")).toBeNull();
+  });
+});
+
+describe("media presence on the wire", () => {
+  const frame = (fields: object) => ({ type: MessageType.CallPresence, ...fields });
+  const camera = newMediaEpoch();
+  const screen = newMediaEpoch();
+
+  it("writes media beside the call, on both frame shapes", () => {
+    const media = { v: 1, camera };
+    expect(callPresenceFields({ roomCode: ROOM, voiceChannel: "" }, media)).toEqual({ inCall: true, roomCode: ROOM, media });
+    expect(callPresenceFields({ roomCode: ROOM, voiceChannel: "lounge01" }, media)).toEqual({
+      inCall: true,
+      voiceRoomCode: ROOM,
+      voiceChannel: "lounge01",
+      media,
+    });
+  });
+
+  it("never writes media on a leave, nor a field when there is none", () => {
+    expect(callPresenceFields(null, { v: 1, camera })).toEqual({ inCall: false, roomCode: undefined });
+    expect(callPresenceFields({ roomCode: ROOM, voiceChannel: "" }, undefined)).not.toHaveProperty("media");
+  });
+
+  it("round-trips through the wire codec", () => {
+    const media = { v: 1, camera, screen, "screen-audio": newMediaEpoch() };
+    const wire = decode(encode(frame(callPresenceFields({ roomCode: ROOM, voiceChannel: "lounge01" }, media))));
+    expect(mediaFromPresence(wire)).toEqual(media);
+    expect(callFromPresence(wire)).toEqual({ roomCode: ROOM, voiceChannel: "lounge01" });
+  });
+
+  it("reads v 0 as it is, for the call UI to call an old build", () => {
+    expect(mediaFromPresence(frame({ inCall: true, roomCode: ROOM, media: { v: 0 } }))).toEqual({ v: 0 });
+  });
+
+  it("ignores unknown keys", () => {
+    expect(mediaFromPresence(frame({ media: { v: 2, camera, microphone: "x", extra: { a: 1 } } }))).toEqual({ v: 2, camera });
+  });
+
+  it("reads an older build's frame, with no media, as no announcement", () => {
+    expect(mediaFromPresence(frame({ inCall: true, roomCode: ROOM }))).toBeNull();
+  });
+
+  it.each([
+    ["media that is not an object", "v1"],
+    ["media null", null],
+    ["media an array", [1, camera]],
+    ["no version", { camera }],
+    ["a string version", { v: "1", camera }],
+    ["a negative version", { v: -1 }],
+    ["a fractional version", { v: 1.5 }],
+    ["an unsafe version", { v: 2 ** 60 }],
+    ["NaN as version", { v: Number.NaN }],
+    ["a malformed epoch", { v: 1, camera: "not-an-epoch" }],
+    ["an epoch of the wrong length", { v: 1, camera: camera + "A" }],
+    ["a non-string epoch", { v: 1, screen: 12 }],
+    ["a null epoch", { v: 1, "screen-audio": null }],
+    ["one good and one bad epoch", { v: 1, camera, screen: "x" }],
+  ])("treats %s as absent", (_what, media) => {
+    expect(mediaFromPresence(frame({ inCall: true, roomCode: ROOM, media }))).toBeNull();
+  });
+
+  it("round-trips counters through the wire codec", () => {
+    const media = { v: 1, camera, screen, c: { camera: 2 ** 32, screen: 0 } };
+    const wire = decode(encode(frame(callPresenceFields({ roomCode: ROOM, voiceChannel: "" }, media))));
+    expect(mediaFromPresence(wire)).toEqual(media);
+  });
+
+  it("ignores counters for unknown kinds, and an empty set of them", () => {
+    expect(mediaFromPresence(frame({ media: { v: 1, camera, c: { camera: 5, microphone: 9 } } }))).toEqual({
+      v: 1,
+      camera,
+      c: { camera: 5 },
+    });
+    expect(mediaFromPresence(frame({ media: { v: 1, camera, c: {} } }))).toEqual({ v: 1, camera });
+  });
+
+  it.each([
+    ["counters that are not an object", 5],
+    ["counters null", null],
+    ["counters an array", [1, 2]],
+    ["a negative counter", { camera: -1 }],
+    ["a fractional counter", { camera: 1.5 }],
+    ["a counter past 2^32", { camera: 2 ** 32 + 1 }],
+    ["a string counter", { camera: "7" }],
+    ["a null counter", { screen: null }],
+    ["one good and one bad counter", { camera: 3, screen: -3 }],
+  ])("treats %s as no counters, keeping the epochs", (_what, c) => {
+    expect(mediaFromPresence(frame({ media: { v: 1, camera, c } }))).toEqual({ v: 1, camera });
+  });
+
+  it("does not read epochs off the prototype", () => {
+    const media = Object.create({ camera }) as Record<string, unknown>;
+    media.v = 1;
+    expect(mediaFromPresence(frame({ media }))).toEqual({ v: 1 });
+  });
+
+  it("refuses what is not a frame at all", () => {
+    expect(mediaFromPresence(null)).toBeNull();
+    expect(mediaFromPresence("frame")).toBeNull();
+  });
+
+  // An old client reads `inCall` and `roomCode` off the frame, nothing else
+  // (transport.svelte.ts before voice channels: _handleCallPresence(peerId,
+  // msg.inCall, msg.roomCode)), and today's callFromPresence ignores fields
+  // it does not know. Adding media must change neither reading.
+  it("means the same to an old client with media as without", () => {
+    for (const call of [{ roomCode: ROOM, voiceChannel: "" }, { roomCode: ROOM, voiceChannel: "lounge01" }]) {
+      const plain = decode(encode(frame(callPresenceFields(call)))) as Record<string, unknown>;
+      const withMedia = decode(encode(frame(callPresenceFields(call, { v: 1, camera })))) as Record<string, unknown>;
+      expect({ inCall: withMedia.inCall, roomCode: withMedia.roomCode }).toEqual({ inCall: plain.inCall, roomCode: plain.roomCode });
+      expect(callFromPresence(withMedia)).toEqual(callFromPresence(plain));
+      const { media: _m, ...rest } = withMedia;
+      expect(rest).toEqual(plain);
+    }
   });
 });
 

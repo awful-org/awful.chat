@@ -600,6 +600,7 @@
           <input
             use:focusOnMount
             bind:value={nameValue}
+            autocomplete="off"
             onkeydown={(e) => {
               if (e.key === "Enter") void commitName();
               if (e.key === "Escape") {
@@ -825,6 +826,7 @@
           <input
             use:focusOnMount
             bind:value={tagText}
+            autocomplete="off"
             maxlength="5"
             placeholder="2-5 ch"
             onkeydown={(e) => {
@@ -891,6 +893,7 @@
           <textarea
             use:focusOnMount
             bind:value={bio}
+            autocomplete="off"
             onblur={commitBio}
             onkeydown={(e) => {
               if (e.key === "Escape") {

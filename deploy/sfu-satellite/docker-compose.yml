@@ -7,7 +7,7 @@
 #
 #   git clone https://github.com/awful-org/awful.chat
 #   cd awful.chat/deploy/sfu-satellite
-#   cp .env.example .env      # fill in PUBLIC_IP and SFU_HOSTNAME
+#   cp .env.example .env      # fill in PUBLIC_IP, SFU_HOSTNAME and SFU_ALLOWED_ORIGINS
 #   docker compose up -d
 #
 # BEFORE the first `up`, put this in /etc/docker/daemon.json and restart
@@ -25,7 +25,8 @@
 # DNS A record for SFU_HOSTNAME pointing here and ports 80/443 open.
 #
 # Then add wss://<SFU_HOSTNAME>/sfu to VITE_SFU_URLS on the main instance and
-# REBUILD THE FRONTEND - that variable is baked in at build time. See
+# RESTART THE FRONTEND (docker compose up -d frontend) - that variable is
+# served as /config.json, written when the frontend container starts. See
 # ../README.md.
 
 services:

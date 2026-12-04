@@ -398,6 +398,7 @@
       />
       <Input
         value={query}
+        autocomplete="off"
         oninput={(e) => (query = (e.target as HTMLInputElement).value)}
         placeholder="Search GIFs..."
         class="pl-8 font-mono text-sm"

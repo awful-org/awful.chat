@@ -56,6 +56,8 @@ export function deriveRoomKeys(secret: RoomSecret) {
     membershipKey: derive("membership"),
     encryptionKey: derive("encryption"),
     sfuSigningSeed: derive("sfu-signing"),
+    // The root of every SFU stream key (room-security/media-crypto.ts).
+    mediaKey: derive("media"),
   };
   root.fill(0);
   return result;
@@ -68,6 +70,7 @@ export type RoomKeys = ReturnType<typeof deriveRoomKeys>;
 export function discoveryIdOf(secret: RoomSecret): DiscoveryId {
   const keys = deriveRoomKeys(secret);
   keys.membershipKey.fill(0); keys.encryptionKey.fill(0); keys.sfuSigningSeed.fill(0);
+  keys.mediaKey.fill(0);
   return keys.discoveryId;
 }
 

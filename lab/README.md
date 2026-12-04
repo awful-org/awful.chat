@@ -68,6 +68,7 @@ own network namespace, so one peer is on a bad network and the others are not.
 | `slow` | 300ms, 500kbit |
 | `reorder` | 20ms with 10% reordering |
 | `udp-block` | everything but DNS: ICE must use TURN over TCP or fail |
+| `blackout` | everything but loopback: does the call come back afterwards |
 
 `netem` shapes egress only. Two peers each shaped on egress is a path degraded
 in both directions, which is the condition being tested; an ingress qdisc needs

@@ -7,8 +7,10 @@ import {
   TypingSender,
   TypingTracker,
   typingFrameChannel,
+  nextTypingAnnouncement,
   typingKey,
   typingLine,
+  typingParts,
 } from "./typing";
 
 describe("TypingSender", () => {
@@ -130,12 +132,87 @@ describe("TypingTracker", () => {
 });
 
 describe("typingLine", () => {
-  it("names up to three people, then counts", () => {
+  it("names up to three people, then says several", () => {
     expect(typingLine([])).toBeNull();
     expect(typingLine(["Ana"])).toBe("Ana is typing…");
     expect(typingLine(["Ana", "Bo"])).toBe("Ana and Bo are typing…");
     expect(typingLine(["Ana", "Bo", "Cy"])).toBe("Ana, Bo and Cy are typing…");
-    expect(typingLine(["Ana", "Bo", "Cy", "Di"])).toBe("4 people are typing…");
+    expect(typingLine(["Ana", "Bo", "Cy", "Di"])).toBe("Several people are typing…");
+  });
+});
+
+describe("typingParts", () => {
+  /** The line as the view draws it: names in **bold**. */
+  const drawn = (names: string[]) =>
+    typingParts(names)
+      ?.map((p) => (p.name ? `**${p.text}**` : p.text))
+      .join("") ?? null;
+
+  it("sets every name apart, and none of the words around them", () => {
+    expect(drawn([])).toBeNull();
+    expect(drawn(["Bob"])).toBe("**Bob** is typing…");
+    expect(drawn(["Ana", "Bo"])).toBe("**Ana** and **Bo** are typing…");
+    expect(drawn(["Ana", "Bo", "Cy"])).toBe("**Ana**, **Bo** and **Cy** are typing…");
+    expect(drawn(["Ana", "Bo", "Cy", "Di"])).toBe("Several people are typing…");
+  });
+
+  // A name is someone's own text: whatever it holds, it is one bold piece.
+  it("keeps a name with commas or 'and' in it whole", () => {
+    expect(typingParts(["Ana, and Bo"])).toEqual([
+      { text: "Ana, and Bo", name: true },
+      { text: " is typing…", name: false },
+    ]);
+  });
+});
+
+describe("nextTypingAnnouncement", () => {
+  const quiet = { room: "", text: "" };
+  /** Feed the lines in order and collect what the live region says. */
+  function spoken(steps: [string, string | null][]): string[] {
+    let at = quiet;
+    return steps.map(([room, line]) => (at = nextTypingAnnouncement(at, room, line)).text);
+  }
+
+  it("says the words when typing starts, then stays quiet while anyone types", () => {
+    expect(
+      spoken([
+        ["r", null],
+        ["r", "Ana is typing"],
+        ["r", "Ana and Bo are typing"],
+        ["r", "Bo is typing"],
+      ])
+    ).toEqual(["", "Ana is typing", "Ana is typing", "Ana is typing"]);
+  });
+
+  // A name resolving late changes the line, not what was said.
+  it("does not speak again when a name resolves", () => {
+    expect(spoken([["r", "did:key:z6Mk… is typing"], ["r", "Ana is typing"]])).toEqual([
+      "did:key:z6Mk… is typing",
+      "did:key:z6Mk… is typing",
+    ]);
+  });
+
+  it("empties when the last one stops, so the next start is said again", () => {
+    expect(spoken([["r", "Ana is typing"], ["r", null], ["r", "Bo is typing"]])).toEqual([
+      "Ana is typing",
+      "",
+      "Bo is typing",
+    ]);
+  });
+
+  it("starts over in another conversation", () => {
+    expect(spoken([["r1", "Ana is typing"], ["r2", "Bo is typing"], ["r3", null]])).toEqual([
+      "Ana is typing",
+      "Bo is typing",
+      "",
+    ]);
+  });
+
+  it("keeps the same value when nothing changes, so the region is not rewritten", () => {
+    const a = nextTypingAnnouncement(quiet, "r", "Ana is typing");
+    expect(nextTypingAnnouncement(a, "r", "Ana is typing")).toBe(a);
+    const q = nextTypingAnnouncement(a, "r", null);
+    expect(nextTypingAnnouncement(q, "r", null)).toBe(q);
   });
 });
 

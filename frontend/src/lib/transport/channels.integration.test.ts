@@ -69,7 +69,7 @@ vi.mock("./ice-server-list", () => ({ refreshTurnCredentials: async () => {} }))
 vi.mock("./libp2p/voice", () => ({ LibP2PVoice: class { setCallPeers() {} activePeers() { return []; } } }));
 vi.mock("./mediasoup", () => ({
   MediasoupVideo: class {
-    setRoomAdmission() {} setJoinSigner() {} setCallPeerAdmission() {} retryDeferredProducers() {}
+    setRoomAdmission() {} setJoinSigner() {} setCallPeerAdmission() {} setMediaE2ee() {} retryDeferredProducers() {}
   },
 }));
 vi.mock("../audio/dtln-processor", () => ({ DtlnProcessor: class {} }));

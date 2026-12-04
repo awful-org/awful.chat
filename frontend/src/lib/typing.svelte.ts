@@ -6,6 +6,7 @@
  * else, the way Discord does it. Device-local, like display-prefs.
  */
 
+import { isBlockedDid } from "./blocks.svelte";
 import { onIdentityLock } from "./identity/lock-events";
 import { TypingTracker } from "./typing";
 
@@ -62,8 +63,16 @@ function schedule(): void {
   }, Math.max(0, next - Date.now()));
 }
 
-/** A typing frame arrived from `did` over `room`'s channel. */
+/**
+ * A typing frame arrived from `did` over `room`'s channel. A soft-blocked
+ * person is never listed: no line, no name, no announcement, in a room or a
+ * DM. Their stop is still taken, so a block made mid-burst leaves nothing.
+ */
 export function noteTyping(room: string, did: string, typing: boolean): void {
+  if (typing && isBlockedDid(did)) {
+    if (tracker.clear(room, did)) changed();
+    return;
+  }
   if (tracker.note(room, did, typing, Date.now())) changed();
 }
 
@@ -72,10 +81,13 @@ export function clearTyping(room: string, did: string): void {
   if (tracker.clear(room, did)) changed();
 }
 
-/** DIDs typing in `room`, in the order they started. */
+/**
+ * DIDs typing in `room`, in the order they started. Blocked people are left
+ * out here too: someone blocked while typing goes at once, not at expiry.
+ */
 export function typersIn(room: string): string[] {
   void typingState.version;
-  return tracker.typers(room, Date.now());
+  return tracker.typers(room, Date.now()).filter((did) => !isBlockedDid(did));
 }
 
 onIdentityLock(() => {

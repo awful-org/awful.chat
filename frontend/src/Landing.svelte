@@ -30,8 +30,9 @@
     },
   ];
 
-  // Mirrored in index.html's FAQPage JSON-LD - keep the two in sync, search
-  // engines cross-check the structured data against the visible text.
+  // Mirrored in index.html's FAQPage JSON-LD. An answer there may be shorter
+  // than here, but must never contradict it: search engines cross-check the
+  // structured data against the visible text.
   const faqs = [
     {
       q: "Do I need a phone number or an email?",
@@ -39,7 +40,7 @@
     },
     {
       q: "Can the server read my messages?",
-      a: "No. Chat messages, files and voice calls are end-to-end encrypted and travel peer-to-peer - the relay introduces peers, forwards encrypted traffic, and holds a 48-hour encrypted mailbox for offline DMs it cannot open (on by default, can be turned off in settings). The one exception is group video and screen share, which route through the SFU server, as the table above shows.",
+      a: "No. Chat messages, files and voice calls are end-to-end encrypted and travel peer-to-peer - the relay introduces peers, forwards encrypted traffic, and holds a 48-hour encrypted mailbox for offline DMs it cannot open (on by default, can be turned off in settings). Group video and screen share route through the SFU server, end-to-end encrypted: it can tell who is in a call and how much they send, but cannot see or hear them.",
     },
     {
       q: "How do I invite people to a room?",
@@ -51,7 +52,7 @@
     },
     {
       q: "How do voice and video calls work?",
-      a: "Voice is always peer-to-peer over WebRTC. Group video and screen share go through a mediasoup SFU so many people can watch without melting anyone's upload bandwidth.",
+      a: "Voice is always peer-to-peer over WebRTC. Group video and screen share go through a mediasoup SFU so many people can watch without melting anyone's upload bandwidth. They are end-to-end encrypted in your browser first, so the SFU cannot see them.",
     },
     {
       q: "Does it have plugins?",
@@ -77,7 +78,7 @@
       ? [
           {
             q: "Can I start a video call without signing up?",
-            a: "Yes. Open /qc and send the link. Whoever opens it picks a name, or takes the one it remembers from last time, and joins: camera, screen share, text chat and the same apps that run in any other room here. Voice is peer-to-peer. Nothing about the call is kept - close the tab and the call, its chat and the throwaway identity it ran under are all gone, and it never appears in anybody's saved rooms. If you already have an identity on the device you can call as yourself instead, and the call is still disposable.",
+            a: "Yes. Open /qc and send the link. Whoever opens it picks a name, or takes the one it remembers from last time, and joins: camera, screen share, text chat and the same apps that run in any other room here. Voice is peer-to-peer, video is end-to-end encrypted. Nothing about the call is kept - close the tab and the call, its chat and the throwaway identity it ran under are all gone, and it never appears in anybody's saved rooms. If you already have an identity on the device you can call as yourself instead, and the call is still disposable.",
           },
         ]
       : []),
@@ -106,11 +107,11 @@
 
   const serverVisibility = [
     { canSee: true, label: "Room ID (not its key)" },
-    { canSee: true, label: "Video*" },
+    { canSee: true, label: "Who is in a call*" },
     { canSee: true, label: "Connection details" },
     { canSee: false, label: "Message content" },
     { canSee: false, label: "Files & media" },
-    { canSee: false, label: "Voice" },
+    { canSee: false, label: "Voice & video" },
   ];
 
   const stackItems = [
@@ -415,11 +416,11 @@
             your conversations. Built on mediasoup for video at scale
           </p>
           <p class="section-desc">
-            *The server has access to the videos and streams, this is needed to
-            have a better user experience and allow more people to watch streams
-            together. An option to have end-to-end encryption for video is <i
-              >coming soon</i
-            >
+            *Camera and screen share go through a media server so more people
+            can watch together. They are end-to-end encrypted with a key only
+            the people in the room hold, so the server cannot see or hear them.
+            It can still tell who is in a call, when, and how much data each
+            person sends.
           </p>
         </div>
         <div class="visibility-list">

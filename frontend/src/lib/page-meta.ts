@@ -35,7 +35,7 @@ export const META: Record<string, RouteMeta> = {
   qc: {
     title: "Start a video call with no account - Awful.chat",
     description:
-      "A video call from one link: camera, screen share and text chat, with no account and no sign-up. Voice is peer-to-peer. Nothing is kept - close the tab and the call and its chat are gone.",
+      "A video call from one link: camera, screen share and text chat, with no account and no sign-up. Voice is peer-to-peer, video is end-to-end encrypted. Nothing is kept - close the tab and the call and its chat are gone.",
     path: "/qc",
   },
 };

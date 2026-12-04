@@ -25,27 +25,38 @@ const domHas = (p, needle) => p.eval(
   `document.body.textContent.includes(${JSON.stringify(needle)}) || null`);
 
 try {
+  // A joined room shows its composer: the address no longer says which room
+  // is open (it stays /app), and a deployed instance has no __awful handle.
+  const inRoom = (p) => p.eval(`!!document.querySelector('form textarea') || null`);
+
   // Alice creates a room through the UI only.
   await alice.waitFor("create form", () => alice.fill("Room name (optional)", "probe"));
   await alice.waitFor("room created", async () => {
-    await alice.clickText("Create Room");
-    return alice.eval(`/Share this code/i.test(document.body.innerText)`);
+    await alice.clickText("Create room");
+    return alice.eval(`/Room created/.test(document.body.innerText) || null`);
+  });
+  // The permanent link, folded away under the short code.
+  const link = await alice.waitFor("invitation link", async () => {
+    const shown = await alice.eval(
+      `document.querySelector('input[aria-label="Invitation link"]')?.value || null`);
+    if (!shown) await alice.clickText("Permanent link");
+    return shown;
   });
   await alice.waitFor("room entered", async () => {
-    await alice.clickText("Join Room");
-    return alice.eval(`location.pathname.startsWith('/r/') ? location.pathname : null`);
+    await alice.clickText("Join room");
+    return inRoom(alice);
   });
-  // Invite links carry the code in the fragment now (/r/#code); the path form
-  // is only what an old link looks like.
-  const code = await alice.eval(`location.hash.slice(1) || location.pathname.split('/r/')[1] || ''`);
-  console.log("room:", code);
+  // Only the secret's tail, to tell this run's messages apart: the log may
+  // be kept, and the link is the room.
+  const code = link.slice(-6);
+  console.log("room joined by alice");
 
-  // Bob joins by code through the UI.
-  await bob.waitFor("join field", () => bob.fill("Room code, short code or link", code));
+  // Bob joins by pasting the link, the way the app asks to.
+  await bob.waitFor("join field", () => bob.fill("Paste a link or short code", link));
   await bob.waitFor("room joined", async () => {
-    await bob.fill("Room code, short code or link", code);
-    await bob.clickText("Join Room");
-    return bob.eval(`location.pathname.startsWith('/r/') ? true : null`);
+    await bob.fill("Paste a link or short code", link);
+    await bob.clickText("Join room");
+    return inRoom(bob);
   });
 
   // Wait until each side counts 2 members and reports a connected peer.

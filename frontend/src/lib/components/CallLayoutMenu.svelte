@@ -79,7 +79,7 @@
     {/each}
   </div>
   <div class="section extras">
-    <label>Picture-in-picture<input type="checkbox" checked={displayPrefs.callPip} onchange={(event) => setCallPip(event.currentTarget.checked)} /></label>
+    <label>Automatic picture-in-picture<input type="checkbox" checked={displayPrefs.callPip} onchange={(event) => setCallPip(event.currentTarget.checked)} /></label>
     {#if !phone}
       <div class="row"><span>Chat</span><div class="segments" role="group" aria-label="Chat position">
         <button type="button" class:active={!displayPrefs.callChatBeside} aria-pressed={!displayPrefs.callChatBeside} onclick={() => setCallChatBeside(false)}>Below</button>

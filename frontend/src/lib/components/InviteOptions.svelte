@@ -227,6 +227,7 @@
           <div class="flex gap-2">
             <Input
               aria-label="Invitation link"
+              autocomplete="off"
               readonly
               value={link}
               onclick={(e) => e.currentTarget.select()}

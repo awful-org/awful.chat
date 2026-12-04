@@ -438,6 +438,7 @@
               class="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none"
             />
             <Input
+              autocomplete="off"
               placeholder="Search GIFs..."
               class="pl-8 font-mono text-sm"
               value={searchQuery}
@@ -511,6 +512,7 @@
               class="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none"
             />
             <Input
+              autocomplete="off"
               placeholder="https://example.com/avatar.png"
               class="pl-8 text-xs font-mono"
               bind:value={urlInput}

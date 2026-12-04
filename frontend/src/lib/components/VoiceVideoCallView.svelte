@@ -67,7 +67,7 @@
   import { latestWatched } from "$lib/watch-presence";
   import { requestReturnToCall } from "$lib/ui-state.svelte";
   import { callPipPanel } from "$lib/call-pip.svelte";
-  import { browserPipSupported, enterBrowserPip, exitBrowserPip } from "$lib/call-spotlight.svelte";
+  import { browserPipSupported, callPipOpen, enterBrowserPip, exitBrowserPip, toggleCallPip } from "$lib/call-spotlight.svelte";
   import { spotlightStore } from "$lib/call-spotlight.svelte";
   import {
     closePopout,
@@ -105,6 +105,7 @@
     LogIn,
     SquareArrowOutUpRight,
     SquareArrowDownLeft,
+    Lock,
   } from "@lucide/svelte";
   import { Check, Columns2, MessageCircle, MonitorIcon, PictureInPicture2, SlidersHorizontal, SunMedium, User as UserIcon, UserPlus, UserRoundMinus } from "@lucide/svelte";
 import { loadProfile, getScopedProfile } from "$lib/profile.svelte";
@@ -153,6 +154,16 @@ import {
   import { callLayoutPrefs, setCallLayoutPrefs } from "$lib/call-layout-prefs.svelte";
   import { callGridRects, callLayoutGroups, cameraStripGeometry, createCameraStripState, filterCallTiles, selectCameraStrip } from "$lib/call-layout";
   import { spotlight } from "$lib/spotlight";
+  import {
+    TILE_MEDIA_NOTICE_COPY,
+    VIDEO_ENCRYPTED_LABEL,
+    VIDEO_ENCRYPTED_TIP,
+    VIDEO_UNAVAILABLE_REASON,
+    tileMediaKind,
+    tileMediaNotice,
+    videoUnavailable,
+    type TileMediaNotice,
+  } from "$lib/call-media-e2ee";
 
   interface Props {
     /** The call stage is a column beside the chat, not a band above it. */
@@ -910,8 +921,25 @@ import {
   let pluginMenuSeq = 0;
 
   const tileMenuRows = $derived(
-    tileMenuTile ? buildTileMenu(tileMenuStateFor(tileMenuTile)) : []
+    tileMenuTile
+      ? withMediaE2eeHolds(tileMenuTile, buildTileMenu(tileMenuStateFor(tileMenuTile)))
+      : []
   );
+
+  /**
+   * The menu offers what the call bar offers: no turning the camera on in a
+   * browser that cannot encrypt it, and no watching a share whose tile says
+   * it cannot be shown.
+   */
+  function withMediaE2eeHolds(tile: TileData, rows: TileMenuRow[]): TileMenuRow[] {
+    return rows.map((row) =>
+      row.type === "item" &&
+      ((row.action.kind === "toggle-camera" && cameraBlocked) ||
+        (row.action.kind === "watch" && tileNotice(tile) !== null))
+        ? { ...row, disabled: true }
+        : row
+    );
+  }
 
   // Clamped from the ROW COUNT, so a plugin's items landing a tick after the
   // menu opened still cannot push it off the bottom edge.
@@ -1529,6 +1557,29 @@ import {
     typeof navigator.mediaDevices?.getDisplayMedia === "function";
 
   /**
+   * Encrypted video (call-media-e2ee.ts). In "unsupported" this browser can
+   * neither encrypt nor decrypt frames, so starting a camera or a share
+   * cannot work: the buttons say why instead of failing after the tap.
+   * Stopping one stays possible, so only the "turn on" side is held.
+   */
+  const mediaE2eeMode = $derived(transportState.mediaE2ee.mode);
+  const videoBlocked = $derived(videoUnavailable(mediaE2eeMode));
+  const cameraBlocked = $derived(videoBlocked && cameraOff);
+  const shareBlocked = $derived(videoBlocked && !screenSharing);
+  const uid = $props.id();
+  const videoBlockedId = `${uid}-video-blocked`;
+
+  /** What a remote camera or share tile says about its encryption, if anything. */
+  function tileNotice(tile: TileData): TileMediaNotice | null {
+    if (tile.isLocal || tile.kind === "plugin") return null;
+    return tileMediaNotice(
+      mediaE2eeMode,
+      transportState.mediaE2ee.peers.get(tile.peerId),
+      tileMediaKind(tile.kind)
+    );
+  }
+
+  /**
    * Say what the tap is about to do BEFORE the browser asks.
    *
    * The permission prompt has to hang off a user gesture, and the join
@@ -1707,9 +1758,17 @@ import {
     else popOut(tile);
   }
 
-  async function toggleBrowserPiP(): Promise<void> {
-    if (callPipPanel.browserPip) await exitBrowserPip();
-    else await enterBrowserPip(() => {});
+  // The stage's PiP button: works whatever the automatic setting says
+  // (toggleCallPip). Clicking the picture leads back here once you have left
+  // the call's view; while on it there is nowhere to go.
+  function toggleStagePip(): void {
+    void toggleCallPip({
+      onReturn: () => {
+        if (transportState.uiRoomCode !== transportState.callRoomCode) requestReturnToCall();
+      },
+      onCallView: true,
+      notify: (message) => _transport.announce({ type: "app-warning", message }),
+    });
   }
 
   // ── Visibility conditions ─────────────────────────────────────────────────
@@ -1761,25 +1820,44 @@ import {
   </button>
 {/snippet}
 
+<!-- Who is in the call and, when video is end-to-end encrypted, a lock
+     before the count that says so on hover or focus: quiet, never a panel
+     of its own. -->
+{#snippet callDetails()}
+  <span class="flex min-w-0 items-center gap-1.5">
+    {#if mediaE2eeMode === "enforce"}
+      <Tip text={VIDEO_ENCRYPTED_TIP}>
+        {#snippet children(props)}
+          <span {...props} class="inline-flex cursor-help items-center">
+            <Lock class="size-3 shrink-0" aria-hidden="true" />
+            <span class="sr-only">{VIDEO_ENCRYPTED_LABEL}</span>
+          </span>
+        {/snippet}
+      </Tip>
+    {/if}
+    <span>{callPeerIds.size + 1} in call</span>
+  </span>
+{/snippet}
+
 <!-- What the stage does with the spotlight: from the right, fullscreen, pop
      out, picture in picture. Over the stage's top-right corner, or in the bar
      on a phone, whose Layout button has that corner. -->
 {#snippet stageButtons(button: string, icon: string)}
-  {#if browserPipSupported()}
-    <Tip text={callPipPanel.browserPip ? "Exit picture in picture" : "Picture in picture"}>
-      {#snippet children(props)}
-        <button
-          {...props}
-          type="button"
-          onclick={toggleBrowserPiP}
-          aria-label={callPipPanel.browserPip ? "Exit picture in picture" : "Picture in picture"}
-          class="{button} {callPipPanel.browserPip ? 'text-primary' : 'text-zinc-300'}"
-        >
-          <PictureInPicture2 class={icon} />
-        </button>
-      {/snippet}
-    </Tip>
-  {/if}
+  <!-- Always offered: the browser's own window where there is one, the
+       in-app panel where not (Firefox), so it never depends on the setting. -->
+  <Tip text={callPipOpen() ? "Exit picture in picture" : "Picture in picture"}>
+    {#snippet children(props)}
+      <button
+        {...props}
+        type="button"
+        onclick={toggleStagePip}
+        aria-label={callPipOpen() ? "Exit picture in picture" : "Picture in picture"}
+        class="{button} {callPipOpen() ? 'text-primary' : 'text-zinc-300'}"
+      >
+        <PictureInPicture2 class={icon} />
+      </button>
+    {/snippet}
+  </Tip>
   {#if spotlightPopped || spotlightPoppable}
     <Tip text={spotlightPopped ? "Bring back into the call" : "Pop out"}>
       {#snippet children(props)}
@@ -1832,6 +1910,9 @@ import {
 )}
   {@const hasVideo = tile.videoTrack !== null}
   {@const isPendingTx = tile.kind === "transmission" && tile.isPending}
+  {@const notice = tileNotice(tile)}
+  {@const showVideo = hasVideo && !notice}
+  {@const noticeId = `${uid}-${tile.id}-e2ee`}
   {@const isPoppedOut = poppedOut.has(tile.id)}
   {@const tileColor = getPeerColor(tile.peerId)}
   {#if tile.kind === "plugin" && joinedPluginTiles.has(tile.id)}
@@ -1976,7 +2057,7 @@ import {
   >
   <button
     type="button"
-    class="group relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg bg-muted/30 cursor-pointer transition-shadow duration-200
+    class="call-tile group relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg bg-muted/30 cursor-pointer transition-shadow duration-200
       {tile.connecting ? 'connecting-wave' : ''}
       {isSpeaking
         ? 'ring-2 ring-primary shadow-[0_0_8px_rgba(0,255,136,0.4)]'
@@ -1985,11 +2066,12 @@ import {
         : tile.quality === 'degraded'
           ? 'ring-2 ring-amber-500/70'
           : ''}
-      {isPendingTx ? 'ring-1 ring-primary/40 hover:ring-primary/80' : ''}"
+      {isPendingTx && !notice ? 'ring-1 ring-primary/40 hover:ring-primary/80' : ''}"
     onclick={() => {
       if (isPendingTx) {
-        // Join this transmission (opt-in)
-        if (tile.producerId) {
+        // Join this transmission (opt-in). Not one that cannot be shown:
+        // the tile says why, and watching would only wait on nothing.
+        if (tile.producerId && !notice) {
           watchTransmission(tile.peerId, tile.producerId);
         }
         return;
@@ -2002,10 +2084,13 @@ import {
       else onFocus();
     }}
     aria-label={isPendingTx
-      ? `Watch ${tile.label}'s screen`
+      ? notice
+        ? `${tile.label}'s screen`
+        : `Watch ${tile.label}'s screen`
       : isFocused
         ? "Minimize tile"
         : `Focus ${tile.label}`}
+    aria-describedby={notice ? noticeId : undefined}
   >
     {#if isPoppedOut}
       <!-- The picture is in its own window; the slot says where it went
@@ -2016,7 +2101,10 @@ import {
           <span class="text-xs font-mono">In its own window</span>
         {/if}
       </div>
-    {:else if hasVideo}
+    {:else if showVideo}
+      <!-- Not while the tile has an encryption notice: a picture that no
+           longer decrypts would sit frozen on its last good frame, so the
+           tile falls back to the avatar and says why instead. -->
       <video
         autoplay
         playsinline
@@ -2081,7 +2169,7 @@ import {
     {/if}
 
     <!-- Pending transmission overlay - "Click to watch" -->
-    {#if isPendingTx}
+    {#if isPendingTx && !notice}
       <!-- pointer-events-none: the click target is the tile button itself,
            and this overlay was eating the audience badge's hover tooltip. -->
       <div
@@ -2098,7 +2186,7 @@ import {
     <!-- Stalled overlay: getStats saw the consumer stop advancing. A track
          object is proof a consumer exists, not that RTP still arrives
          (sfu-audit finding 14) - this is the honest signal instead. -->
-    {#if tile.stalled && hasVideo && !isPoppedOut}
+    {#if tile.stalled && showVideo && !isPoppedOut}
       <div
         class="pointer-events-none absolute inset-0 grid place-items-center bg-background/50"
       >
@@ -2113,6 +2201,37 @@ import {
           Frozen - reconnecting
         </div>
       </div>
+    {/if}
+
+    <!-- Encrypted video (call-media-e2ee.ts): the same pill as a frozen
+         picture, with what to do on a tile that has room for it (the
+         call-tile container query below). The tile is a button with its own
+         label, so the full sentence reaches screen readers through
+         aria-describedby, on every size of tile. -->
+    {#if notice}
+      {@const copy = TILE_MEDIA_NOTICE_COPY[notice]}
+      {#if !isPoppedOut}
+      <div
+        class="pointer-events-none absolute inset-0 grid place-items-center bg-background/50 p-2"
+      >
+        <div
+          class="flex max-w-full flex-col items-center gap-0.5 rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center font-mono shadow-sm"
+        >
+          <span class="flex items-center gap-1.5 text-xs text-foreground">
+            {#if tile.kind === "camera"}
+              <CameraOff class="size-3.5 shrink-0" />
+            {:else}
+              <MonitorOff class="size-3.5 shrink-0" />
+            {/if}
+            {copy.title}
+          </span>
+          {#if copy.hint}
+            <span class="tile-notice-hint text-[11px] text-muted-foreground">{copy.hint}</span>
+          {/if}
+        </div>
+      </div>
+      {/if}
+      <span id={noticeId} class="sr-only">{copy.spoken}</span>
     {/if}
 
     {#if !tile.isLocal && tile.kind === "camera" && (tile.quality === "degraded" || tile.quality === "failed")}
@@ -2349,7 +2468,7 @@ import {
     <!-- Tile area -->
     {#if isSmallScreen}
       <div class="call-mobile-header">
-        <span>{callPeerIds.size + 1} in the call</span>
+        {@render callDetails()}
         {@render layoutButton()}
       </div>
     {/if}
@@ -2482,8 +2601,11 @@ import {
         if (!dockedControls) startHideTimer();
       }}
     >
+      {#if videoBlocked}
+        <span id={videoBlockedId} class="sr-only">{VIDEO_UNAVAILABLE_REASON}</span>
+      {/if}
       {#if !isSmallScreen}
-        <span class="text-xs text-zinc-400 font-mono">{callPeerIds.size + 1} in the call</span>
+        <div class="text-xs text-zinc-400 font-mono">{@render callDetails()}</div>
         <div class="order-last justify-self-end pl-4">{@render layoutButton()}</div>
       {/if}
       {#if isSmallScreen}
@@ -2544,19 +2666,23 @@ import {
                 {/snippet}
               </Tip>
               {/if}
-              <Tip text={cameraOff ? "Turn on camera" : "Turn off camera"}>
+              <Tip text={cameraBlocked ? VIDEO_UNAVAILABLE_REASON : cameraOff ? "Turn on camera" : "Turn off camera"}>
                 {#snippet children(props)}
               <button
                 {...props}
                 type="button"
-                onclick={cameraOnPressed}
+                onclick={cameraBlocked ? undefined : cameraOnPressed}
                 oncontextmenu={onCameraButtonMenu}
+                aria-disabled={cameraBlocked || undefined}
+                {...(cameraBlocked ? { "aria-describedby": videoBlockedId } : {})}
                 disabled={transportState.cameraPending}
                 aria-busy={transportState.cameraPending}
                 class:animate-pulse={transportState.cameraPending}
                 aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                  {!cameraOff
+                  {cameraBlocked
+                  ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
+                  : !cameraOff
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
               >
@@ -2569,12 +2695,14 @@ import {
                 {/snippet}
               </Tip>
               {#if canScreenShare}
-                <Tip text={screenSharing ? "Stop screen share" : "Share screen"}>
+                <Tip text={shareBlocked ? VIDEO_UNAVAILABLE_REASON : screenSharing ? "Stop screen share" : "Share screen"}>
                   {#snippet children(props)}
                 <button
                   {...props}
                   type="button"
-                  onclick={shareScreenPressed}
+                  onclick={shareBlocked ? undefined : shareScreenPressed}
+                  aria-disabled={shareBlocked || undefined}
+                  {...(shareBlocked ? { "aria-describedby": videoBlockedId } : {})}
                   disabled={transportState.screenSharePending}
                   aria-busy={transportState.screenSharePending}
                   class:animate-pulse={transportState.screenSharePending}
@@ -2582,7 +2710,9 @@ import {
                     ? "Stop screen share"
                     : "Share screen"}
                   class="flex group relative h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                    {screenSharing
+                    {shareBlocked
+                    ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
+                    : screenSharing
                     ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                     : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
                 >
@@ -2733,19 +2863,23 @@ import {
                 {/snippet}
               </Tip>
               {/if}
-            <Tip text={cameraOff ? "Turn on camera" : "Turn off camera"}>
+            <Tip text={cameraBlocked ? VIDEO_UNAVAILABLE_REASON : cameraOff ? "Turn on camera" : "Turn off camera"}>
               {#snippet children(props)}
             <button
               {...props}
               type="button"
-              onclick={cameraOnPressed}
+              onclick={cameraBlocked ? undefined : cameraOnPressed}
               oncontextmenu={onCameraButtonMenu}
+              aria-disabled={cameraBlocked || undefined}
+              {...(cameraBlocked ? { "aria-describedby": videoBlockedId } : {})}
               disabled={transportState.cameraPending}
               aria-busy={transportState.cameraPending}
               class:animate-pulse={transportState.cameraPending}
               aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                {!cameraOff
+                {cameraBlocked
+                ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
+                : !cameraOff
                 ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                 : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
             >
@@ -2759,12 +2893,14 @@ import {
             </Tip>
 
             {#if canScreenShare}
-              <Tip text={screenSharing ? "Stop screen share" : "Share screen"}>
+              <Tip text={shareBlocked ? VIDEO_UNAVAILABLE_REASON : screenSharing ? "Stop screen share" : "Share screen"}>
                 {#snippet children(props)}
               <button
                 {...props}
                 type="button"
-                onclick={shareScreenPressed}
+                onclick={shareBlocked ? undefined : shareScreenPressed}
+                aria-disabled={shareBlocked || undefined}
+                {...(shareBlocked ? { "aria-describedby": videoBlockedId } : {})}
                 disabled={transportState.screenSharePending}
                 aria-busy={transportState.screenSharePending}
                 class:animate-pulse={transportState.screenSharePending}
@@ -2772,7 +2908,9 @@ import {
                   ? "Stop screen share"
                   : "Share screen"}
                 class="flex group relative {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                  {screenSharing
+                  {shareBlocked
+                  ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
+                  : screenSharing
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
               >
@@ -3112,6 +3250,18 @@ import {
   .call-layout-cell > :global(*) { width:100%; height:100%; min-width:0; min-height:0; aspect-ratio:auto; border-radius:10px; }
   .call-layout-cell > :global(div > button.group) { border-radius:10px; background-color:#18181b; }
   .camera-strip { scrollbar-width:thin; }
+  /* A tile measures itself, so its notice can tell whether there is room for
+     the hint line. Every tile's size is set from outside (its layout cell),
+     never by its content, so size containment changes nothing else. The
+     hint is about 46px of pill on one line and 62px on two; centred, it
+     must clear the name badge (about 26px from the bottom edge), which
+     takes 140px of height. Under 280px of width the hint runs to three
+     lines, so those tiles keep the title alone. */
+  .call-tile { container: call-tile / size; }
+  .tile-notice-hint { display:none; }
+  @container call-tile (min-width: 280px) and (min-height: 140px) {
+    .tile-notice-hint { display:block; }
+  }
   .call-layout-button { display:flex; align-items:center; gap:8px; height:44px; padding:0 14px; border-radius:10px; background:rgb(255 255 255 / 10%); color:#fafafa; font:12px ui-monospace,monospace; cursor:pointer; white-space:nowrap; }
   .call-layout-button:hover, .call-layout-button[aria-expanded="true"] { background:rgb(255 255 255 / 20%); }
   .call-layout-button:focus-visible { outline:2px solid #24f29a; outline-offset:2px; }

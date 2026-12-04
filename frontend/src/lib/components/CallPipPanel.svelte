@@ -16,6 +16,8 @@
     panelHeight,
     panelWidth,
     callPipPanel,
+    callPipPanelShown,
+    closeCallPipPanel,
     defaultPanelPosition,
     clampPanelToViewport,
   } from "$lib/call-pip.svelte";
@@ -30,11 +32,21 @@
     browserPipSupported,
     enterBrowserPip,
     exitBrowserPip,
+    settleCallPip,
   } from "$lib/call-spotlight.svelte";
   import { pipLayoutVideo } from "$lib/call-pip-layout";
+  import { VIDEO_UNAVAILABLE_REASON, videoUnavailable } from "$lib/call-media-e2ee";
 
   // Read the shared spotlight from AppView.
   const spotlightTile = $derived(spotlightStore.spotlightTile);
+
+  // A browser that cannot encrypt video cannot start a camera
+  // (call-media-e2ee.ts); stopping one stays possible.
+  const cameraBlocked = $derived(
+    videoUnavailable(transportState.mediaE2ee.mode) && transportState.cameraOff
+  );
+  const uid = $props.id();
+  const videoBlockedId = `${uid}-video-blocked`;
 
   function handlePipVideoClick(): void {
     void requestReturnToCall();
@@ -75,16 +87,23 @@
     }
   });
 
-  // A close lasts for this visit away from the call: going back to the call's
-  // room, or the call ending, brings the panel back next time.
-  $effect(() => {
-    if (
-      !transportState.inCall ||
-      transportState.uiRoomCode === transportState.callRoomCode
-    ) {
-      callPipPanel.dismissed = false;
-    }
+  // Whether the call's own view is on screen. The panel only ever floats
+  // when it is not.
+  const view = $derived({
+    inCall: transportState.inCall,
+    onCallView: transportState.uiRoomCode === transportState.callRoomCode,
   });
+
+  // A close, or a panel opened by hand, lasts for this visit away from the
+  // call: going back to the call's room, or the call ending, resets it.
+  // Coming back to the call's view also closes a browser window: the call
+  // is on screen again.
+  $effect(() => {
+    settleCallPip(view);
+  });
+
+  // Automatic with the setting on; otherwise only once asked for by hand.
+  const shown = $derived(callPipPanelShown(displayPrefs.callPip, view));
 
   const isSpeaking = $derived(
     spotlightTile && speakers.speaking.has(spotlightTile.peerId)
@@ -105,7 +124,7 @@
 <svelte:window onresize={clampToViewport} />
 
 
-{#if displayPrefs.callPip && transportState.inCall && transportState.uiRoomCode !== transportState.callRoomCode && !callPipPanel.dismissed}
+{#if shown}
   <!--
     z-50 is the app's chrome layer, shared with context menus and dialogs.
     The panel floats over the call without stealing focus the way a modal would.
@@ -155,16 +174,21 @@
         {/snippet}
       </Tip>
 
-      <Tip text={transportState.cameraOff ? "Start camera" : "Stop camera"}>
+      {#if cameraBlocked}
+        <span id={videoBlockedId} class="sr-only">{VIDEO_UNAVAILABLE_REASON}</span>
+      {/if}
+      <Tip text={cameraBlocked ? VIDEO_UNAVAILABLE_REASON : transportState.cameraOff ? "Start camera" : "Stop camera"}>
           {#snippet children(props)}
             <button
               {...props}
               type="button"
-              onclick={cameraOnPressed}
+              onclick={cameraBlocked ? undefined : cameraOnPressed}
+              aria-disabled={cameraBlocked || undefined}
               disabled={transportState.cameraPending}
               aria-busy={transportState.cameraPending}
+              {...(cameraBlocked ? { "aria-describedby": videoBlockedId } : {})}
               aria-label={transportState.cameraOff ? "Start camera" : "Stop camera"}
-              class="{btn} disabled:cursor-wait disabled:opacity-50 {transportState.cameraPending ? 'animate-pulse' : ''}"
+              class="{btn} disabled:cursor-wait disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground {transportState.cameraPending ? 'animate-pulse' : ''}"
             >
               {#if transportState.cameraOff}
                 <VideoOff class="size-4" />
@@ -229,7 +253,7 @@
           <button
             {...props}
             type="button"
-            onclick={() => (callPipPanel.dismissed = true)}
+            onclick={closeCallPipPanel}
             aria-label="Close call panel"
             class="inline-flex size-8 [@media(pointer:coarse)]:size-10 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
           >

@@ -10,6 +10,7 @@ import { errText, ev } from "$lib/telemetry/event";
 import { rec } from "$lib/telemetry/recorder";
 import { recVideoEvent } from "$lib/telemetry/taps";
 import type { SfuSnapshot } from "$lib/telemetry/schema";
+import { mediaKindOf, type MediaE2eeHooks, type MediaKind } from "./media-e2ee-types";
 
 /**
  * Reaches the user verbatim - transmission.svelte assigns an error event's
@@ -27,6 +28,53 @@ import {
 
 /** What a click on a tile for a share that no longer exists surfaces. */
 export const PRODUCER_GONE = "That stream has ended";
+
+/**
+ * Said when a camera or screen share is not sent because it could not be
+ * encrypted. Reaches the user verbatim, like the banners above, so it says
+ * what happened rather than which part failed.
+ */
+export const MEDIA_E2EE_SEND_REFUSED =
+  "Your video could not be end-to-end encrypted, so it was not sent. Try again, or reload the page.";
+/** The same, for a browser that cannot encode VP8, the one codec sent encrypted. */
+export const MEDIA_E2EE_NO_VP8 =
+  "This browser cannot send video in the format encrypted calls use, so it was not sent.";
+
+/**
+ * A publish refused because the stream could not be sent encrypted. Never
+ * retried without encryption: the caller gives the source up instead.
+ */
+export class MediaE2eeRefusedError extends Error {
+  constructor(message: string = MEDIA_E2EE_SEND_REFUSED, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "MediaE2eeRefusedError";
+  }
+}
+
+/**
+ * mediasoup-client handlers that never call onRtpSender / onRtpReceiver
+ * (3.18.7: Chrome74, picked for Chrome before 111). Through one of these a
+ * transform would never be attached, so with encryption in play nothing is
+ * sent or received at all.
+ */
+const HANDLERS_WITHOUT_RTP_HOOKS: ReadonlySet<string> = new Set(["Chrome74"]);
+
+/**
+ * Rides in a produce()'s appData from publish() to the transport's
+ * "produce" listener, which runs after onRtpSender and before the SFU hears
+ * of the producer: the last moment a produce can be refused with nothing
+ * having left the browser. A produce that carries one must not go out
+ * unless its sender got the transform.
+ */
+interface SendAttach {
+  attached: boolean;
+  error?: unknown;
+}
+
+/** Whether a produce carrying this may go out: its sender got the transform. */
+function sendAttached(attach: SendAttach): boolean {
+  return attach.attached && attach.error === undefined;
+}
 
 /**
  * The close code for a socket dropped because it stopped answering: the SFU
@@ -153,6 +201,13 @@ interface MSNewProducer {
   peerId: string;
   producerId: string;
   source: VideoSource;
+  /**
+   * Not on the wire: the SFU's announcement does not say whether a screen
+   * producer is the video or the sound. Filled in here when it is known -
+   * from a resume's account of the room, or from the consume of a producer
+   * that was then held back - so the hold is checked for the right kind.
+   */
+  kind?: "audio" | "video";
 }
 interface MSPeerLeft {
   type: "ms:peer-left";
@@ -331,7 +386,16 @@ interface Producer {
   stream: MediaStream;
   /** Kept so a rebuild republishes with the same caps. */
   encoding?: RTCRtpEncodingParameters;
+  /**
+   * Ends this producer's encrypted stream (MediaE2eeHooks.endSend), set when
+   * its prepareSend succeeded. closeProducer calls it and clears it, so it
+   * runs once whichever close path gets there first.
+   */
+  endSend?: () => void;
 }
+
+/** What it takes to publish a source again from the tracks it has now. */
+type Republish = Pick<Producer, "source" | "stream" | "encoding">;
 
 interface Consumer {
   consumer: mediasoupClient.types.Consumer;
@@ -435,6 +499,143 @@ export class MediasoupVideo implements VideoTransport {
   retryDeferredProducers(): void {
     if (!this.device) return;
     this.drainQueuedProducers();
+  }
+
+  /**
+   * End-to-end encryption of what goes through the SFU (video-e2ee.md).
+   * Unset, or in mode "off", nothing here changes. This module holds no
+   * keys: it asks the hooks before it produces or consumes, and hands them
+   * each RTCRtpSender / RTCRtpReceiver the moment mediasoup-client makes it.
+   */
+  private mediaE2ee: MediaE2eeHooks | null = null;
+
+  /**
+   * Set before join(). Set to different hooks mid-session, every sender and
+   * receiver already made went through the old ones (or none), and the
+   * transports were built with the old settings: both directions are
+   * rebuilt, so everything is produced and consumed again through the new.
+   */
+  setMediaE2ee(hooks: MediaE2eeHooks | null): void {
+    if (hooks === this.mediaE2ee) return;
+    this.mediaE2ee = hooks;
+    if (!this.device) return;
+    this.rebuildSendTransport();
+    this.rebuildRecvTransport();
+    this.recheckProducers();
+  }
+
+  /** Look again at producers held back because receiveReady() was false. */
+  recheckProducers(): void {
+    if (!this.device) return;
+    this.drainQueuedProducers();
+  }
+
+  /** A rebuildReceiving waiting for its moment; later calls share it. */
+  private receivingRebuild: Promise<void> | null = null;
+
+  /**
+   * Consume again everything being consumed, on a new receive transport:
+   * every camera received and every screen share watched. For a worker that
+   * died under live consumers: each receiver's transform went with it, so
+   * those consumers carry nothing however the keys are restored, and
+   * recheckProducers only looks at producers still held back.
+   *
+   * It is the same rebuild a transport the SFU reaped gets, and each stream
+   * comes back through consumeProducer, so the hooks attach a receiver afresh
+   * and one not ready yet is held like any other. The app keeps each last
+   * track until the new one replaces it. Parked cameras stay parked: shown
+   * again, they are consumed through the same path.
+   *
+   * Nothing outside a session. The rebuild waits for a rejoin under way, and
+   * for consumes already out: one rebuilt from under a consume would leave
+   * that consume landing on the new transport beside its own replacement,
+   * and one finishing after the rebuild may have attached to the dead worker.
+   * Calls made while it waits are answered by that one rebuild.
+   */
+  rebuildReceiving(): void {
+    if (!this.device && !this.rejoinP) return;
+    if (this.receivingRebuild) return;
+    const p = this.rebuildReceivingWhenSettled().finally(() => {
+      if (this.receivingRebuild === p) this.receivingRebuild = null;
+    });
+    this.receivingRebuild = p;
+  }
+
+  private async rebuildReceivingWhenSettled(): Promise<void> {
+    // Each wait can start more (a rejoin's replay, a consume's retry), so
+    // look again until nothing is out. Every consume ends: it is answered,
+    // or its request times out or fails with its socket.
+    for (;;) {
+      if (this.rejoinP) {
+        await this.rejoinP.catch(() => {});
+        continue;
+      }
+      const out = [...this.inflightConsumes.values()].map((c) => c.done.catch(() => {}));
+      if (out.length === 0) break;
+      await Promise.all(out);
+    }
+    // Left meanwhile, or a rejoin that failed: no session to rebuild.
+    if (!this.device) return;
+    this.rebuildRecvTransport();
+  }
+
+  /**
+   * Close and publish again whatever this client is publishing, from the
+   * same tracks: each source gets a new producer, and with it a new
+   * prepareSend (a new epoch) and a sender attached afresh. For a worker that
+   * died under live producers, whose frames nobody can decrypt any more.
+   *
+   * Failures are told through the "error" event, as a rebuild's are; a
+   * source that cannot be sent encrypted is stopped and reported off
+   * (dropRefusedSource) rather than left looking live.
+   */
+  async republishSources(): Promise<void> {
+    // A rebuild in flight publishes everything again itself; what it has
+    // put back by the time it settles is republished below all the same,
+    // since it may have been produced before the hooks were ready for it.
+    if (this.rejoinP) await this.rejoinP.catch(() => {});
+    if (!this.device || !this.sendTransport) return;
+    const republish = this.takePublishedSources(true);
+    for (const r of republish) {
+      try {
+        await this.publishAgain(r);
+      } catch (err) {
+        if (lostWithSocket(err)) continue;
+        this.emit("error", err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  }
+
+  /** The hooks, when encryption is in play at all (mode not "off"). */
+  private e2eeHooks(): MediaE2eeHooks | null {
+    const hooks = this.mediaE2ee;
+    return hooks && hooks.mode() !== "off" ? hooks : null;
+  }
+
+  /** Whether mediasoup-client would skip onRtpSender / onRtpReceiver here. */
+  private rtpHooksUnsupported(): boolean {
+    const name = (this.device as { handlerName?: string } | null)?.handlerName;
+    return name !== undefined && HANDLERS_WITHOUT_RTP_HOOKS.has(name);
+  }
+
+  /**
+   * Whether encryption is in play but cannot be done here: "unsupported"
+   * (or any mode but "enforce"), or a handler that would never hand over the
+   * sender or receiver. Then nothing is produced and nothing consumed.
+   */
+  private e2eeImpossible(hooks: MediaE2eeHooks): boolean {
+    return hooks.mode() !== "enforce" || this.rtpHooksUnsupported();
+  }
+
+  /**
+   * Whether a producer of `kind` from `peerId` may be consumed now, as far
+   * as encryption goes. Fails closed where encryption is impossible.
+   */
+  private receiveReady(peerId: string, kind: MediaKind): boolean {
+    const hooks = this.e2eeHooks();
+    if (!hooks) return true;
+    if (this.e2eeImpossible(hooks)) return false;
+    return hooks.receiveReady(peerId, kind);
   }
 
   // Consumes in flight, keyed by producer id, each with the peer whose stream
@@ -586,7 +787,7 @@ export class MediasoupVideo implements VideoTransport {
   leave(): void {
     this.producers.forEach((ps) => {
       ps.forEach((p) => {
-        p.producer.close();
+        this.closeProducer(p);
       });
       ps[0]?.stream.getTracks().forEach((t) => t.stop());
     });
@@ -1258,13 +1459,8 @@ export class MediasoupVideo implements VideoTransport {
     // answered by a resumed session that carries nothing on it.
     if (this.canResume() && (await this.tryResume(roomCode, peerId, voiceChannel)) && !this.transportGone()) return;
 
-    const republish: Omit<Producer, "producer">[] = [];
-    for (const [source, ps] of this.producers) {
-      const stream = ps[0]?.stream;
-      if (stream?.getTracks().some((t) => t.readyState === "live")) {
-        republish.push({ source, stream, encoding: ps[0].encoding });
-      }
-    }
+    // The session is gone, and its producers with it on the SFU.
+    const republish = this.takePublishedSources(false);
 
     for (const [peer, cs] of this.consumers) {
       // A local rebuild is not a remote departure. Keep the UI's watch intent
@@ -1286,8 +1482,6 @@ export class MediasoupVideo implements VideoTransport {
     this.consumerStats.clear();
     this.inflightConsumes.clear();
     this.closedWhileConsuming.clear();
-    this.producers.forEach((ps) => ps.forEach((p) => p.producer.close()));
-    this.producers.clear();
     this.active.clear();
     // Retract every pending tile from the UI, not just this map: a share
     // that ended while our socket was down never sends us its
@@ -1323,8 +1517,8 @@ export class MediasoupVideo implements VideoTransport {
     this.resumeToken = null;
 
     await this.join(roomCode, peerId, voiceChannel);
-    for (const { source, stream, encoding } of republish) {
-      await this.publish(stream, source, encoding);
+    for (const r of republish) {
+      await this.publishAgain(r);
     }
   }
 
@@ -1480,6 +1674,7 @@ export class MediasoupVideo implements VideoTransport {
         peerId: p.peerId,
         producerId: p.producerId,
         source: p.source,
+        kind: p.kind,
       });
     }
 
@@ -1551,23 +1746,74 @@ export class MediasoupVideo implements VideoTransport {
     if (!this.sendTransport) return;
     this.sendTransport.close();
     this.sendTransport = null;
-    const republish: Omit<Producer, "producer">[] = [];
-    for (const [source, ps] of this.producers) {
-      const stream = ps[0]?.stream;
-      if (stream?.getTracks().some((t) => t.readyState === "live")) {
-        republish.push({ source, stream, encoding: ps[0].encoding });
-      }
-    }
-    this.producers.forEach((ps) => ps.forEach((p) => p.producer.close()));
-    this.producers.clear();
-    for (const { source, stream, encoding } of republish) {
-      this.publish(stream, source, encoding).catch((err) => {
+    // The SFU drops the old transport's producers when the new one is made.
+    const republish = this.takePublishedSources(false);
+    for (const r of republish) {
+      this.publishAgain(r).catch((err) => {
         this.emit(
           "error",
           err instanceof Error ? err : new Error(String(err))
         );
       });
     }
+  }
+
+  /**
+   * Close every local producer and say how to publish each source again:
+   * the one republish step a rebuild, a rejoin and republishSources share.
+   * Only sources with a live track come back. `tellSfu` for a session that
+   * is still up, whose SFU would otherwise go on forwarding the old ones.
+   */
+  private takePublishedSources(tellSfu: boolean): Republish[] {
+    const republish: Republish[] = [];
+    for (const [source, ps] of this.producers) {
+      const stream = ps[0]?.stream;
+      if (stream?.getTracks().some((t) => t.readyState === "live")) {
+        republish.push({ source, stream, encoding: ps[0].encoding });
+      }
+    }
+    this.producers.forEach((ps) =>
+      ps.forEach((p) => {
+        if (tellSfu) this.signal({ type: "ms:close-producer", producerId: p.producer.id });
+        this.closeProducer(p);
+      })
+    );
+    this.producers.clear();
+    return republish;
+  }
+
+  /**
+   * Publish a source again after a rebuild. One that cannot be sent
+   * encrypted is given up rather than left on: it will not get better by
+   * itself, and the sender's own screen would say the camera is on while
+   * nobody receives it.
+   */
+  private async publishAgain({ source, stream, encoding }: Republish): Promise<void> {
+    try {
+      await this.publish(stream, source, encoding);
+    } catch (err) {
+      if (!(err instanceof MediaE2eeRefusedError)) throw err;
+      this.dropRefusedSource(source, stream, err);
+    }
+  }
+
+  /** Turn a source off for good because it could not be sent encrypted. */
+  private dropRefusedSource(source: VideoSource, stream: MediaStream, err: Error): void {
+    const withAudio = source === "screen" && stream.getAudioTracks().length > 0;
+    stream.getTracks().forEach((t) => t.stop());
+    // The same events stopSource gives, so the app turns the camera or
+    // the share off instead of showing it live.
+    this.emit("trackRemoved", "local", source, "video");
+    if (withAudio) this.emit("trackRemoved", "local", source, "audio");
+    this.emit("error", err);
+  }
+
+  /** Close one local producer, ending its encrypted stream exactly once. */
+  private closeProducer(p: Producer): void {
+    p.producer.close();
+    const endSend = p.endSend;
+    p.endSend = undefined;
+    endSend?.();
   }
 
   /** Rebuild the recv side after its transport died server-side: every
@@ -1649,43 +1895,107 @@ export class MediasoupVideo implements VideoTransport {
     const produced: Producer[] = [];
     try {
       for (const track of tracks) {
-        const producer = await this.sendTransport.produce({
-          track,
-          appData: { source },
-          // Track lifecycle is owned by the app (stopSource / call.svelte),
-          // and rejoin republishes the same tracks after a transport rebuild.
-          stopTracks: false,
-          // The only audio through the SFU is screen-share loopback (voice is
-          // p2p): game and media sound, not speech. Default Opus is mono,
-          // voice-tuned, with DTX gating quiet passages - music through that
-          // collapses to a phone call. Stereo, no DTX, and enough bitrate.
-          ...(track.kind === "audio"
-            ? {
-                codecOptions: {
-                  opusStereo: true,
-                  opusDtx: false,
-                  opusMaxAverageBitrate: 128_000,
-                },
-              }
-            : source === "camera"
+        const kind = mediaKindOf(source, track.kind);
+        const hooks = this.e2eeHooks();
+        let codec: mediasoupClient.types.RtpCodecCapability | undefined;
+        let endSend: (() => void) | undefined;
+        let attach: SendAttach | undefined;
+        if (hooks) {
+          // Fail closed before the session is asked for anything: never a
+          // fallback to sending without the transform.
+          if (this.e2eeImpossible(hooks)) throw new MediaE2eeRefusedError();
+          // H.264's packetiser parses the frame, which breaks on ciphertext,
+          // and nothing else pins the codec: VP8 wins today only because the
+          // SFU lists it first.
+          if (track.kind === "video") {
+            codec = this.device?.rtpCapabilities?.codecs?.find(
+              (c) => c.mimeType.toLowerCase() === "video/vp8"
+            );
+            if (!codec) throw new MediaE2eeRefusedError(MEDIA_E2EE_NO_VP8);
+          }
+          if (!(await hooks.prepareSend(kind))) {
+            rec(ev("sfu.produce", { d: { source, kind: track.kind, refused: "e2ee" } }));
+            throw new MediaE2eeRefusedError();
+          }
+          endSend = () => {
+            try {
+              hooks.endSend(kind);
+            } catch (err) {
+              console.warn("[MediasoupVideo] endSend failed:", err);
+            }
+          };
+          attach = { attached: false };
+        }
+        // prepareSend waited: the session may have been left or rebuilt.
+        const transport = this.sendTransport;
+        if (!this.device || !transport) {
+          endSend?.();
+          throw new Error(SFU_PUBLISH_UNAVAILABLE);
+        }
+        const sendAttach = attach;
+        let producer: mediasoupClient.types.Producer;
+        try {
+          producer = await transport.produce({
+            track,
+            appData: sendAttach ? { source, e2ee: sendAttach } : { source },
+            ...(sendAttach && hooks
               ? {
-                  // Three levels at once; the SFU gives each viewer the one
-                  // its connection and its tile call for (camera-quality.ts).
-                  // Worked out from the track every time, not kept, so a
-                  // republish after a rebuild matches what is captured now.
-                  encodings: cameraEncodings(
-                    track.getSettings().width ?? 0,
-                    track.getSettings().height ?? 0
-                  ),
-                  codecOptions: { videoGoogleStartBitrate: 1000 },
+                  // Before the first frame exists; see attachSender.
+                  onRtpSender: (sender: RTCRtpSender) =>
+                    this.attachSender(hooks, sender, kind, sendAttach),
                 }
-              : encoding
-                ? { encodings: [encoding] }
-                : {}),
-        });
+              : {}),
+            ...(codec ? { codec } : {}),
+            // Track lifecycle is owned by the app (stopSource / call.svelte),
+            // and rejoin republishes the same tracks after a transport rebuild.
+            stopTracks: false,
+            // The only audio through the SFU is screen-share loopback (voice is
+            // p2p): game and media sound, not speech. Default Opus is mono,
+            // voice-tuned, with DTX gating quiet passages - music through that
+            // collapses to a phone call. Stereo, no DTX, and enough bitrate.
+            ...(track.kind === "audio"
+              ? {
+                  codecOptions: {
+                    opusStereo: true,
+                    opusDtx: false,
+                    opusMaxAverageBitrate: 128_000,
+                  },
+                }
+              : source === "camera"
+                ? {
+                    // Three levels at once; the SFU gives each viewer the one
+                    // its connection and its tile call for (camera-quality.ts).
+                    // Worked out from the track every time, not kept, so a
+                    // republish after a rebuild matches what is captured now.
+                    encodings: cameraEncodings(
+                      track.getSettings().width ?? 0,
+                      track.getSettings().height ?? 0
+                    ),
+                    codecOptions: { videoGoogleStartBitrate: 1000 },
+                  }
+                : encoding
+                  ? { encodings: [encoding] }
+                  : {}),
+          });
+        } catch (err) {
+          endSend?.();
+          if (sendAttach?.error !== undefined && !(err instanceof MediaE2eeRefusedError)) {
+            throw new MediaE2eeRefusedError(MEDIA_E2EE_SEND_REFUSED, { cause: sendAttach.error });
+          }
+          throw err;
+        }
+        // The transport's produce listener refuses a sender that got no
+        // transform before the SFU hears of it. This is the same rule once
+        // more, for a produce that resolved without passing through there.
+        if (sendAttach && !sendAttached(sendAttach)) {
+          this.signal({ type: "ms:close-producer", producerId: producer.id });
+          producer.close();
+          endSend?.();
+          throw new MediaE2eeRefusedError(MEDIA_E2EE_SEND_REFUSED, { cause: sendAttach.error });
+        }
         rec(ev("sfu.produce", { d: { source, kind: track.kind } }));
 
-        const entry: Producer = { producer, source, stream, encoding };
+        const entry: Producer = { producer, source, stream, encoding, endSend };
         produced.push(entry);
         // Record incrementally, not once after the whole loop: a screen
         // share produces video then audio, and if audio throws, this.producers
@@ -1705,10 +2015,40 @@ export class MediasoupVideo implements VideoTransport {
       // producer whose track is about to stop and never deliver anything.
       for (const p of produced) {
         this.signal({ type: "ms:close-producer", producerId: p.producer.id });
-        p.producer.close();
+        this.closeProducer(p);
       }
       this.producers.delete(source);
       throw err;
+    }
+  }
+
+  /**
+   * onRtpSender, for one produce: mediasoup-client calls it with the new
+   * sender before the first frame exists and before the offer that would
+   * negotiate it. A failure is not thrown from here: mediasoup-client would
+   * leave the sender's transceiver behind unnegotiated, and the next produce
+   * on this transport would build its offer around it. Instead the track
+   * comes off the sender (replaceTrack is chained on the connection's
+   * operations, ahead of that offer), and the transport's produce listener
+   * refuses the produce with this error - which fails the produce all the
+   * same, and lets mediasoup-client take the sender down properly.
+   */
+  private attachSender(
+    hooks: MediaE2eeHooks,
+    sender: RTCRtpSender,
+    kind: MediaKind,
+    attach: SendAttach
+  ): void {
+    try {
+      hooks.attachSender(sender, kind);
+      attach.attached = true;
+    } catch (err) {
+      attach.error = err;
+      try {
+        sender.replaceTrack(null).catch(() => {});
+      } catch {
+        // A sender without replaceTrack: the refusal below still stands.
+      }
     }
   }
 
@@ -1722,7 +2062,7 @@ export class MediasoupVideo implements VideoTransport {
         type: "ms:close-producer",
         producerId: p.producer.id,
       });
-      p.producer.close();
+      this.closeProducer(p);
     });
     ps[0].stream.getTracks().forEach((t) => t.stop());
     this.producers.delete(source);
@@ -1785,6 +2125,31 @@ export class MediasoupVideo implements VideoTransport {
     return p;
   }
 
+  /**
+   * The hooks' extra RTCConfiguration, as createSendTransport /
+   * createRecvTransport options; nothing at all without them. mediasoup-client
+   * spreads additionalSettings over its own RTCPeerConnection defaults,
+   * having first dropped iceServers, iceTransportPolicy, bundlePolicy and
+   * rtcpMuxPolicy from it, so it cannot undo the relay servers passed beside
+   * it or the bundling the handler relies on.
+   *
+   * Per direction: on Chrome's older API `encodedInsertableStreams` holds
+   * every frame until a transform is connected, so it belongs only where
+   * one will be. On a handler that never offers the sender or receiver
+   * (rtpHooksUnsupported) none ever is: nothing extra then, whatever the
+   * hooks say. Nothing is produced or consumed on that handler in any case
+   * (e2eeImpossible). Still an empty object rather than none, so settings
+   * the SFU put in its options do not take their place.
+   */
+  private e2eeTransportSettings(
+    direction: "send" | "recv"
+  ): { additionalSettings?: Partial<RTCConfiguration> } {
+    const hooks = this.e2eeHooks();
+    if (!hooks) return {};
+    if (this.rtpHooksUnsupported()) return { additionalSettings: {} };
+    return { additionalSettings: hooks.transportSettings(direction) };
+  }
+
   private async createSendTransport(): Promise<void> {
     const ws = this.sfuWs;
     const msg = await this.request<MSTransportOptions>(
@@ -1807,6 +2172,7 @@ export class MediasoupVideo implements VideoTransport {
       // path to the SFU at all - voice (which does carry iceServers,
       // libp2p/voice.ts) worked and video silently never did (finding 7).
       iceServers: getIceServers(),
+      ...this.e2eeTransportSettings("send"),
     });
     rec(ev("sfu.transport.create", { d: { direction: "send" } }));
 
@@ -1825,6 +2191,14 @@ export class MediasoupVideo implements VideoTransport {
     this.sendTransport.on(
       "produce",
       async ({ kind, rtpParameters, appData }, callback, errback) => {
+        // Here, after onRtpSender and before the SFU knows of the producer,
+        // a sender that got no transform is refused: nothing it carries has
+        // anywhere to go, and mediasoup-client takes it down again.
+        const e2ee = (appData as { e2ee?: SendAttach }).e2ee;
+        if (e2ee && !sendAttached(e2ee)) {
+          errback(new MediaE2eeRefusedError(MEDIA_E2EE_SEND_REFUSED, { cause: e2ee.error }));
+          return;
+        }
         try {
           const source = (appData as { source: VideoSource }).source;
           const { producerId } = await this.request<{ producerId: string }>(
@@ -1899,6 +2273,7 @@ export class MediasoupVideo implements VideoTransport {
       // See createSendTransport - the recv leg needs the same relay path
       // (finding 7).
       iceServers: getIceServers(),
+      ...this.e2eeTransportSettings("recv"),
     });
     rec(ev("sfu.transport.create", { d: { direction: "recv" } }));
 
@@ -1930,10 +2305,39 @@ export class MediasoupVideo implements VideoTransport {
    * problem. Oldest goes first - a stale announcement is the least useful.
    */
   private queueProducer(msg: MSNewProducer): void {
+    // Once per producer: a held one can be queued again by each consume
+    // that finds it still not ready (an unparked camera, a watch click).
+    this.queuedProducers = this.queuedProducers.filter((q) => q.producerId !== msg.producerId);
     if (this.queuedProducers.length >= MAX_QUEUED_PRODUCERS) {
       this.queuedProducers.shift();
     }
     this.queuedProducers.push(msg);
+  }
+
+  /**
+   * Hold back a producer a consume found not decryptable yet, as its
+   * announcement would have been: recheckProducers announces it again, and
+   * a screen share comes back as a tile, or straight into a watch.
+   */
+  private holdProducer(
+    peerId: string,
+    producerId: string,
+    source: VideoSource,
+    kind?: "audio" | "video"
+  ): void {
+    rec(
+      ev("sfu.consume", {
+        peer: peerId,
+        d: { phase: "held-e2ee", producer: producerId, source, kind: kind ?? null },
+      })
+    );
+    this.queueProducer({
+      type: "ms:new-producer",
+      peerId,
+      producerId,
+      source,
+      ...(kind ? { kind } : {}),
+    });
   }
 
   /**
@@ -2028,6 +2432,22 @@ export class MediasoupVideo implements VideoTransport {
           this.queueProducer(msg);
           break;
         }
+        // Held the same way until the peer announces an epoch for the kind
+        // and its key is with the worker (recheckProducers looks again). A
+        // screen share held here gets no tile, so it cannot be clicked. The
+        // announcement does not say which of a share's two producers this
+        // is: unknown, it waits on the video's readiness, and the consume
+        // checks again for the kind the SFU then reports.
+        if (!this.receiveReady(msg.peerId, mediaKindOf(msg.source, msg.kind ?? "video"))) {
+          rec(
+            ev("sfu.consume", {
+              peer: msg.peerId,
+              d: { phase: "held-e2ee", producer: msg.producerId, source: msg.source },
+            })
+          );
+          this.queueProducer(msg);
+          break;
+        }
         // Camera is auto-consumed as before.
         // Screen share is opt-in - emit transmissionAvailable so the UI can show a tile.
         if (msg.source === "screen") {
@@ -2068,6 +2488,10 @@ export class MediasoupVideo implements VideoTransport {
         }
         break;
       case "ms:peer-left":
+        // A producer of theirs still held back (by the roster, or until it
+        // can be decrypted) went with them: drained later, its consume
+        // could only fail.
+        this.queuedProducers = this.queuedProducers.filter((q) => q.peerId !== msg.peerId);
         // peerLeft takes every track the app holds for them, the last one of
         // a parked camera included.
         for (const [producerId, peerId] of [...this.parkedCameras]) {
@@ -2103,6 +2527,8 @@ export class MediasoupVideo implements VideoTransport {
         break;
 
       case "ms:producer-closed": {
+        // Held back and now gone: nothing left to consume.
+        this.queuedProducers = this.queuedProducers.filter((q) => q.producerId !== msg.producerId);
         // Close all consumers for this producer and emit trackRemoved
         let told = false;
         this.consumers.forEach((consumerList, peerId) => {
@@ -2264,6 +2690,15 @@ export class MediasoupVideo implements VideoTransport {
     ) {
       return;
     }
+    // Every consume passes here - an announcement, a watch click, an
+    // unparked camera, a stall, a rebuilt transport - and each can find the
+    // stream no longer decryptable (its epoch replaced or turned off). A
+    // camera is "camera" whatever the SFU says of it, so it is held before
+    // the SFU is asked for a consumer at all.
+    if (source === "camera" && !this.receiveReady(peerId, "camera")) {
+      this.holdProducer(peerId, producerId, source);
+      return;
+    }
     await this.ensureRecvTransport();
     if (!this.recvTransport) return;
     const transport = this.recvTransport;
@@ -2301,9 +2736,45 @@ export class MediasoupVideo implements VideoTransport {
       throw new Error(PRODUCER_GONE);
     }
 
+    // Only now is a screen producer's kind known: its video, or its sound.
+    // The same kind keys the transform below, so a kind the SFU misreports
+    // gets a stream that never decrypts, not someone else's key.
+    const kind = mediaKindOf(source, response.options.kind ?? "video");
+    if (!this.receiveReady(peerId, kind)) {
+      // The SFU made a consumer for this ask; it is not wanted yet.
+      this.cameraLayersSent.delete(producerId);
+      if (generation === this.joinGeneration) {
+        this.signal({ type: "ms:close-consumer", producerId });
+        if (!this.closedWhileConsuming.has(producerId)) {
+          this.holdProducer(peerId, producerId, source, response.options.kind);
+        }
+      }
+      return;
+    }
+
+    const hooks = this.e2eeHooks();
+    const recvAttach: { attached: boolean; error?: unknown } = { attached: false };
     let consumer: mediasoupClient.types.Consumer;
     try {
-      consumer = await this.recvTransport.consume(response.options);
+      consumer = await this.recvTransport.consume({
+        ...response.options,
+        // Called after the offer is applied and before the answer, so before
+        // a frame can reach the receiver. Not thrown out of: mediasoup-client
+        // would fail every consume batched with this one, and leave this
+        // one's media section behind. Checked below instead.
+        ...(hooks
+          ? {
+              onRtpReceiver: (receiver: RTCRtpReceiver) => {
+                try {
+                  hooks.attachReceiver(receiver, peerId, kind);
+                  recvAttach.attached = true;
+                } catch (err) {
+                  recvAttach.error = err;
+                }
+              },
+            }
+          : {}),
+      });
     } catch (err) {
       // A rejected consume leaves mediasoup-client's RemoteSdp holding the
       // media section the browser refused, and it rebuilds the whole offer
@@ -2312,6 +2783,26 @@ export class MediasoupVideo implements VideoTransport {
       // the recv side rather than leave the session quietly one-way.
       this.recoverRecvTransport();
       throw err;
+    }
+    // Fail closed: with encryption in play, a consumer whose receiver has no
+    // decrypting transform - the attach threw, or the handler never offered
+    // the receiver - is closed before its track reaches anything, and held
+    // for recheckProducers like one not ready (the worker it needs is gone).
+    if (hooks && (!recvAttach.attached || recvAttach.error !== undefined)) {
+      consumer.close();
+      rec(
+        ev("sfu.consume", {
+          peer: peerId,
+          d: { phase: "attach-failed", producer: producerId, source, kind, err: errText(recvAttach.error ?? "not called") },
+        })
+      );
+      if (generation === this.joinGeneration) {
+        this.signal({ type: "ms:close-consumer", producerId });
+        if (!this.closedWhileConsuming.has(producerId)) {
+          this.holdProducer(peerId, producerId, source, consumer.kind as "audio" | "video");
+        }
+      }
+      return;
     }
     // Stop watching / leave / another reconnect may win while consume awaits
     // signalling or SDP. Never resurrect that cancelled watch with a late track.

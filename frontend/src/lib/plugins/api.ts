@@ -193,7 +193,9 @@ export interface HostApi {
       /**
        * The element to float when the browser enters picture-in-picture on
        * its own (Chromium pops the window on a tab switch while media
-       * plays). A call in progress keeps its spotlight as the target.
+       * plays). A call in progress keeps its spotlight as the target. Only
+       * while the person has automatic picture-in-picture on (off by
+       * default); pictureInPicture() from a click works either way.
        */
       pipVideo?: HTMLVideoElement;
     } | null
