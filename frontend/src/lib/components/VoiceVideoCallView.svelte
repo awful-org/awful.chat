@@ -2617,7 +2617,10 @@ import {
         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div class="flex justify-start">
             <div
-              class="flex gap-1.5 rounded-xl border border-white/10 bg-zinc-900/95 p-2"
+              class={cn(
+                "flex gap-1.5",
+                !dockedControls && "rounded-xl border border-white/10 bg-zinc-900/95 p-2"
+              )}
             >
               <Tip text={muted ? "Unmute microphone" : "Mute microphone"}>
                 {#snippet children(props)}
