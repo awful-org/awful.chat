@@ -800,7 +800,7 @@
           : []),
         {
           id: "remove",
-          label: "Remove room",
+          label: "Leave room",
           icon: Trash2,
           destructive: true,
           confirm: true,

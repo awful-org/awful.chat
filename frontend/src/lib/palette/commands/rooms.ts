@@ -279,7 +279,7 @@ export const roomCommands: CmdSource = (host) => {
 
     cmds.push({
       id: "room.remove",
-      title: "Remove room",
+      title: "Leave room",
       group: "Rooms",
       icon: Trash2,
       danger: true,
@@ -288,7 +288,7 @@ export const roomCommands: CmdSource = (host) => {
         open: () => ({
           kind: "confirm",
           id: "room.remove",
-          title: "Remove room",
+          title: "Leave room",
           message: `Remove "${currentTitle}" and its history? This cannot be undone.`,
           confirmLabel: "Remove",
           confirm: () => host.removeRoom(activeCode),

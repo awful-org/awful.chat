@@ -27,6 +27,7 @@
     disabled = false,
     ignoreNonKeyboardFocus = false,
     suppressed = false,
+    keepOnClick = false,
     content,
     children,
   }: {
@@ -46,6 +47,11 @@
      * rendered again, so it keeps focus.
      */
     suppressed?: boolean;
+    /**
+     * Stay up when the control is pressed: for a button whose press changes
+     * what the tooltip says, so the new text is read where the old one was.
+     */
+    keepOnClick?: boolean;
     content?: Snippet;
     children: Snippet<[Record<string, unknown>]>;
   } = $props();
@@ -63,7 +69,7 @@
        'Context "Tooltip.Provider" not found' at render time without it, which
        takes the whole component tree down, not just the tooltip. -->
   <TooltipPrimitive.Provider {delayDuration} {ignoreNonKeyboardFocus}>
-    <TooltipPrimitive.Root bind:open disabled={suppressed}>
+    <TooltipPrimitive.Root bind:open disabled={suppressed} disableCloseOnTriggerClick={keepOnClick}>
       <TooltipPrimitive.Trigger>
         {#snippet child({ props })}
           {@render children(props)}

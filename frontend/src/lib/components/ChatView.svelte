@@ -250,7 +250,7 @@
      * four spellings of the same fact and could only ever be set together.
      * What it decides:
      *
-     *  - the leave control says "Leave call" rather than "Remove room", since
+     *  - the leave control says "Leave call" rather than "Leave room", since
      *    there is no saved room to remove;
      *  - it needs no second click, because hanging up already takes
      *    everything and a confirm nothing signposts reads as a broken button;
@@ -2531,7 +2531,7 @@
       ? "Leave call"
       : isDmChat
         ? "Remove conversation"
-        : "Remove room"
+        : "Leave room"
   );
   /** The door, for a removal too: it reads as "out of this room" at a glance. */
   const LeaveIcon = LogOut;
@@ -2953,7 +2953,7 @@
             {/if}
           </div>
         {/if}
-        <Tip text={notifyText}>
+        <Tip text={notifyText} keepOnClick>
           {#snippet children(props)}
             <Button
               {...props}
