@@ -40,6 +40,7 @@
      * itself when it opens (a close button can be the first thing in it).
      */
     ignoreNonKeyboardFocus?: boolean;
+    /**
      * Keep the tooltip shut for now, and close it if it is up: while what the
      * control opened covers the spot. Unlike `disabled`, the control is not
      * rendered again, so it keeps focus.
