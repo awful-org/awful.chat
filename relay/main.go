@@ -2103,6 +2103,8 @@ func main() {
 		mux.HandleFunc("/telemetry/list", handleTelemetryList)
 		mux.HandleFunc("/telemetry/get", handleTelemetryGet)
 		startTelemetrySweeper()
+		// Internal only - no edge routes it (peerid.go).
+		mux.HandleFunc("/peer-id", getOnly(handlePeerID))
 		log.Printf("[http] Starting API server on port %s", apiPort)
 		server := &http.Server{
 			Addr:              ":" + apiPort,

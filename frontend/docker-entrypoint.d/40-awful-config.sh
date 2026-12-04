@@ -27,6 +27,42 @@ api_url=${APP_API_URL:-${VITE_API_URL:-}}
 relay=${APP_RELAY_MULTIADDR:-${VITE_RELAY_MULTIADDR:-}}
 sfu=${APP_SFU_URLS:-${VITE_SFU_URLS:-${APP_SFU_URL:-${VITE_SFU_URL:-}}}}
 
+# No multiaddr given, but told where to ask: the standalone docker-compose.yml
+# sets these two, so a fresh instance needs nobody to copy the relay's peerId
+# out of its boot log. APP_RELAY_ADDR is the multiaddr without the /p2p/ part
+# (/dns4/relay.example.com/tcp/443/wss), APP_RELAY_PEER_ID_URL the relay's
+# internal GET /peer-id (relay/peerid.go). A multiaddr that IS set always
+# wins, and docker-compose.dokploy.yml sets neither, so nothing changes there.
+#
+# Failing here is deliberate. The script exits non-zero, nginx's entrypoint
+# stops, and docker restarts the container (restart: unless-stopped) until the
+# relay answers - which is what happens after a reboot, when docker starts
+# containers in no particular order. Serving a /config.json with no relay
+# instead would leave a healthy-looking instance that cannot connect.
+if [ -z "$relay" ] && [ -n "${APP_RELAY_PEER_ID_URL:-}" ]; then
+  if [ -z "${APP_RELAY_ADDR:-}" ]; then
+    echo "[awful] ERROR: APP_RELAY_PEER_ID_URL is set but APP_RELAY_ADDR is not" >&2
+    exit 1
+  fi
+  if ! peer_id=$(wget -q -T 5 -O - "$APP_RELAY_PEER_ID_URL"); then
+    echo "[awful] ERROR: could not read the relay's peerId from" \
+         "$APP_RELAY_PEER_ID_URL; exiting so docker retries once the relay" \
+         "is up" >&2
+    exit 1
+  fi
+  peer_id=$(printf '%s' "$peer_id" | tr -d ' \t\r\n')
+  # A libp2p peerId is base58btc: no 0, O, I or l, and nothing else. Anything
+  # that is not one goes nowhere near the file the app trusts.
+  case $peer_id in
+    '' | *[!123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]*)
+      echo "[awful] ERROR: $APP_RELAY_PEER_ID_URL answered something that" \
+           "is not a peerId" >&2
+      exit 1
+      ;;
+  esac
+  relay="${APP_RELAY_ADDR%/}/p2p/$peer_id"
+fi
+
 # Feature flags. Bare USE_QS/USE_QC are accepted too - they name nothing else
 # in this container, and they are the spelling the flags were asked for.
 use_qs=${APP_USE_QS:-${USE_QS:-${VITE_USE_QS:-}}}
