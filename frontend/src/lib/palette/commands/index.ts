@@ -1,12 +1,14 @@
 import type { Cmd } from "../types";
 import type { CmdSource, PaletteHost } from "../host";
 import { roomCommands } from "./rooms";
+import { channelCommands } from "./channels";
 import { settingsCommands } from "./settings";
 import { actionCommands } from "./actions";
 import { pluginCommands } from "./plugins";
 
 export const allSources: CmdSource[] = [
   roomCommands,
+  channelCommands,
   settingsCommands,
   actionCommands,
   pluginCommands,

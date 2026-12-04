@@ -27,6 +27,7 @@ const host: PaletteHost = {
   openDm: () => {},
   removeRoom: () => {},
   openCreateJoin: () => {},
+  channels: null,
 };
 
 function room(roomCode: string, name: string): Room {
