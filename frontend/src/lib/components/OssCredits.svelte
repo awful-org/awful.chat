@@ -68,6 +68,21 @@
           what: "your 12 word recovery phrase and did:key encoding",
           url: "https://github.com/paulmillr/scure-bip39",
         },
+        {
+          name: "noble-post-quantum",
+          what: "ML-KEM, the post-quantum half of direct message and mailbox encryption",
+          url: "https://github.com/paulmillr/noble-post-quantum",
+        },
+        {
+          name: "OPAQUE",
+          what: "short invite codes: a six character code nobody can test guesses against offline",
+          url: "https://github.com/serenity-kit/opaque",
+        },
+        {
+          name: "edwards25519",
+          what: "the relay's checks on ed25519 keys",
+          url: "https://github.com/FiloSottile/edwards25519",
+        },
       ],
     },
     {
@@ -128,6 +143,16 @@
           what: "the emoji picker",
           url: "https://github.com/nolanlawson/emoji-picker-element",
         },
+        {
+          name: "marked + DOMPurify",
+          what: "markdown file previews, cleaned before they are shown",
+          url: "https://github.com/markedjs/marked",
+        },
+        {
+          name: "gifenc / gifuct-js",
+          what: "cropping animated GIF avatars",
+          url: "https://github.com/mattdesl/gifenc",
+        },
       ],
     },
     {
@@ -157,6 +182,11 @@
           name: "Traefik",
           what: "routes a self-hosted instance's traffic",
           url: "https://traefik.io/traefik",
+        },
+        {
+          name: "webpush-go",
+          what: "push notifications sent by the relay",
+          url: "https://github.com/SherClockHolmes/webpush-go",
         },
       ],
     },
