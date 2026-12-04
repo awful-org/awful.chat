@@ -29,7 +29,6 @@
   import GifImage from "./GifImage.svelte";
   import { identityStore } from "$lib/identity/identity.svelte";
   import {
-    Headphones,
     UserPlus,
     UserRoundMinus,
     MessageCircle,
@@ -63,6 +62,7 @@
   import { currentVoiceChannel } from "$lib/transport/voice-channels";
   import { peersInCall } from "$lib/transport/voice-channel";
   import { stageCall } from "$lib/channel-ui";
+  import { MENU_ITEM, MENU_PANEL } from "$lib/menu-item";
 
   interface Props {
     open: boolean;
@@ -620,24 +620,18 @@
   </div>
 {/snippet}
 
-{#snippet SectionDivider(label: string, count: number, Icon?: typeof Users)}
-  <!-- The icon slot is always reserved so every section's label and count
-       start at the same x, icon or not - ragged headers read as misaligned. -->
-  <div class="flex select-none items-center gap-2 px-3 py-1.5">
-    {#if Icon}
-      <Icon class="size-4 shrink-0 {label === 'In call'
-          ? 'text-primary'
-          : 'text-muted-foreground'}" />
-    {:else}
-      <span class="size-4 shrink-0"></span>
-    {/if}
-    <span
-      class="select-none text-xs font-semibold uppercase tracking-wider font-mono {label ===
-      'In call'
+{#snippet SectionDivider(label: string, count: number)}
+  <!-- The channel list's headings ("Text", "Voice"), with the count the way
+       a voice channel gives its own; lined up with the avatars below. -->
+  <div class="flex select-none items-baseline gap-1.5 px-4 pt-2 pb-1">
+    <h3
+      class="text-[11px] font-semibold {label === 'In call'
         ? 'text-primary'
-        : 'text-muted-foreground'}">{label}</span
+        : 'text-muted-foreground'}"
     >
-    <Badge variant="secondary" class="text-muted-foreground">{count}</Badge>
+      {label}
+    </h3>
+    <span class="text-[11px] text-muted-foreground tabular-nums">{count}</span>
   </div>
 {/snippet}
 
@@ -650,7 +644,7 @@
     {:else}
       {#if inCallUsers.length > 0}
         <div class="rounded-lg border border-primary/20 bg-primary/5 pb-1 mb-2">
-          {@render SectionDivider("In call", inCallUsers.length, Headphones)}
+          {@render SectionDivider("In call", inCallUsers.length)}
           {#each inCallUsers as user (user.did)}
             {@render UserItem(user)}
           {/each}
@@ -681,7 +675,7 @@
       role="menu"
       tabindex="-1"
       data-vaul-no-drag
-      class="{isMobile ? 'absolute' : 'fixed'} z-50 min-w-40 select-none rounded-md border border-border bg-popover py-1 shadow-xl"
+      class="{isMobile ? 'absolute' : 'fixed'} z-50 min-w-48 select-none {MENU_PANEL}"
       style="top: {userMenu.y}px; left: {userMenu.x}px"
       {@attach focusFirstItem}
       onkeydown={onMenuKeydown}
@@ -694,41 +688,58 @@
           {@const Icon = item.action === "profile" ? UserRound : item.action === "edit" ? Pencil : Copy}
           <button
             type="button"
-            class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer"
+            role="menuitem"
+            class={MENU_ITEM}
             onclick={() => runSelfAction(item.action, self)}
           >
-            <Icon class="size-4" />
+            <Icon />
             {item.label}
           </button>
         {/each}
       {:else}
+        {@const member = userMenu.user}
         <!-- Never "unavailable": an offline member is reached by DID, and the
-             DM itself warns when it will only land while both are online. -->
+             DM itself warns when it will only land while both are online.
+             The items and their order are a call tile's and the chat's. -->
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer"
-          onclick={() =>
-            userMenu && handleOpenDm(userMenu.user.peerId ?? userMenu.user.did)}
+          role="menuitem"
+          class={MENU_ITEM}
+          onclick={() => handleOpenDm(member.peerId ?? member.did)}
         >
-          <MessageCircle class="size-4" />
-          Send DM
+          <MessageCircle />
+          Message
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class={MENU_ITEM}
+          onclick={() => {
+            closeUserMenu();
+            openProfileCard(member);
+          }}
+        >
+          <UserRound />
+          View profile
         </button>
         {#if !isInPhonebook(userMenuContact)}
           <button
             type="button"
-            class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer"
+            role="menuitem"
+            class={MENU_ITEM}
             onclick={() => handleAddToPhonebook(userMenuContact)}
           >
-            <UserPlus class="size-4" />
+            <UserPlus />
             Add to phonebook
           </button>
         {:else}
           <button
             type="button"
-            class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono text-destructive hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer"
+            role="menuitem"
+            class="{MENU_ITEM} text-destructive"
             onclick={() => handleRemoveFromPhonebook(userMenuContact)}
           >
-            <UserRoundMinus class="size-4" />
+            <UserRoundMinus />
             Remove from phonebook
           </button>
         {/if}
@@ -745,10 +756,11 @@
               <button
                 {...props}
                 type="button"
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted focus-visible:bg-muted focus-visible:outline-none cursor-pointer {blocked ? '' : 'text-destructive'}"
+                role="menuitem"
+                class="{MENU_ITEM} {blocked ? '' : 'text-destructive'}"
                 onclick={() => handleToggleBlock(user)}
               >
-                <Ban class="size-4" />
+                <Ban />
                 {blocked ? "Unblock" : "Block"}
               </button>
             {/snippet}
@@ -781,20 +793,12 @@
     </DrawerContent>
   </Drawer>
 {:else if open}
+  <!-- No heading row of its own: the chat header beside it already says
+       how many members there are, and the sections say who is where. -->
   <aside
+    aria-label="Members"
     class="w-60 border-l border-border bg-background flex flex-col h-full shrink-0"
   >
-    <div
-      class="flex h-13 shrink-0 select-none items-center gap-2 border-b border-border px-3"
-    >
-      <Users class="size-4 text-muted-foreground" />
-      <span class="select-none text-xs font-semibold uppercase tracking-wider font-mono"
-        >Users</span
-      >
-      <Badge variant="secondary" class="text-muted-foreground"
-        >{users.length}</Badge
-      >
-    </div>
     <ScrollArea class="flex-1 min-h-0">
       {@render UserListContent()}
     </ScrollArea>
