@@ -1820,22 +1820,22 @@ import {
   </button>
 {/snippet}
 
-<!-- Who is in the call and, when video is end-to-end encrypted, that it
-     is: quiet, beside the count, never a panel of its own. Wraps under the
-     count on a phone too narrow for both beside the Layout button. -->
+<!-- Who is in the call and, when video is end-to-end encrypted, a lock
+     before the count that says so on hover or focus: quiet, never a panel
+     of its own. -->
 {#snippet callDetails()}
-  <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-    <span>{callPeerIds.size + 1} in the call</span>
+  <span class="flex min-w-0 items-center gap-1.5">
     {#if mediaE2eeMode === "enforce"}
       <Tip text={VIDEO_ENCRYPTED_TIP}>
         {#snippet children(props)}
-          <span {...props} class="inline-flex cursor-help items-center gap-1">
+          <span {...props} class="inline-flex cursor-help items-center">
             <Lock class="size-3 shrink-0" aria-hidden="true" />
-            {VIDEO_ENCRYPTED_LABEL}
+            <span class="sr-only">{VIDEO_ENCRYPTED_LABEL}</span>
           </span>
         {/snippet}
       </Tip>
     {/if}
+    <span>{callPeerIds.size + 1} in call</span>
   </span>
 {/snippet}
 
