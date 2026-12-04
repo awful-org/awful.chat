@@ -36,6 +36,12 @@
     return pairingLimits({ uses: people ?? 1 }).uses;
   }
 
+  // One control: the presets and, at the end of the same row, a field for any
+  // other count up to the relay's limit. The field holds only a number the
+  // presets do not, so a picked preset is not shown twice.
+  const isPick = (n: number | null) => n !== null && PEOPLE_PICKS.includes(n);
+  let otherPeople = $state<number | null>(isPick(lastPeople) ? null : lastPeople);
+
   function submit(): void {
     people = lastPeople = peopleCount();
     lastMinutes = minutes;
@@ -45,29 +51,48 @@
 
 <div class="space-y-3 rounded-lg border border-border p-3 font-mono">
   <div class="space-y-1.5">
-    <label for={peopleId} class="block text-xs text-foreground">People who can join</label>
-    <Input
-      id={peopleId}
-      type="number"
-      inputmode="numeric"
-      min="1"
-      max={PAIRING_MAX_USES}
-      step="1"
-      bind:value={people}
-      onblur={() => (people = peopleCount())}
-      class="h-8 font-mono"
-    />
-    <div class="flex gap-1">
+    <span id={peopleId} class="block text-xs text-foreground">People who can join</span>
+    <div class="flex gap-1" role="group" aria-labelledby={peopleId}>
       {#each PEOPLE_PICKS as n (n)}
         <button
           type="button"
           aria-pressed={people === n}
-          onclick={() => (people = n)}
+          onclick={() => {
+            people = n;
+            otherPeople = null;
+          }}
           class="flex-1 cursor-pointer rounded-md border px-2 py-1 text-xs transition-colors {people === n
             ? 'border-primary bg-primary/15 text-primary'
             : 'border-border text-muted-foreground hover:text-foreground'}">{n}</button
         >
       {/each}
+      <Input
+        type="number"
+        inputmode="numeric"
+        min="1"
+        max={PAIRING_MAX_USES}
+        step="1"
+        placeholder="Other"
+        aria-label="Other number of people, up to {PAIRING_MAX_USES}"
+        bind:value={
+          () => otherPeople,
+          (v) => {
+            otherPeople = v ?? null;
+            people = v ?? null;
+          }
+        }
+        onblur={() => {
+          if (otherPeople === null) {
+            if (people === null) people = 1;
+            return;
+          }
+          people = peopleCount();
+          otherPeople = isPick(people) ? null : people;
+        }}
+        class="h-auto w-18 shrink-0 px-2 py-1 text-center font-mono text-xs shadow-none md:text-xs {otherPeople !== null
+          ? 'border-primary bg-primary/15 text-primary dark:bg-primary/15'
+          : 'border-border bg-transparent dark:bg-transparent'}"
+      />
     </div>
   </div>
   <div class="space-y-1.5">
@@ -87,9 +112,9 @@
   </div>
   <div class="flex gap-2">
     {#if onBack}
-      <Button variant="ghost" size="sm" class="font-mono text-xs cursor-pointer" onclick={onBack}>Back</Button>
+      <Button variant="ghost" class="font-mono cursor-pointer" onclick={onBack}>Back</Button>
     {/if}
-    <Button size="sm" class="flex-1 font-mono text-xs cursor-pointer" disabled={busy} onclick={submit}>
+    <Button class="flex-1 font-mono cursor-pointer" disabled={busy} onclick={submit}>
       {busy ? "Getting a code..." : "Get code"}
     </Button>
   </div>

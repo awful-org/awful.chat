@@ -22,6 +22,7 @@
     loadRememberedPassword,
     clearRememberedPassword,
     resetTimerOnLogin,
+    rememberPasswordLabel,
   } from "$lib/identity/remembered-password";
   import { wipeLocalDatabase, deleteWebAuthnRecord } from "$lib/storage";
 
@@ -199,7 +200,7 @@
         aria-invalid={identityStore.error ? "true" : undefined}
         aria-describedby={identityStore.error ? "unlock-error" : undefined}
         autofocus={!canUseBiometrics}
-        class="bg-background border-input font-mono focus-visible:ring-ring
+        class="border-input font-mono focus-visible:ring-ring
           {identityStore.error
           ? 'border-destructive focus-visible:ring-destructive'
           : ''}"
@@ -213,7 +214,7 @@
         class="flex items-center gap-2 text-xs text-muted-foreground font-mono cursor-pointer"
       >
         <input type="checkbox" bind:checked={remember} disabled={identityStore.hasWebAuthn} class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer" />
-        {identityStore.hasWebAuthn ? "Remembering is unavailable while biometric unlock is enabled" : "Remember my password"}
+        {identityStore.hasWebAuthn ? "Staying signed in is unavailable while biometric unlock is on" : rememberPasswordLabel(getRememberDuration())}
       </label>
     </CardContent>
 

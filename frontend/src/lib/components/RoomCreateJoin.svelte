@@ -21,6 +21,7 @@
   import { viewportHeight } from "$lib/actions/viewport-height";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import { Tip } from "$lib/components/ui/tooltip";
   import {
     Card,
     CardContent,
@@ -30,7 +31,6 @@
   } from "$lib/components/ui/card";
   import { profileStore, loadProfile, saveName } from "$lib/profile.svelte";
   import AvatarPickerDialog from "$lib/components/AvatarPickerDialog.svelte";
-  import { transportState } from "$lib/transport/transport.svelte";
   import { displayPrefs } from "$lib/display-prefs.svelte";
 
   interface Props {
@@ -70,7 +70,6 @@
   $effect(() => { joinCode; joinController?.abort(); joinError = null; });
   let avatarDialogOpen = $state(false);
 
-  let { relayConnected } = $derived(transportState);
 
   $effect(() => {
     loadProfile();
@@ -185,35 +184,15 @@
 {#snippet card()}
   {#if !createdCode}
     <Card class="m-auto w-full max-w-sm bg-card border-border text-card-foreground">
+      <!-- No connection pill: the user bar under the sidebar already says
+           whether the app is connected. -->
       <CardHeader>
-        <div class="flex items-center justify-between">
-          <div>
-            <CardTitle class="text-xl font-mono text-foreground"
-              >Awful.chat</CardTitle
-            >
-            <CardDescription class="text-xs mt-1 text-muted-foreground">
-              Private rooms, peer-to-peer
-            </CardDescription>
-          </div>
-
-          <!-- Connection status pill: always shown, not gated on showConnectionInfo.
-               That setting controls only the floating panel on the right. -->
-          {#if relayConnected}
-            <div
-              class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-muted text-xs"
-            >
-              <span class="size-2 rounded-full bg-primary"></span>
-              <span class="text-muted-foreground">Connected</span>
-            </div>
-          {:else}
-            <div
-              class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-amber-300/10 text-xs"
-            >
-              <span class="size-2 rounded-full bg-amber-300"></span>
-              <span class="text-muted-foreground">Connecting...</span>
-            </div>
-          {/if}
-        </div>
+        <CardTitle class="text-xl font-mono text-foreground"
+          >Awful.chat</CardTitle
+        >
+        <CardDescription class="text-xs mt-1 text-muted-foreground">
+          Private rooms, peer-to-peer
+        </CardDescription>
       </CardHeader>
 
       <CardContent class="grid gap-6">
@@ -268,7 +247,7 @@
               });
             }}
             placeholder="Your display name"
-            class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
+            class="border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
           />
         </div>
 
@@ -277,8 +256,8 @@
           <Input
             id="room-name" autocomplete="off"
             bind:value={roomName}
-            placeholder="Room name (optional)"
-            class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono focus-visible:ring-ring"
+            placeholder="e.g. Book club"
+            class="border-input text-foreground placeholder:text-muted-foreground font-mono focus-visible:ring-ring"
           />
           <Button
             onclick={handleCreate}
@@ -306,26 +285,35 @@
               id="join-code" autocomplete="off" aria-describedby={joinError ? "room-join-error join-code-help" : "join-code-help"} aria-invalid={joinError ? "true" : undefined}
               bind:value={joinCode}
               placeholder="Paste a link or short code"
-              class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono pr-16 focus-visible:ring-ring"
+              class="border-input text-foreground placeholder:text-muted-foreground font-mono pr-18 focus-visible:ring-ring"
             />
-            <div class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-2">
-              <button
-                type="button"
-                onclick={() => { scanHint = null; scanError = null; scanning = true; }}
-                class="text-muted-foreground hover:text-foreground cursor-pointer"
-                aria-label="Scan a QR code"
-                title="Scan a QR code"
-              >
-                <ScanLine class="size-4" />
-              </button>
-              <button
-                type="button"
-                onclick={handlePaste}
-                class="text-muted-foreground hover:text-foreground cursor-pointer"
-                aria-label="Paste room code"
-              >
-                <Clipboard class="size-4" />
-              </button>
+            <div class="absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+              <Tip text="Scan a QR code">
+                {#snippet children(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    onclick={() => { scanHint = null; scanError = null; scanning = true; }}
+                    class="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                    aria-label="Scan a QR code"
+                  >
+                    <ScanLine class="size-4" />
+                  </button>
+                {/snippet}
+              </Tip>
+              <Tip text="Paste">
+                {#snippet children(props)}
+                  <button
+                    {...props}
+                    type="button"
+                    onclick={handlePaste}
+                    class="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                    aria-label="Paste room code"
+                  >
+                    <Clipboard class="size-4" />
+                  </button>
+                {/snippet}
+              </Tip>
             </div>
           </div>
           <p id="join-code-help" class="text-[11px] leading-relaxed text-muted-foreground">
