@@ -1,4 +1,5 @@
 import type { Cmd } from "./types";
+import type { SidebarChannels } from "$lib/sidebar-channels";
 
 /**
  * The slice of app behaviour the palette cannot reach on its own.
@@ -31,6 +32,14 @@ export interface PaletteHost {
 
   /** Open the existing create-or-join dialog. */
   openCreateJoin(): void;
+
+  /**
+   * The open room's channels exactly as the sidebar draws them, handlers
+   * and all, so a channel made here is made the way its "+" makes one. The
+   * create, rename and delete handlers are there only where the room may
+   * have channels. `null` when no room is open.
+   */
+  readonly channels: SidebarChannels | null;
 }
 
 /**

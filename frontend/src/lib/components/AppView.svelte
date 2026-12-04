@@ -1452,6 +1452,9 @@
     openDm: (peerId) => void handleSelectDm(peerId),
     removeRoom: (code) => void handleRemoveRoom(code),
     openCreateJoin,
+    get channels() {
+      return sidebarChannels;
+    },
   };
 
   // Manifest shortcut: long-press the installed icon > "New room".

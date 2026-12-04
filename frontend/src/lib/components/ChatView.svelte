@@ -67,6 +67,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { LazyTip, Tip } from "$lib/components/ui/tooltip";
+  import KeyHint from "$lib/components/palette/KeyHint.svelte";
   import { Separator } from "$lib/components/ui/separator";
   import {
     Drawer,
@@ -2906,7 +2907,16 @@
           {/snippet}
         </Tip>
         {#if !ephemeral}
+          <!-- Search is where people look for a room or a setting too: the
+               tip points them at the palette, which finds those. -->
           <Tip text="Search messages">
+            {#snippet content()}
+              <span class="flex items-center gap-2">
+                Search messages
+                <KeyHint keys={["Mod", "F"]} class="text-muted-foreground" />
+              </span>
+              <KeyHint text="finds rooms and actions" class="mt-1 text-muted-foreground" />
+            {/snippet}
             {#snippet children(props)}
               <Button
                 {...props}

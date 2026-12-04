@@ -11,6 +11,10 @@
    *       <Button {...props} variant="ghost" size="icon">...</Button>
    *     {/snippet}
    *   </Tip>
+   *
+   * `content` draws the tooltip instead of `text`, for one that carries more
+   * than a label (a shortcut hint). `text` is still required: it is what an
+   * empty or disabled Tip is decided on.
    */
   import { Tooltip as TooltipPrimitive } from "bits-ui";
   import TooltipContent from "./tooltip-content.svelte";
@@ -21,6 +25,7 @@
     side = "top",
     delayDuration = 250,
     disabled = false,
+    content,
     children,
   }: {
     text: string;
@@ -28,6 +33,7 @@
     delayDuration?: number;
     /** Skip the tooltip entirely (e.g. on touch devices). */
     disabled?: boolean;
+    content?: Snippet;
     children: Snippet<[Record<string, unknown>]>;
   } = $props();
 </script>
@@ -45,7 +51,9 @@
           {@render children(props)}
         {/snippet}
       </TooltipPrimitive.Trigger>
-      <TooltipContent {side}>{text}</TooltipContent>
+      <TooltipContent {side}
+        >{#if content}{@render content()}{:else}{text}{/if}</TooltipContent
+      >
     </TooltipPrimitive.Root>
   </TooltipPrimitive.Provider>
 {/if}

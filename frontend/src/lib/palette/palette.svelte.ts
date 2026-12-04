@@ -11,7 +11,7 @@ import { shortcutRows } from "./shortcuts";
  * filtering the catalog.
  */
 const SIGIL_GROUPS: Record<Sigil, readonly string[] | null> = {
-  "#": ["Rooms"],
+  "#": ["Rooms", "Channels"],
   "@": ["People"],
   ">": ["Settings", "Plugins"],
   "?": null,
