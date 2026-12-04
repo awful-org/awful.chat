@@ -14,7 +14,7 @@
    * same limits whatever this asks (relay/pairing.go).
    */
   import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
+  import { Slider } from "$lib/components/ui/slider";
   import { PAIRING_MAX_USES, pairingLimits } from "$lib/room-security/invitation-pairing";
 
   interface Props {
@@ -25,71 +25,69 @@
   }
   let { busy = false, onSubmit, onBack }: Props = $props();
 
-  let people = $state<number | null>(lastPeople);
+  let people = $state(lastPeople);
   let minutes = $state(lastMinutes);
-  const PEOPLE_PICKS = [1, 5, 10, 20];
-  const MINUTE_PICKS = [1, 5, 10, 30];
+  // The lifetimes offered, as the stops of one slider.
+  const MINUTE_STOPS = [1, 5, 10, 30];
   const peopleId = $props.id();
-
-  /** The typed number, whole and within 1..25 (an empty field is one person). */
-  function peopleCount(): number {
-    return pairingLimits({ uses: people ?? 1 }).uses;
-  }
+  const minutesId = `${peopleId}-minutes`;
 
   function submit(): void {
-    people = lastPeople = peopleCount();
+    people = lastPeople = pairingLimits({ uses: people }).uses;
     lastMinutes = minutes;
     onSubmit({ uses: people, ttlMs: minutes * 60_000 });
   }
 </script>
 
 <div class="space-y-3 rounded-lg border border-border p-3 font-mono">
-  <div class="space-y-1.5">
-    <label for={peopleId} class="block text-xs text-foreground">People who can join</label>
-    <Input
-      id={peopleId}
-      type="number"
-      inputmode="numeric"
-      min="1"
+  <div class="space-y-2">
+    <div class="flex items-baseline justify-between text-xs">
+      <span id={peopleId} class="text-foreground">People who can join</span>
+      <span class="tabular-nums text-primary">{people}</span>
+    </div>
+    <Slider
+      type="single"
+      min={1}
       max={PAIRING_MAX_USES}
-      step="1"
+      step={1}
       bind:value={people}
-      onblur={() => (people = peopleCount())}
-      class="h-8 font-mono"
+      aria-labelledby={peopleId}
+      class="w-full cursor-pointer"
     />
-    <div class="flex gap-1">
-      {#each PEOPLE_PICKS as n (n)}
-        <button
-          type="button"
-          aria-pressed={people === n}
-          onclick={() => (people = n)}
-          class="flex-1 cursor-pointer rounded-md border px-2 py-1 text-xs transition-colors {people === n
-            ? 'border-primary bg-primary/15 text-primary'
-            : 'border-border text-muted-foreground hover:text-foreground'}">{n}</button
-        >
-      {/each}
+    <div class="flex justify-between text-[10px] tabular-nums text-muted-foreground" aria-hidden="true">
+      <span>1</span>
+      <span>{PAIRING_MAX_USES}</span>
     </div>
   </div>
-  <div class="space-y-1.5">
-    <span class="block text-xs text-foreground">Valid for</span>
-    <div class="flex gap-1" role="group" aria-label="Valid for">
-      {#each MINUTE_PICKS as m (m)}
-        <button
-          type="button"
-          aria-pressed={minutes === m}
-          onclick={() => (minutes = m)}
-          class="flex-1 cursor-pointer rounded-md border px-2 py-1 text-xs transition-colors {minutes === m
-            ? 'border-primary bg-primary/15 text-primary'
-            : 'border-border text-muted-foreground hover:text-foreground'}">{m} min</button
-        >
+  <div class="space-y-2">
+    <div class="flex items-baseline justify-between text-xs">
+      <span id={minutesId} class="text-foreground">Valid for</span>
+      <span class="tabular-nums text-primary">{minutes} min</span>
+    </div>
+    <Slider
+      type="single"
+      min={0}
+      max={MINUTE_STOPS.length - 1}
+      step={1}
+      bind:value={
+        () => Math.max(0, MINUTE_STOPS.indexOf(minutes)),
+        (i) => (minutes = MINUTE_STOPS[i] ?? minutes)
+      }
+      aria-labelledby={minutesId}
+      aria-valuetext="{minutes} minutes"
+      class="w-full cursor-pointer"
+    />
+    <div class="flex justify-between text-[10px] tabular-nums text-muted-foreground" aria-hidden="true">
+      {#each MINUTE_STOPS as m (m)}
+        <span class={minutes === m ? "text-foreground" : ""}>{m}</span>
       {/each}
     </div>
   </div>
   <div class="flex gap-2">
     {#if onBack}
-      <Button variant="ghost" size="sm" class="font-mono text-xs cursor-pointer" onclick={onBack}>Back</Button>
+      <Button variant="ghost" class="font-mono cursor-pointer" onclick={onBack}>Back</Button>
     {/if}
-    <Button size="sm" class="flex-1 font-mono text-xs cursor-pointer" disabled={busy} onclick={submit}>
+    <Button class="flex-1 font-mono cursor-pointer" disabled={busy} onclick={submit}>
       {busy ? "Getting a code..." : "Get code"}
     </Button>
   </div>

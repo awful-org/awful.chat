@@ -1298,10 +1298,13 @@ export class LibP2PVoice implements VoiceTransport {
       if (dfnUnsupportedNoticeShown) return;
       dfnUnsupportedNoticeShown = true;
     }
+    // The toast for a device limit stays plain. Its reason (a sample rate, a
+    // missing API) travels with processingChanged above into diagnostics,
+    // and Settings > Camera & audio names it next to the engine choice.
     this.emit("status", {
       type: "app-warning",
       message: unsupported
-        ? `${NOISE_ENGINE_LABELS[engine]} noise suppression can't run on this device (${reason}), so ${instead} is used instead.`
+        ? "Using lighter noise suppression on this device."
         : `${NOISE_ENGINE_LABELS[engine]} noise suppression isn't available right now, so this call uses ${instead} instead.`,
     });
   }

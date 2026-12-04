@@ -323,7 +323,7 @@
               oninput={() => (nameTouched = true)}
               maxlength={64}
               placeholder="Your display name"
-              class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
+              class="border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
             />
 
             <button

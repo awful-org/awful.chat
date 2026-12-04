@@ -38,6 +38,7 @@
     roomInitials,
     sidebarColumn,
     timeAgo,
+    withOpenConversation,
     type DmContextAction,
     type SidebarView,
   } from "$lib/sidebar-rail";
@@ -224,7 +225,25 @@
   const column = $derived(sidebarColumn(view, activeRoomCode, rooms.map((r) => r.roomCode)));
   /** The room whose tile is selected: only while its channels are showing. */
   const selectedRoomCode = $derived(column.kind === "room" ? column.roomCode : null);
-  const dmGroups = $derived(dmSections(phonebook));
+  /** The conversations listed: the one on screen too, before its first message. */
+  const dmConversations = $derived(
+    withOpenConversation(
+      phonebook,
+      activeDmPeerId,
+      (a, b) => a === b || peerIdToDid(a) === peerIdToDid(b),
+      (peerId): PhonebookEntry => {
+        const did = peerIdToDid(peerId) || peerId;
+        return {
+          peerId,
+          nickname: transportState.peerNames.get(did) || transportState.peerNames.get(peerId) || did.slice(0, 16),
+          avatarUrl: transportState.peerAvatars.get(did) ?? transportState.peerAvatars.get(peerId) ?? null,
+          addedAt: Date.now(),
+          inPhonebook: isInPhonebook(peerId),
+        };
+      }
+    )
+  );
+  const dmGroups = $derived(dmSections(dmConversations));
   const dmsSelected = $derived(column.kind === "dms");
   const dmsPill = $derived(railPill(dmsSelected, dmUnreadTotal));
 
@@ -610,9 +629,25 @@
     // Collapsed, the rail lists the conversations itself, under this
     // button; pressed again it goes back to the rooms. Neither expands the
     // sidebar nor touches the saved collapsed setting.
+    const leaving = collapsed && view === "dms";
     if (collapsed) onChangeView(view === "dms" ? "rooms" : "dms");
     else onChangeView("dms");
+    if (leaving || activeDmPeerId) return;
+    // Beside a chat pane, the list alone left the room on screen next to it:
+    // the last conversation opens with it. Not on a phone, where the list is
+    // the whole screen and opening one would close it before it is seen.
+    if (!window.matchMedia("(min-width: 640px)").matches) return;
+    const listed = (dmGroups.find((g) => g.key === "messages")?.entries ?? []).map((e) => e.peerId);
+    // Only one already opened this session: opening marks it read, and the
+    // top of the list is the one with new messages nobody has looked at.
+    if (lastDm && listed.includes(lastDm)) onSelectDm(lastDm);
   }
+
+  /** The conversation last on screen, for the rail's button to go back to. */
+  let lastDm: string | null = null;
+  $effect(() => {
+    if (activeDmPeerId) lastDm = activeDmPeerId;
+  });
 
   // ── Room pictures (sidebar-rail.ts RoomPictureUrls) ───────────────────────
 
@@ -787,7 +822,7 @@
       const did = peerIdToDid(t.peerId) || t.peerId;
       const blocked = isBlockedDid(did);
       return [
-        { id: "dm", label: "Send DM", icon: MessageCircle, run: () => onSelectDm(t.peerId) },
+        { id: "dm", label: "Message", icon: MessageCircle, run: () => onSelectDm(t.peerId) },
         isInPhonebook(t.peerId)
           ? {
               id: "removePhonebook",
@@ -803,7 +838,9 @@
       ];
     }
     if (t.kind === "dm") {
-      const entry = phonebook.find((e) => e.peerId === t.peerId);
+      // The listed row, not the phonebook's: a conversation just opened is
+      // listed before the phonebook has it.
+      const entry = dmConversations.find((e) => e.peerId === t.peerId);
       const actions = dmContextActions?.length
         ? dmContextActions
         : dmMenuActions(t.peerId, {
@@ -1395,7 +1432,7 @@
               {@render dmTile(entry, group.key)}
             {/each}
           {/each}
-          {#if phonebook.length > 0 && rooms.length > 0}
+          {#if dmConversations.length > 0 && rooms.length > 0}
             <div class="h-px w-7 shrink-0 bg-sidebar-border" aria-hidden="true"></div>
           {/if}
         {/if}
@@ -1480,7 +1517,7 @@
             {#if column.kind === "room"}
               {roomName(roomsByCode.get(column.roomCode)!)}
             {:else if column.kind === "dms"}
-              Direct messages
+              Messages
             {:else}
               Rooms
             {/if}
@@ -1935,7 +1972,7 @@
 {/snippet}
 
 {#snippet dmList()}
-  {#if phonebook.length === 0}
+  {#if dmConversations.length === 0}
     <div class="flex h-full select-none flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
       <User class="size-8 opacity-50" aria-hidden="true" />
       <p class="whitespace-nowrap">No DMs yet</p>

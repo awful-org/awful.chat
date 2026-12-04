@@ -104,7 +104,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-yellow-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Session</Label
@@ -155,7 +155,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
       class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
     >
       <div class="flex items-center gap-2">
-        <div class="w-1 h-4 bg-red-500 rounded-full"></div>
+        <div class="w-1 h-4 bg-primary rounded-full"></div>
         <Label
           class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
           >Security</Label
@@ -204,7 +204,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
           type="password"
           bind:value={biometricPassword}
           placeholder="Password to enroll"
-          class="bg-background border-input font-mono focus-visible:ring-ring text-sm {biometricError
+          class="border-input font-mono focus-visible:ring-ring text-sm {biometricError
             ? 'border-destructive'
             : ''}"
         />
@@ -246,7 +246,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-violet-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Offline inbox</Label
@@ -273,7 +273,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-orange-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Duress password</Label
@@ -318,7 +318,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
       type="password"
       bind:value={duressPassword}
       placeholder="Duress password"
-      class="bg-background border-input font-mono focus-visible:ring-ring text-sm {duressError
+      class="border-input font-mono focus-visible:ring-ring text-sm {duressError
         ? 'border-destructive'
         : ''}"
     />
@@ -341,7 +341,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-cyan-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Sync</Label

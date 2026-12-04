@@ -90,7 +90,7 @@
         class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
       >
         <div class="flex items-center gap-2">
-          <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+          <div class="w-1 h-4 bg-primary rounded-full"></div>
           <Label
             class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
             >Resolution</Label
@@ -109,7 +109,7 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+          <div class="w-1 h-4 bg-primary rounded-full"></div>
           <Label
             class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
             >Frame rate</Label
@@ -128,7 +128,7 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+          <div class="w-1 h-4 bg-primary rounded-full"></div>
           <Label class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
             >Prioritize</Label>
         </div>

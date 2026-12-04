@@ -39,6 +39,17 @@ export function setResetTimerOnLogin(on: boolean): void {
   localStorage.setItem(RESET_TIMER_KEY, String(on));
 }
 
+/**
+ * The one label for the "remember my password" checkbox, which create,
+ * restore and unlock all offer for the same thing. `days` is the stored
+ * duration; -1 keeps it until the person logs out.
+ */
+export function rememberPasswordLabel(days: number): string {
+  return days < 0
+    ? "Keep this browser signed in until I log out"
+    : `Keep this browser signed in for ${days} days`;
+}
+
 async function authDb(): Promise<AuthDB> {
   return (await openDB("awful-auth", 1, {
     upgrade(db) {

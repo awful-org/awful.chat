@@ -19,7 +19,7 @@
   import { profileStore, loadProfile, saveName } from "$lib/profile.svelte";
   import type { KeypairRecord } from "$lib/identity/identity";
   import { enroll } from "$lib/identity/identity.svelte";
-  import { ArrowLeft, Smartphone, Info, Upload } from "@lucide/svelte";
+  import { ArrowLeft, Smartphone, Info, Upload, UserPlus, KeyRound } from "@lucide/svelte";
   // From the backup's own modules: sync.svelte.ts re-exports them, but brings
   // the whole transport with it, and this screen is the first an invite link
   // shows - before the app is even downloaded (IdentityGate.svelte).
@@ -31,7 +31,7 @@
     type BackupSummary,
     type EncryptedBackupFile,
   } from "$lib/transport/backup";
-  import { saveRememberedPassword } from "$lib/identity/remembered-password";
+  import { saveRememberedPassword, rememberPasswordLabel } from "$lib/identity/remembered-password";
   import { requestPersistentStorage } from "$lib/storage";
   import type DeviceSyncDialog from "$lib/components/DeviceSyncDialog.svelte";
   import QuirksNotice from "$lib/components/QuirksNotice.svelte";
@@ -232,6 +232,7 @@
   // once per browser; always reachable again from Settings > Quirks.
   const QUIRKS_SEEN_KEY = "awful:quirks-seen:v1";
   let quirksOpen = $state(false);
+  let quirksGotItEl = $state<HTMLElement | null>(null);
   // Only a real open -> close counts as "seen". The dialog primitive can emit
   // onOpenChange(false) while mounting, and persisting on that would silently
   // burn the notice for someone who merely reloaded the page.
@@ -270,6 +271,8 @@
     if (stored) return parseInt(stored, 10);
     return 15;
   }
+  // Same option, same words on create, restore and unlock.
+  const rememberLabel = rememberPasswordLabel(getRememberDuration());
 
   const passwordMismatch = $derived(
     passwordConfirm.length > 0 && password !== passwordConfirm
@@ -428,6 +431,7 @@
           onclick={() => (step = "create-password")}
           class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
         >
+          <UserPlus class="size-4" />
           Create new identity
         </Button>
         <Button
@@ -435,6 +439,7 @@
           variant="outline"
           class="w-full font-mono"
         >
+          <KeyRound class="size-4" />
           Restore from phrase
         </Button>
         <Button
@@ -447,7 +452,7 @@
           variant="outline"
           class="w-full font-mono"
         >
-          <Upload class="w-4 h-4 mr-2" />
+          <Upload class="size-4" />
           Restore from backup file
         </Button>
         <Button
@@ -457,7 +462,7 @@
           variant="outline"
           class="w-full font-mono"
         >
-          <Smartphone class="w-4 h-4 mr-2" />
+          <Smartphone class="size-4" />
           Sync from another device
         </Button>
         {@render syncLoadError()}
@@ -488,7 +493,7 @@
           Choose a password
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          Encrypts your recovery phrase on this device - min 8 characters
+          It encrypts your recovery phrase on this device.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col gap-3">
@@ -501,7 +506,7 @@
           onkeydown={(e) => {
             if (e.key === "Enter" && canCreate) handleCreate();
           }}
-          class="bg-background border-input font-mono focus-visible:ring-ring"
+          class="border-input font-mono focus-visible:ring-ring"
         />
         <div class="flex flex-col gap-1">
           <label for="create-password-confirm" class="text-xs font-medium">Confirm password</label>
@@ -513,7 +518,7 @@
             onkeydown={(e) => {
               if (e.key === "Enter" && canCreate) handleCreate();
             }}
-            class="bg-background border-input font-mono focus-visible:ring-ring
+            class="border-input font-mono focus-visible:ring-ring
 						{passwordMismatch ? 'border-destructive focus-visible:ring-destructive' : ''}"
           />
           {#if passwordMismatch}
@@ -522,7 +527,7 @@
             </p>
           {/if}
         </div>
-        <p id="create-password-help" class="text-xs text-muted-foreground">At least 8 characters. This password protects data on this device.</p>
+        <p id="create-password-help" class="text-xs text-muted-foreground">At least 8 characters.</p>
         {#if error}
           <p role="alert" class="text-xs text-destructive font-mono">{error}</p>
         {/if}
@@ -535,7 +540,7 @@
             bind:checked={remember}
             class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer"
           />
-          Keep this browser signed in for {getRememberDuration() < 0 ? "until logout" : `${getRememberDuration()} days`}
+          {rememberLabel}
         </label>
       </CardContent>
       <CardFooter>
@@ -555,15 +560,17 @@
           Write down your recovery phrase
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          These 12 words are the only way to recover your identity · store them
-          somewhere safe · they will not be shown again
+          These 12 words are the only way to recover your identity. Store them
+          somewhere safe: they will not be shown again.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col gap-4">
-        <div class="grid grid-cols-3 gap-2">
+        <!-- Two columns on a phone: the longest words ("dinosaur") overflow a
+             third of a narrow card. -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {#each mnemonicWords as word, i}
             <div
-              class="flex items-center gap-1.5 bg-background border border-border rounded px-2 py-1.5"
+              class="flex min-w-0 items-center gap-1.5 bg-background border border-border rounded px-2 py-1.5"
             >
               <span
                 class="text-muted-foreground text-xs w-4 text-right shrink-0"
@@ -613,7 +620,7 @@
           Set your profile
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          Optional · you can change this any time from the sidebar
+          Optional. You can change it any time from the sidebar.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col items-center gap-4">
@@ -660,7 +667,7 @@
             if (e.key === "Enter") handleFinish();
           }}
           placeholder="Your display name"
-          class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
+          class="border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
         />
       </CardContent>
       <CardFooter>
@@ -764,7 +771,7 @@
             type="password"
             bind:value={backupPassphrase}
             placeholder="Backup file passphrase"
-            class="bg-background border-input font-mono"
+            class="border-input font-mono"
           />
         {:else if !backupSummary}
           <label
@@ -810,7 +817,7 @@
             type="password"
             bind:value={backupPassword}
             placeholder="Account password from this backup"
-            class="bg-background border-input font-mono"
+            class="border-input font-mono"
           />
         {/if}
         {#if backupError}
@@ -887,7 +894,7 @@
           bind:value={restoreMnemonic}
           placeholder="word1 word2 word3 ..."
           rows={3}
-          class="w-full bg-background border border-input rounded-md px-3 py-2 text-foreground placeholder:text-muted-foreground font-mono text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+          class="w-full bg-transparent dark:bg-input/30 border border-input rounded-md px-3 py-2 text-foreground placeholder:text-muted-foreground font-mono text-sm resize-none shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         ></textarea>
         <label for="restore-password" class="text-xs font-medium">New password</label>
         <Input
@@ -898,7 +905,7 @@
           onkeydown={(e) => {
             if (e.key === "Enter" && canRestore) handleRestore();
           }}
-          class="bg-background border-input font-mono focus-visible:ring-ring"
+          class="border-input font-mono focus-visible:ring-ring"
         />
         <div class="flex flex-col gap-1">
           <label for="restore-password-confirm" class="text-xs font-medium">Confirm new password</label>
@@ -910,7 +917,7 @@
             onkeydown={(e) => {
               if (e.key === "Enter" && canRestore) handleRestore();
             }}
-            class="bg-background border-input font-mono focus-visible:ring-ring
+            class="border-input font-mono focus-visible:ring-ring
 						{restorePasswordMismatch
               ? 'border-destructive focus-visible:ring-destructive'
               : ''}"
@@ -935,7 +942,7 @@
             bind:checked={remember}
             class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer"
           />
-          Remember my password
+          {rememberLabel}
         </label>
       </CardContent>
       <CardFooter>
@@ -959,6 +966,13 @@
     <DialogContent
       class="bg-card border-border text-card-foreground font-mono w-full sm:max-w-lg flex flex-col max-h-[85vh] p-0"
       closeClass="top-6"
+      onOpenAutoFocus={(e) => {
+        // The first focusable node is a link at the end of the notes, and
+        // focusing it scrolls a phone's short list to the bottom. Start on
+        // the answer instead; the notes stay at their top.
+        e.preventDefault();
+        quirksGotItEl?.focus({ preventScroll: true });
+      }}
     >
       <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
         <DialogTitle class="font-mono text-base font-semibold">
@@ -978,6 +992,7 @@
       </div>
       <DialogFooter class="px-5 pb-5 pt-3 border-t border-border shrink-0">
         <Button
+          bind:ref={quirksGotItEl}
           onclick={() => {
             markQuirksSeen();
             quirksOpen = false;

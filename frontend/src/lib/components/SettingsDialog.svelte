@@ -56,9 +56,10 @@
     }
   }
   import { Button } from "$lib/components/ui/button";
+  import { Tip } from "$lib/components/ui/tooltip";
   import { lock } from "$lib/identity/identity.svelte";
   import {
-    LogOut,
+    LockKeyhole,
     SlidersHorizontal,
     User,
     Volume2,
@@ -160,7 +161,7 @@
     return () => media.removeEventListener("change", update);
   });
 
-  function handleLockLogout() {
+  function handleLock() {
     lock();
   }
 
@@ -320,15 +321,16 @@
     <div class="min-h-0 flex-1 overflow-y-auto">
       {@render TabBar()}
     </div>
-    <div class="shrink-0 pt-2 border-t border-border mt-2">
+    <!-- Not a tab: it locks at once, so it sits apart and looks like a button. -->
+    <div class="shrink-0 pt-3 border-t border-border mt-2">
       <Button
-        variant="ghost"
-        class="w-full font-mono text-xs text-muted-foreground justify-start
-          hover:bg-destructive/10! hover:text-destructive!"
-        onclick={handleLockLogout}
+        variant="outline"
+        size="sm"
+        class="w-full font-mono text-xs text-muted-foreground"
+        onclick={handleLock}
       >
-        <LogOut class="w-4 h-4 mr-2" />
-        Lock/Logout
+        <LockKeyhole class="size-3.5" />
+        Lock
       </Button>
     </div>
   </div>
@@ -439,12 +441,14 @@
           <kbd class="rounded border border-border px-1">&gt;</kbd>
           <span>finds any setting</span>
         </button>
-        <DialogClose
-          class="ring-offset-background focus:ring-ring rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden"
-        >
-          <XIcon class="size-4" />
-          <span class="sr-only">Close</span>
-        </DialogClose>
+        <Tip text="Close" ignoreNonKeyboardFocus>
+          {#snippet children(tipProps)}
+            <DialogClose {...tipProps} class="-my-1 size-8 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden">
+              <XIcon class="size-4" />
+              <span class="sr-only">Close</span>
+            </DialogClose>
+          {/snippet}
+        </Tip>
       </DialogHeader>
       <div class="min-h-0 flex-1 overflow-hidden px-4 pb-4">
         {@render DesktopContent()}
@@ -457,6 +461,7 @@
   open={avatarDialogOpen}
   scopeKey={avatarPickerRoom}
   value={getScopedProfile(avatarPickerRoom).avatarUrl}
+  name={getScopedProfile(avatarPickerRoom).nickname}
   onSave={(url) => avatarPickerRoom ? saveScopedFields(avatarPickerRoom, { pfpURL: url ?? null }) : saveAvatar(url)}
   onClose={() => {
     avatarDialogOpen = false;

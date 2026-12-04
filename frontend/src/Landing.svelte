@@ -720,7 +720,9 @@
     --bg-elevated: #121212;
     --fg: #e8e8e8;
     --fg-muted: #999;
-    /* --accent is now global via app.css */
+    /* The landing's green. The app's --accent is the grey hover surface now,
+       so this page names the primary green itself. */
+    --accent: var(--primary);
     --accent-dim: oklch(0.7 0.15 155);
     --border: #1a1a1a;
     --glow: rgba(0, 255, 136, 0.15);

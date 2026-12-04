@@ -318,7 +318,7 @@
         <Video class="mr-1 inline size-3" /> Camera
       </Label>
       <Select type="single" value={camera ?? ""} onValueChange={pickCamera}>
-        <SelectTrigger class="w-full bg-background border-input font-mono text-sm">
+        <SelectTrigger class="w-full border-input font-mono text-sm">
           <span class="block truncate">
             {cameras.devices.find((d) => d.deviceId === camera)?.label ||
               "System default"}
@@ -362,7 +362,7 @@
           <Mic class="mr-1 inline size-3" /> Microphone
         </Label>
         <Select type="single" value={mic ?? ""} onValueChange={pickMic}>
-          <SelectTrigger class="w-full bg-background border-input font-mono text-sm">
+          <SelectTrigger class="w-full border-input font-mono text-sm">
             <span class="block truncate">
               {mics.find((d) => d.deviceId === mic)?.label || "System default"}
             </span>

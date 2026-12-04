@@ -388,7 +388,7 @@
       {#if quickSend.status === "ready"}
         <div class="flex flex-wrap gap-2">
           <span
-            class="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-border bg-background px-3 py-2.5 text-muted-foreground truncate select-all"
+            class="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-input dark:bg-input/30 px-3 py-2.5 text-muted-foreground truncate select-all"
             title={link}>{shownLink}</span
           >
           <Button
@@ -444,7 +444,7 @@
                 enterkeyhint="go"
                 maxlength="12"
                 disabled={!!joining}
-                class="flex-1 min-w-0 h-11 rounded-lg border border-input bg-background px-3 tracking-widest placeholder:text-muted-foreground/60 disabled:opacity-60"
+                class="flex-1 min-w-0 h-11 rounded-lg border border-input bg-transparent dark:bg-input/30 px-3 tracking-widest placeholder:text-muted-foreground/60 disabled:opacity-60"
               />
               <Button
                 type="submit"
