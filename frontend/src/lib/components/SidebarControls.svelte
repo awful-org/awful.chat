@@ -4,13 +4,11 @@
   import { uiState } from "$lib/ui-state.svelte";
   import {
     Camera,
-    CameraOff,
     Headphones,
     HeadphoneOff,
     Mic,
     MicOff,
     Monitor,
-    MonitorOff,
     PhoneOff,
     Settings,
   } from "@lucide/svelte";
@@ -140,18 +138,17 @@
         aria-label={transportState.cameraOff
           ? "Turn on camera"
           : "Turn off camera"}
+        aria-pressed={!transportState.cameraOff}
         class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 transition-colors
           {cameraBlocked
           ? 'bg-secondary text-secondary-foreground opacity-50 cursor-not-allowed'
           : transportState.cameraOff
           ? 'cursor-pointer bg-secondary text-secondary-foreground hover:bg-secondary/80'
-          : 'cursor-pointer bg-destructive/20 text-destructive hover:bg-destructive/30'}"
+          : 'cursor-pointer bg-primary/20 text-primary ring-1 ring-primary/50 hover:bg-primary/30'}"
       >
-        {#if transportState.cameraOff}
-          <Camera class="size-4" />
-        {:else}
-          <CameraOff class="size-4" />
-        {/if}
+        <!-- The icon is the state (lit when on); the label is what a press
+             does. Red is kept for muted, deafened and leaving. -->
+        <Camera class="size-4" />
       </button>
         {/snippet}
       </Tip>
@@ -176,18 +173,15 @@
         aria-label={transportState.screenSharing
           ? "Stop screen share"
           : "Share screen"}
+        aria-pressed={transportState.screenSharing}
         class="flex {mediaBtnWidth} items-center justify-center rounded-md h-9 transition-colors
           {shareBlocked
           ? 'bg-secondary text-secondary-foreground opacity-50 cursor-not-allowed'
           : transportState.screenSharing
-          ? 'cursor-pointer bg-destructive/20 text-destructive hover:bg-destructive/30'
+          ? 'cursor-pointer bg-primary/20 text-primary ring-1 ring-primary/50 hover:bg-primary/30'
           : 'cursor-pointer bg-secondary text-secondary-foreground hover:bg-secondary/80'}"
       >
-        {#if transportState.screenSharing}
-          <MonitorOff class="size-4" />
-        {:else}
-          <Monitor class="size-4" />
-        {/if}
+        <Monitor class="size-4" />
       </button>
         {/snippet}
       </Tip>
@@ -287,6 +281,7 @@
         type="button"
         onclick={toggleMute}
         aria-label={transportState.muted ? "Unmute" : "Mute"}
+        aria-pressed={transportState.muted}
         class="flex items-center justify-center rounded-md size-8 cursor-pointer transition-colors
           {transportState.muted
           ? 'bg-destructive/20 text-destructive hover:bg-destructive/30'
@@ -311,6 +306,7 @@
         type="button"
         onclick={toggleDeafen}
         aria-label={transportState.deafened ? "Undeafen" : "Deafen"}
+        aria-pressed={transportState.deafened}
         class="flex items-center justify-center rounded-md size-8 cursor-pointer transition-colors
           {transportState.deafened
           ? 'bg-destructive/20 text-destructive hover:bg-destructive/30'
