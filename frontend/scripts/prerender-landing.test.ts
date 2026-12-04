@@ -38,6 +38,23 @@ describe("the pre-rendered landing page", () => {
     for (const q of questions) expect(shellBody).not.toContain(q);
   });
 
+  it("is picked by the container under the names the build writes", () => {
+    // 43-awful-landing.sh names the files itself. A variant renamed here and
+    // not there would fall back to the empty shell with only a log line.
+    const script = readFileSync(
+      new URL("../docker-entrypoint.d/43-awful-landing.sh", import.meta.url),
+      "utf8"
+    );
+    const picked = [...script.matchAll(/variant=(\S+) ;;/g)].map((m) => m[1]).sort();
+    expect(picked).toEqual(Object.keys(LANDING_VARIANTS).sort());
+    const want = (qs: boolean, qc: boolean) =>
+      Object.entries(LANDING_VARIANTS).find(([, f]) => f.useQs === qs && f.useQc === qc)![0];
+    expect(script).toContain(`truetrue) variant=${want(true, true)}`);
+    expect(script).toContain(`truefalse) variant=${want(true, false)}`);
+    expect(script).toContain(`falsetrue) variant=${want(false, true)}`);
+    expect(script).toContain(`*) variant=${want(false, false)}`);
+  });
+
   it("shows the No account section and its nav entry only with /qs or /qc on", () => {
     const off = renderLanding({ useQs: false, useQc: false });
     const qs = renderLanding({ useQs: true, useQc: false });

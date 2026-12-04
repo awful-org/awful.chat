@@ -104,7 +104,8 @@
   // main.ts reads for room links.
   function toSection(e: MouseEvent, href: string) {
     e.preventDefault();
-    document.querySelector(href)?.scrollIntoView({ behavior: "smooth" });
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelector(href)?.scrollIntoView({ behavior: calm ? "auto" : "smooth" });
   }
 
   /**

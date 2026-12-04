@@ -22,7 +22,12 @@
     type Route,
   } from "./pages";
 
-  let currentRoute = $state<Route>("landing");
+  // From the address, not "landing" until the first effect corrects it: the
+  // landing page would mount for a moment on every app address (and start
+  // loading its artwork), and the flash from the landing page would be let go
+  // before the screen it is covering for had loaded. The config is read and a
+  // room link is already out of the address before this component mounts.
+  let currentRoute = $state<Route>(routeFor(window.location.pathname));
 
   /**
    * Whether the app keeps the screen while locked. Until the first unlock of

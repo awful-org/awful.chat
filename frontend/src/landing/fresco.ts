@@ -423,7 +423,7 @@ export function createFresco(opts: {
         god.x = mid - GAP;
         adam.v = god.v = (adam.v + god.v * 2.4) / 3.4;
       }
-      const swell = p > 0.25 && !touching ? Math.sin(now / 1900) * 0.35 : 0;
+      const swell = p > 0.25 && !touching && !reduced ? Math.sin(now / 1900) * 0.35 : 0;
       god.vy += (26 * (swell - god.y) - 10 * god.vy) * h;
       god.y += god.vy * h;
     }
@@ -432,12 +432,18 @@ export function createFresco(opts: {
       spawnGlim(now);
       nextGlim = now + 50 + Math.random() * 150;
     }
-    draw();
+    // Scrolled out of sight, nothing is drawn: a pointer moving over the rest
+    // of the page still lands here, and would repaint a canvas nobody sees.
+    const seen = box.getBoundingClientRect().bottom > 0;
+    if (seen) draw();
     const moving =
       Math.abs(adam.v) + Math.abs(god.v) + Math.abs(god.vy) > 0.02 ||
       Math.abs(adam.x - goalA) + Math.abs(god.x - goalG) > 0.02;
-    const seen = box.getBoundingClientRect().bottom > 0;
-    if (seen && (p !== target || moving || p > 0.25 || busy || idle || glims.length))
+    // Revealed, the picture keeps moving (the swell, the blocks over the
+    // eyes), so the loop keeps going; with reduced motion neither moves, and
+    // it stops as soon as the figures are in place.
+    const alive = p > 0.25 && !reduced;
+    if (seen && (p !== target || moving || alive || busy || idle || glims.length))
       raf = requestAnimationFrame(tick);
     else last = 0;
   }
