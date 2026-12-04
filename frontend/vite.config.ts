@@ -129,6 +129,10 @@ export default defineConfig(({ mode }) => ({
           // fails the build. Fetched on first use, like its ~8 MB model.
           "assets/df_bg-*.wasm",
           "third-party-notices.txt", // ~500 KB of license texts, on demand
+          // The landing page pre-rendered for crawlers (scripts/
+          // prerender-landing.mjs). Only nginx serves it, for / alone; the
+          // worker answers every navigation with the shell, as before.
+          "prerender/**",
           // Instance configuration, deliberately NOT part of the build. A
           // precache entry carries the file's revision hash, so including it
           // would put each instance's own relay and sfu back into sw.js and

@@ -4,6 +4,7 @@
   import { useQc, useQs } from "$lib/runtime-config";
   import { createFresco, type Fresco, type FrescoArt } from "./landing/fresco";
   import { animate, ease, enterApp, forgetFlash } from "./landing/handoff";
+  import { releasePrerendered } from "./landing/prerendered";
   import PrivacyDemo from "./landing/PrivacyDemo.svelte";
   import appShot from "./landing/assets/app.png";
   import appShotPhone from "./landing/assets/app-phone.png";
@@ -156,6 +157,9 @@
   }
 
   onMount(() => {
+    // In the document now: take the place of the pre-rendered copy, if the
+    // server sent one (landing/prerendered.ts).
+    releasePrerendered();
     forgetFlash();
     let gone = false;
     // The picture is a chunk of its own: nobody who goes straight to a room
@@ -714,6 +718,17 @@
     }
     .cta {
       top: 74%;
+    }
+    /* The phone screenshot's frame keeps its width and shape before the
+       picture has loaded. Centred with auto margins in a grid cell it shrank
+       to the image, which has no size until it arrives, so everything below
+       it moved up when the live page took over from the pre-rendered one,
+       and back down when the picture came in. */
+    .shot-wrap {
+      width: 100%;
+    }
+    .shot {
+      aspect-ratio: auto 780 / 1600;
     }
   }
 

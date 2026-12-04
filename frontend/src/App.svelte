@@ -10,6 +10,7 @@
   import { setPageTranslatable } from "$lib/page-translation";
   import { playBootSound } from "$lib/boot-sound";
   import { releaseFlash } from "./landing/handoff";
+  import { releasePrerendered } from "./landing/prerendered";
   // The app, its setup and unlock screens, /qs and /qc are chunks of their
   // own, so the landing page paints from a small entry; and the routes are
   // pages.ts's, which main.ts preloads from before this mounts.
@@ -63,6 +64,9 @@
   $effect(() => {
     if (identityStore.initializing) return;
     if (currentRoute === "landing") return releaseFlash();
+    // Only / is ever pre-rendered, and it is the landing page, which swaps
+    // itself in. Any other screen still must not sit behind the copy.
+    releasePrerendered();
     const page: LazyPage =
       currentRoute === "app" ? (gateShown ? "gate" : "app") : currentRoute;
     loadPage(page).then(releaseFlash, releaseFlash);
