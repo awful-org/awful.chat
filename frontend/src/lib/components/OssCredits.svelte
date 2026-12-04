@@ -53,6 +53,11 @@
           what: "the SFU's websocket signalling",
           url: "https://github.com/websockets/ws",
         },
+        {
+          name: "multiformats",
+          what: "the addresses and ids peers are written in: multiaddr and base58",
+          url: "https://github.com/multiformats/multiformats",
+        },
       ],
     },
     {
@@ -99,6 +104,11 @@
           url: "https://vite.dev",
         },
         {
+          name: "Vitest",
+          what: "runs the test suite",
+          url: "https://vitest.dev",
+        },
+        {
           name: "vite-plugin-pwa + Workbox",
           what: "the installable PWA and its offline cache",
           url: "https://vite-pwa-org.netlify.app",
@@ -107,6 +117,16 @@
           name: "Tailwind CSS",
           what: "styling",
           url: "https://tailwindcss.com",
+        },
+        {
+          name: "tailwind-merge / tailwind-variants / clsx",
+          what: "the class helpers under the styling",
+          url: "https://github.com/dcastil/tailwind-merge",
+        },
+        {
+          name: "Space Grotesk / JetBrains Mono",
+          what: "the typefaces on the landing page",
+          url: "https://github.com/floriankarsten/space-grotesk",
         },
         {
           name: "shadcn-svelte",
@@ -187,6 +207,16 @@
           name: "webpush-go",
           what: "push notifications sent by the relay",
           url: "https://github.com/SherClockHolmes/webpush-go",
+        },
+        {
+          name: "Caddy",
+          what: "HTTPS in front of a satellite SFU",
+          url: "https://caddyserver.com",
+        },
+        {
+          name: "Alpine Linux",
+          what: "the base of the container images",
+          url: "https://alpinelinux.org",
         },
       ],
     },
