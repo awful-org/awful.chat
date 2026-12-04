@@ -124,8 +124,8 @@
           url: "https://github.com/dcastil/tailwind-merge",
         },
         {
-          name: "Space Grotesk / JetBrains Mono",
-          what: "the typefaces on the landing page",
+          name: "Space Grotesk / JetBrains Mono / Instrument Serif",
+          what: "the typefaces on the landing page, served from this server",
           url: "https://github.com/floriankarsten/space-grotesk",
         },
         {
@@ -262,6 +262,16 @@
           name: "jsQR / node-qrcode",
           what: "reading and drawing QR codes: room invites and device sync",
           url: "https://github.com/cozmo/jsQR",
+        },
+      ],
+    },
+    {
+      label: "Art",
+      items: [
+        {
+          name: "The Creation of Adam",
+          what: "Michelangelo's fresco in the Sistine Chapel (public domain), drawn in characters on the landing page",
+          url: "https://en.wikipedia.org/wiki/The_Creation_of_Adam",
         },
       ],
     },

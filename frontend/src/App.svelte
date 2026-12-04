@@ -9,6 +9,7 @@
   import { applyRouteMeta } from "$lib/page-meta";
   import { setPageTranslatable } from "$lib/page-translation";
   import { playBootSound } from "$lib/boot-sound";
+  import { releaseFlash } from "./landing/handoff";
   // The app, its setup and unlock screens, /qs and /qc are chunks of their
   // own, so the landing page paints from a small entry; and the routes are
   // pages.ts's, which main.ts preloads from before this mounts.
@@ -54,6 +55,17 @@
 
   $effect(() => {
     init();
+  });
+
+  // Arrived from the landing page under its flash (main.ts): fade the white
+  // once the first screen is in, or once it could not load, so the white
+  // never stays up on its own.
+  $effect(() => {
+    if (identityStore.initializing) return;
+    if (currentRoute === "landing") return releaseFlash();
+    const page: LazyPage =
+      currentRoute === "app" ? (gateShown ? "gate" : "app") : currentRoute;
+    loadPage(page).then(releaseFlash, releaseFlash);
   });
 
   // Once for each load of the app, locked or not; not on the landing page or

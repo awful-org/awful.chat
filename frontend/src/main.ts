@@ -7,6 +7,11 @@ import { setPageTranslatable } from "$lib/page-translation";
 import { captureInstallPrompt } from "$lib/install-prompt.svelte";
 import { firstPage, optionalRoute, preloadPage, routeFor } from "./pages";
 import { settleKeys, takeRoomFromAddress } from "$lib/room-location";
+import { holdFlash } from "./landing/handoff";
+
+// The landing page's way in ends in a white flash, and this page starts under
+// it: up before anything paints, faded by App once the first screen is in.
+holdFlash();
 
 // Before anything else runs or loads: an incoming room link leaves the
 // address bar, and an invitation is parked for the screens that join it.
