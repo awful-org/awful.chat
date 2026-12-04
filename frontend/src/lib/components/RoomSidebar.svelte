@@ -89,6 +89,7 @@
   import GifImage from "./GifImage.svelte";
   import PluginIcon from "$lib/plugins/PluginIcon.svelte";
   import { Tip } from "$lib/components/ui/tooltip";
+  import KeyHint from "$lib/components/palette/KeyHint.svelte";
   import { isMenuKey, longPress } from "$lib/actions/long-press";
   import { SELF_MENU, profileScopeFor, type SelfMenuAction } from "$lib/self-menu";
   import { openSettings } from "$lib/ui-state.svelte";
@@ -1487,7 +1488,13 @@
           {#if column.kind === "room"}
             {@const code = column.roomCode}
             {@const open = menu?.kind === "room" && menu.code === code}
+            <!-- The menu holds a few of the room's actions; the palette has
+                 them all, channels and calls too. -->
             <Tip text="Room options" side="bottom">
+              {#snippet content()}
+                <span class="block">Room options</span>
+                <KeyHint text="for channels and more" class="mt-1 text-muted-foreground" />
+              {/snippet}
               {#snippet children(props)}
                 <button
                   {...props}
