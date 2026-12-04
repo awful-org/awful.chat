@@ -10,7 +10,7 @@ export function channelNameError(value: string): string | null {
   if (sanitizeChannelName(value) === null) return "Type a name for the channel";
   // The sidebar's field stops at the limit; a prompt has no maxlength, so
   // say so rather than cut the name without a word.
-  if (Array.from(value.trim()).length > MAX_CHANNEL_NAME) {
+  if (Array.from(value.trim().replace(/\s+/g, " ")).length > MAX_CHANNEL_NAME) {
     return `Channel names are at most ${MAX_CHANNEL_NAME} characters`;
   }
   return null;
@@ -29,6 +29,11 @@ export const channelCommands: CmdSource = (host) => {
   const ch = host.channels;
   if (!ch) return [];
   const cmds: Cmd[] = [];
+  // A prompt can outlive the room it was opened in (Back switches room and
+  // leaves the palette open). Its answer then belongs to a room that is no
+  // longer on screen, so it is dropped, as the sidebar drops a half-typed name.
+  const room = host.activeRoomCode;
+  const sameRoom = () => host.activeRoomCode === room;
 
   // Somewhere to go: other text channels than the one on screen. A room
   // with only its chat has none, and its rooms row already opens it.
@@ -86,7 +91,9 @@ export const channelCommands: CmdSource = (host) => {
             title,
             placeholder: "new-channel",
             validate: channelNameError,
-            submit: (value) => create(kind, value),
+            submit: (value) => {
+              if (sameRoom()) return create(kind, value);
+            },
             submitLabel: "Create",
           }),
         },
@@ -113,7 +120,12 @@ export const channelCommands: CmdSource = (host) => {
           title: "Rename channel",
           initial: current.name,
           validate: channelNameError,
-          submit: (value) => rename("text", current.id, value),
+          // An unchanged name is not sent: it would carry a newer timestamp
+          // and undo a rename somebody else had just made.
+          submit: (value) => {
+            if (!sameRoom() || sanitizeChannelName(value) === current.name) return;
+            return rename("text", current.id, value);
+          },
           submitLabel: "Rename",
         }),
       },
@@ -139,7 +151,9 @@ export const channelCommands: CmdSource = (host) => {
           title: "Delete channel",
           message: `Delete "${current.name}" for everyone in this room? Its messages will not be shown any more.`,
           confirmLabel: "Delete",
-          confirm: () => remove("text", current.id),
+          confirm: () => {
+            if (sameRoom()) return remove("text", current.id);
+          },
         }),
       },
     });

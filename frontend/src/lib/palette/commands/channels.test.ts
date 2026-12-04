@@ -169,4 +169,34 @@ describe("channel commands", () => {
     await page.confirm();
     expect(channels.onDeleteChannel).toHaveBeenCalledWith("text", "aaaaaaaaaaaaaaaa");
   });
+
+  it("sends no rename when the name is unchanged", async () => {
+    const channels = managed({
+      text: [text("", "chat"), text("aaaaaaaaaaaaaaaa", "plans")],
+      selectedTextId: "aaaaaaaaaaaaaaaa",
+    });
+    const page = pageOf(byId(channels, "channel.rename"));
+    if (page.kind !== "prompt") throw new Error("not a prompt");
+    await page.submit("  plans ");
+    expect(channels.onRenameChannel).not.toHaveBeenCalled();
+  });
+
+  it("drops a create, rename or delete answered after the room changed", async () => {
+    const channels = managed({
+      text: [text("", "chat"), text("aaaaaaaaaaaaaaaa", "plans")],
+      selectedTextId: "aaaaaaaaaaaaaaaa",
+    });
+    const host = { ...hostWith(channels) } as { -readonly [K in keyof PaletteHost]: PaletteHost[K] };
+    const cmds = channelCommands(host);
+    const open = (id: string) => pageOf(cmds.find((c) => c.id === id)!);
+    const create = open("channel.create:text"), rename = open("channel.rename"), remove = open("channel.delete");
+    host.activeRoomCode = "rd2_other";
+    if (create.kind !== "prompt" || rename.kind !== "prompt" || remove.kind !== "confirm") throw new Error("wrong pages");
+    await create.submit("late");
+    await rename.submit("roadmap");
+    await remove.confirm();
+    expect(channels.onCreateChannel).not.toHaveBeenCalled();
+    expect(channels.onRenameChannel).not.toHaveBeenCalled();
+    expect(channels.onDeleteChannel).not.toHaveBeenCalled();
+  });
 });
