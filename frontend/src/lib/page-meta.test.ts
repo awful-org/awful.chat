@@ -41,7 +41,7 @@ function buildHead(): void {
   put('link[rel="canonical"]', "href", "https://awful.chat");
 
   vi.stubGlobal("document", {
-    title: "Awful.chat - private peer-to-peer chat",
+    title: "Awful.chat - encrypted peer-to-peer chat, no account",
     head: { querySelector: (sel: string) => els.get(sel) ?? null },
   });
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
@@ -71,11 +71,11 @@ describe("per-route page metadata", () => {
     const m = await load();
     m.applyRouteMeta("landing");
     expect(head()).toEqual({
-      title: "Awful.chat - private peer-to-peer chat",
+      title: "Awful.chat - encrypted peer-to-peer chat, no account",
       description: "Landing description.",
       canonical: "https://awful.chat",
       ogUrl: "https://awful.chat",
-      ogTitle: "Awful.chat - private peer-to-peer chat",
+      ogTitle: "Awful.chat - encrypted peer-to-peer chat, no account",
     });
   });
 
@@ -108,9 +108,9 @@ describe("per-route page metadata", () => {
     m.applyRouteMeta("qs");
     m.applyRouteMeta("landing");
     const h = head();
-    expect(h.title).toBe("Awful.chat - private peer-to-peer chat");
+    expect(h.title).toBe("Awful.chat - encrypted peer-to-peer chat, no account");
     expect(h.description).toBe("Landing description.");
-    expect(h.ogTitle).toBe("Awful.chat - private peer-to-peer chat");
+    expect(h.ogTitle).toBe("Awful.chat - encrypted peer-to-peer chat, no account");
   });
 
   it("survives a head with none of the tags in it", async () => {
