@@ -238,6 +238,11 @@ own Traefik. See [Behind Dokploy](#behind-dokploy) below.
 
 #### Before the first `up`
 
+- **A domain of its own.** Prefer a name used for nothing else, such as
+  `chat.example.com`. The app sends `Strict-Transport-Security` with
+  `includeSubDomains` for two years, so a browser that has visited the
+  instance refuses plain http on `DOMAIN` and on every name under it. On a
+  bare `example.com` that covers all your other subdomains.
 - **DNS.** An A record for `DOMAIN` and one for `relay.DOMAIN` (or your
   `RELAY_DOMAIN`), both pointing at the server. Certificates are requested
   on first start and fail without them. Do not add AAAA records unless
@@ -260,12 +265,15 @@ own Traefik. See [Behind Dokploy](#behind-dokploy) below.
 - **Memory.** The frontend image build peaked at about 3.7 GB resident in
   one measurement. A 2 GB VPS needs swap for it (2 GB or more) before the
   first `up`; the running instance needs far less.
-- **Docker Compose v2.25 or newer** (`docker compose version`). Docker's own
-  packages ship a current one.
+- **Docker Engine 25 or newer and Docker Compose v2.25 or newer** (`docker
+  version`, `docker compose version`). Docker's own packages ship current
+  ones; a distribution's older `docker.io` package may not.
 
 `.env` needs three values. `DOMAIN` and `ANNOUNCED_IP` are the domain and the
 server's public IPv4 address; `TURN_SECRET` is generated with `openssl rand
--hex 32`. `ACME_EMAIL` is optional. Everything else has a default.
+-hex 32`. All three are empty in `.env.example`, and `up` stops with a
+message naming whichever is still missing. `ACME_EMAIL` is optional.
+Everything else has a default.
 `VITE_API_URL` and `VITE_RELAY_MULTIADDR` stay empty: the compose derives the
 relay's address from `DOMAIN`, and the frontend container asks the relay for
 its peerId (which only exists once the relay has generated its key on the
@@ -291,8 +299,11 @@ libp2p side cannot see client addresses". That is why the proxy is Traefik
 rather than Caddy: Caddy has no per-client connection cap.
 
 Traefik never holds the Docker socket. It reads container labels through
-`docker-api`, a proxy that allows only read-only container queries, on a
-network nothing else joins.
+`docker-api`, a proxy that refuses every request that changes anything, on a
+network nothing else joins. Read-only is not harmless: if Traefik itself were
+compromised, it could read every container's environment, logs and files on
+that host through the proxy, though not start or change one. Give the
+instance its own server if other containers there hold anything sensitive.
 
 To update: `git pull && docker compose up -d --build`.
 
@@ -342,7 +353,7 @@ whose context holds no repository declares no commit.
 | `ANNOUNCED_IP` | yes | the server's public IP (SFU and coturn announce it) |
 | `ACME_EMAIL` | no | `docker-compose.yml` only: contact address on the Let's Encrypt account |
 | `ACME_CA_SERVER` | no | `docker-compose.yml` only: ACME directory, default Let's Encrypt production. Let's Encrypt staging (`https://acme-staging-v02.api.letsencrypt.org/directory`) for a trial run; delete the `letsencrypt` volume when switching back |
-| `PUBLIC_HTTP_PORT` / `PUBLIC_HTTPS_PORT` | no | `docker-compose.yml` only: host ports Traefik is published on, default 80 and 443. For testing next to something that holds them; certificates are validated on 80 and redirects go to 443 |
+| `PUBLIC_HTTP_PORT` / `PUBLIC_HTTPS_PORT` | no | `docker-compose.yml` only: host ports Traefik is published on, default 80 and 443. Only for testing the proxy next to something that holds them: on other ports certificates cannot be issued (validated on 80), and the relay and the SFU refuse the app, because they accept only the origin `https://<DOMAIN>` with no port |
 | `VITE_API_URL` | Dokploy only | relay API origin, e.g. `https://relay.<domain>`. `docker-compose.yml` defaults it to `https://<RELAY_DOMAIN>` |
 | `VITE_RELAY_MULTIADDR` | Dokploy only | the relay's libp2p multiaddr shown on boot. `docker-compose.yml` builds it from `RELAY_DOMAIN` and the peerId the relay reports when the frontend starts |
 | `TURN_SECRET` | yes | shared secret between the relay and coturn (`openssl rand -hex 32`); coturn refuses to start without it |

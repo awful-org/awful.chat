@@ -84,12 +84,19 @@ services:
       - --global.sendanonymoususage=false
       # No access log: it would be a record of every client address and when
       # it connected, which this instance has no use for.
-    # PUBLIC_HTTP_PORT / PUBLIC_HTTPS_PORT exist for testing on a machine
-    # where 80 and 443 are taken. A real instance keeps both: certificates
-    # are validated on port 80, and the redirects to https go to 443.
+    # PUBLIC_HTTP_PORT / PUBLIC_HTTPS_PORT exist for testing the proxy on a
+    # machine where 80 and 443 are taken, and for nothing else: an instance
+    # on other ports does not work in a browser. Certificates are validated
+    # on port 80, the redirects to https go to 443, and the relay and the SFU
+    # only accept the origin https://DOMAIN, with no port. See .env.example.
     ports:
       - "${PUBLIC_HTTP_PORT:-80}:80"
       - "${PUBLIC_HTTPS_PORT:-443}:443"
+    environment:
+      # Traefik does not read this. It is here so that `up` stops with a
+      # message when .env has no domain, instead of starting an instance
+      # that can never get a certificate.
+      AWFUL_DOMAIN: ${DOMAIN:?Set DOMAIN in .env to the public domain of this instance}
     volumes:
       # Certificates and the ACME account key. Lose this volume and the
       # certificates are requested again, which Let's Encrypt rate limits.
@@ -122,12 +129,19 @@ services:
   # the Docker socket holds the machine: the API can start a privileged
   # container with / mounted. Mounting the socket into Traefik, the one
   # internet-facing process here, would make any flaw in it a root shell on
-  # the host. This proxy answers Traefik's read-only questions (list and
-  # inspect containers, follow events) and refuses everything else, every
-  # POST included, and it sits on a network nothing else can reach. What a
-  # compromised Traefik could still read through it is what `docker inspect`
-  # shows: every container's environment and command line, TURN_SECRET and
-  # TELEMETRY_ADMIN_TOKEN among them. Less than the machine, not nothing.
+  # the host. This proxy lets Traefik read (list and inspect containers,
+  # follow events) and refuses every request that changes anything, every
+  # POST included, and it sits on a network nothing else can reach.
+  #
+  # Reading is still a lot. The proxy allows every GET under /containers, not
+  # only list and inspect, so a compromised Traefik could read what `docker
+  # inspect` shows (every container's environment and command line,
+  # TURN_SECRET and TELEMETRY_ADMIN_TOKEN among them), any container's logs,
+  # and any container's files through the archive and export endpoints: the
+  # relay's identity key in its data volume, and the data of unrelated
+  # containers on the same host. It could not start, stop or change one. Less
+  # than the machine, far from nothing: one more reason to give an instance
+  # its own server.
   docker-api:
     # Pinned to a minor line of the HAProxy it is built on, which upstream
     # rebuilds weekly: the way nginx:1.30-alpine is pinned. Upstream retired

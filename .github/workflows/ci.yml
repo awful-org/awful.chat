@@ -207,6 +207,36 @@ jobs:
             exit 1
           fi
 
+  # docker-compose.yml takes its services from docker-compose.dokploy.yml with
+  # `extends`, so an edit to either can break the other without touching it.
+  # Rendering both with a filled-in .env.example catches that, and a variable
+  # that lost its default.
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: both compose files render
+        run: |
+          set -euo pipefail
+          docker compose version
+          sed -e 's/^DOMAIN=$/DOMAIN=chat.example.com/' \
+              -e 's/^ANNOUNCED_IP=$/ANNOUNCED_IP=203.0.113.10/' \
+              -e 's/^TURN_SECRET=$/TURN_SECRET=0123456789abcdef0123456789abcdef/' \
+              .env.example > .env
+          for f in docker-compose.yml docker-compose.dokploy.yml; do
+            echo "== $f"
+            docker compose -f "$f" config --quiet
+          done
+      - name: the standalone file refuses to start without a domain
+        run: |
+          set -euo pipefail
+          sed -i 's/^DOMAIN=.*/DOMAIN=/' .env
+          if docker compose -f docker-compose.yml config --quiet 2>err.txt; then
+            echo "::error::docker-compose.yml rendered with an empty DOMAIN"
+            exit 1
+          fi
+          grep -q 'Set DOMAIN' err.txt
+
   # Every image builds from a clean context. Catches a Dockerfile that only
   # worked because of something lying around on the VPS.
   images:
