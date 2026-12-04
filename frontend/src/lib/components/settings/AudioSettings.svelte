@@ -467,7 +467,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-blue-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Camera</Label
@@ -482,7 +482,7 @@
       >
         <SelectTrigger
           aria-label="Camera"
-          class="w-full bg-background border-input font-mono text-sm focus:ring-ring"
+          class="w-full border-input font-mono text-sm focus:ring-ring"
         >
           <span class="block truncate">
             {cameras.devices.find((d) => d.deviceId === cameras.selected)
@@ -535,7 +535,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-green-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Microphone</Label
@@ -552,7 +552,7 @@
       >
         <SelectTrigger
           aria-label="Microphone"
-          class="bg-background border-input font-mono text-sm focus:ring-ring"
+          class="w-full border-input font-mono text-sm focus:ring-ring"
         >
           <span class="block truncate">
             {inputDevices.find((d) => d.deviceId === activeInput)?.label ||
@@ -602,7 +602,7 @@
   >
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2">
-        <div class="w-1 h-4 bg-blue-500 rounded-full"></div>
+        <div class="w-1 h-4 bg-primary rounded-full"></div>
         <Label
           class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
           >Noise Suppression</Label
@@ -618,12 +618,20 @@
             {voiceProcessing.loading ? "Loading…" : "Applying…"}
           </span>
         {:else}
+          <!-- The engine is the dropdown's; this says whether it is the one
+               running. It names an engine only when a fallback took over. -->
           <span
-            class="text-xs font-mono {shownEngine !== 'browser'
-              ? 'text-green-400'
+            class="text-xs font-mono {dtlnEnabled && shownEngine === noiseEngine
+              ? 'text-primary'
               : 'text-muted-foreground'}"
           >
-            {NOISE_ENGINE_LABELS[shownEngine]}
+            {!dtlnEnabled
+              ? "Off"
+              : shownEngine === noiseEngine
+                ? "On"
+                : shownEngine === "browser"
+                  ? "Browser fallback"
+                  : `${NOISE_ENGINE_LABELS[shownEngine]} fallback`}
           </span>
         {/if}
         <Switch
@@ -642,7 +650,7 @@
       >
         <SelectTrigger
           aria-label="Noise suppression engine"
-          class="bg-background border-input font-mono text-sm focus:ring-ring"
+          class="w-full border-input font-mono text-sm focus:ring-ring"
         >
           <span class="block truncate">{NOISE_ENGINE_LABELS[noiseEngine]}</span>
         </SelectTrigger>
@@ -840,7 +848,7 @@
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
-      <div class="w-1 h-4 bg-orange-500 rounded-full"></div>
+      <div class="w-1 h-4 bg-primary rounded-full"></div>
       <Label
         class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
         >Speakers</Label
@@ -857,7 +865,7 @@
       >
         <SelectTrigger
           aria-label="Speakers"
-          class="bg-background border-input font-mono text-sm focus:ring-ring"
+          class="w-full border-input font-mono text-sm focus:ring-ring"
         >
           <span class="block truncate">
             {outputDevices.find((d) => d.deviceId === activeOutput)?.label ||
@@ -909,7 +917,7 @@
   >
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2">
-        <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+        <div class="w-1 h-4 bg-primary rounded-full"></div>
         <Label
           class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
           >Screen Share Audio</Label

@@ -4,6 +4,7 @@
   import { onDestroy, tick } from "svelte";
   import { Label } from "$lib/components/ui/label";
   import { Button } from "$lib/components/ui/button";
+  import { Tip } from "$lib/components/ui/tooltip";
   import {
     getScopedProfile, hasScopedOverrides, loadRoomProfile, resetScopedProfile,
     saveScopedFields,
@@ -25,7 +26,7 @@
     Camera,
     Check,
     Copy,
-    LogOut,
+    LockKeyhole,
     Pencil,
     Plus,
     Trash2,
@@ -366,7 +367,7 @@
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
-    <div class="w-1 h-4 bg-purple-500 rounded-full"></div>
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
     <Label
       class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
       >Profile</Label
@@ -386,8 +387,8 @@
       disabled={switching || bannerPickerOpen || avatarDialogOpen}
       onclick={() => void selectRoom(code)}
       class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors cursor-pointer disabled:cursor-default {selected
-        ? 'bg-accent text-accent-foreground'
-        : 'text-muted-foreground hover:bg-accent/10 hover:text-foreground'}"
+        ? 'bg-primary text-primary-foreground'
+        : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
     >
       {@render scopeFace(room, selected)}
     </button>
@@ -401,7 +402,7 @@
     {:else}
       <span
         class="flex size-7 shrink-0 items-center justify-center rounded-md text-xs font-semibold {filled
-          ? 'bg-black/15 text-accent-foreground'
+          ? 'bg-black/15 text-primary-foreground'
           : room ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}"
       >
         {#if room}<span class="initial">{(room.name || "#").charAt(0).toUpperCase()}</span>{:else}<User class="size-4 text-current" />{/if}
@@ -412,13 +413,13 @@
       <!-- Always two lines, blank for a room with its own profile (the dot
            marks it), so every row and the picker keep one height. -->
       <span
-        class="block truncate font-mono text-[10px] {filled ? 'text-accent-foreground/65' : 'text-muted-foreground/70'}"
+        class="block truncate font-mono text-[10px] {filled ? 'text-primary-foreground/65' : 'text-muted-foreground/70'}"
         aria-hidden={subline ? undefined : "true"}>{subline || "\u00a0"}</span
       >
     </span>
     {#if code && hasScopedOverrides(code)}
       <span
-        class="size-1.5 shrink-0 rounded-full {filled ? 'bg-accent-foreground' : 'bg-primary'}"
+        class="size-1.5 shrink-0 rounded-full {filled ? 'bg-primary-foreground' : 'bg-primary'}"
         title="Changed in this room"
       ></span>
     {/if}
@@ -452,20 +453,15 @@
           </SelectTrigger>
           <SelectContent class="bg-popover border-border">
             <!-- One wrapping span: the item styles its last span as the
-                 content row, and the face must stay one row inside it.
-                 Highlighted rows go green like the list's selected row. -->
+                 content row, and the face must stay one row inside it. -->
             <SelectItem value="main" class="py-2">
-              {#snippet children({ highlighted })}
-                <span class="flex min-w-0 flex-1 items-center gap-2.5">{@render scopeFace(null, highlighted)}</span>
-              {/snippet}
+              <span class="flex min-w-0 flex-1 items-center gap-2.5">{@render scopeFace(null, false)}</span>
             </SelectItem>
             <SelectGroup>
               <SelectGroupHeading class="font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">Only in one room</SelectGroupHeading>
               {#each joinedRooms as room (room.roomCode)}
                 <SelectItem value={room.roomCode} class="py-2">
-                  {#snippet children({ highlighted })}
-                    <span class="flex min-w-0 flex-1 items-center gap-2.5">{@render scopeFace(room, highlighted)}</span>
-                  {/snippet}
+                  <span class="flex min-w-0 flex-1 items-center gap-2.5">{@render scopeFace(room, false)}</span>
                 </SelectItem>
               {/each}
             </SelectGroup>
@@ -604,6 +600,8 @@
             onkeydown={(e) => {
               if (e.key === "Enter") void commitName();
               if (e.key === "Escape") {
+                // Cancel only this edit: Escape would also close Settings.
+                e.stopPropagation();
                 nameValue = scopedProfile.nickname;
                 editing = null;
               }
@@ -832,6 +830,8 @@
             onkeydown={(e) => {
               if (e.key === "Enter") commitTag();
               if (e.key === "Escape") {
+                // Cancel only this edit: Escape would also close Settings.
+                e.stopPropagation();
                 tagText = scopedProfile.tagText ?? "";
                 editing = null;
               }
@@ -897,6 +897,8 @@
             onblur={commitBio}
             onkeydown={(e) => {
               if (e.key === "Escape") {
+                // Cancel only this edit: Escape would also close Settings.
+                e.stopPropagation();
                 bio = scopedProfile.bio ?? "";
                 editing = null;
               }
@@ -933,24 +935,29 @@
       <!-- DID -->
       {#if identityStore.did}
         <div
-          class="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 px-2 py-1.5"
+          class="flex items-center gap-2 rounded-md border border-border/50 bg-muted/30 py-1 pr-1 pl-2"
         >
           <span
             class="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
             >{identityStore.did}</span
           >
-          <button
-            type="button"
-            onclick={copyDid}
-            aria-label="Copy DID"
-            class="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {#if copiedDid}
-              <Check class="size-3.5 text-primary" />
-            {:else}
-              <Copy class="size-3.5" />
-            {/if}
-          </button>
+          <Tip text={copiedDid ? "Copied" : "Copy DID"}>
+            {#snippet children(props)}
+              <button
+                {...props}
+                type="button"
+                onclick={copyDid}
+                aria-label="Copy DID"
+                class="-my-0.5 size-8 shrink-0 grid place-items-center rounded-md cursor-pointer text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                {#if copiedDid}
+                  <Check class="size-4 text-primary" />
+                {:else}
+                  <Copy class="size-4" />
+                {/if}
+              </button>
+            {/snippet}
+          </Tip>
         </div>
       {/if}
     </div>
@@ -973,8 +980,8 @@
       class="w-full font-mono text-muted-foreground"
       onclick={() => lock()}
     >
-      <LogOut class="w-4 h-4 mr-2" />
-      Lock/Logout
+      <LockKeyhole class="size-4" />
+      Lock
     </Button>
   {/if}
 </div>

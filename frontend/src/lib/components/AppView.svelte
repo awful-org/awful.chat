@@ -2087,11 +2087,17 @@
                       No rooms available. Join or create a room first.
                     </p>
                   {/if}
-                  <Dialog.Close
-                    class="absolute right-4 top-5 rounded-sm opacity-70 hover:opacity-100"
-                  >
-                    <X class="size-4" />
-                  </Dialog.Close>
+                  <Tip text="Close" ignoreNonKeyboardFocus>
+                    {#snippet children(tipProps)}
+                      <Dialog.Close
+                        {...tipProps}
+                        aria-label="Close"
+                        class="absolute right-2 top-3 size-8 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                      >
+                        <X class="size-4" />
+                      </Dialog.Close>
+                    {/snippet}
+                  </Tip>
                 </Dialog.Content>
               </Dialog.Portal>
             </Dialog.Root>

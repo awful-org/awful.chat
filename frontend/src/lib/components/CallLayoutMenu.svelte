@@ -1,6 +1,7 @@
 <script lang="ts">
   import { callLayoutPrefs as prefs, setCallLayoutPrefs as set } from "$lib/call-layout-prefs.svelte";
   import { displayPrefs, setCallChatBeside, setCallPip } from "$lib/display-prefs.svelte";
+  import { Switch } from "$lib/components/ui/switch";
   let { phone = false }: { phone?: boolean } = $props();
 </script>
 
@@ -75,11 +76,12 @@
       {/each}
     </div></div>
     {#each [{ key: "screens", label: "Screen shares" }, { key: "apps", label: "Apps" }, { key: "self", label: "Your own camera" }] as const as option}
-      <label>{option.label}<input type="checkbox" checked={prefs[option.key]} onchange={(event) => set({ [option.key]: event.currentTarget.checked })} /></label>
+      <label>{option.label}<Switch checked={prefs[option.key]} onCheckedChange={(checked) => set({ [option.key]: checked })} /></label>
     {/each}
   </div>
   <div class="section extras">
-    <label>Automatic picture-in-picture<input type="checkbox" checked={displayPrefs.callPip} onchange={(event) => setCallPip(event.currentTarget.checked)} /></label>
+    <!-- Switches, as in Settings, where the same options live. -->
+    <label>Automatic picture-in-picture<Switch checked={displayPrefs.callPip} onCheckedChange={(checked) => setCallPip(checked)} /></label>
     {#if !phone}
       <div class="row"><span>Chat</span><div class="segments" role="group" aria-label="Chat position">
         <button type="button" class:active={!displayPrefs.callChatBeside} aria-pressed={!displayPrefs.callChatBeside} onclick={() => setCallChatBeside(false)}>Below</button>
@@ -94,7 +96,7 @@
   .section { display:flex; flex-direction:column; gap:8px; }
   h4 { margin:0; color:#a1a1aa; font-size:12px; font-weight:500; }
   button { font:inherit; color:inherit; cursor:pointer; }
-  button:focus-visible, input:focus-visible { outline:2px solid #24f29a; outline-offset:2px; }
+  button:focus-visible { outline:2px solid #24f29a; outline-offset:2px; }
   .cards { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
   .card { display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 6px 8px; border:1px solid #27272a; border-radius:10px; background:transparent; font-size:12px; color:#a1a1aa; }
   .card svg { width:100%; max-width:72px; height:auto; }
@@ -111,6 +113,5 @@
   .segments { display:flex; gap:2px; padding:2px; border-radius:8px; background:#09090b; }
   .segments button { display:flex; align-items:center; justify-content:center; min-height:28px; border:0; border-radius:6px; padding:4px 7px; background:transparent; color:#a1a1aa; font-size:11px; }
   .segments .active { background:#3f3f46; color:#fafafa; }
-  input { width:16px; height:16px; margin:0; accent-color:#24f29a; }
   .extras { border-top:1px solid #27272a; padding-top:12px; }
 </style>

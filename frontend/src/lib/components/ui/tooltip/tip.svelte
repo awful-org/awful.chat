@@ -25,6 +25,7 @@
     side = "top",
     delayDuration = 250,
     disabled = false,
+    ignoreNonKeyboardFocus = false,
     content,
     children,
   }: {
@@ -33,6 +34,11 @@
     delayDuration?: number;
     /** Skip the tooltip entirely (e.g. on touch devices). */
     disabled?: boolean;
+    /**
+     * Open on keyboard focus only, not on a focus a dialog moves there by
+     * itself when it opens (a close button can be the first thing in it).
+     */
+    ignoreNonKeyboardFocus?: boolean;
     content?: Snippet;
     children: Snippet<[Record<string, unknown>]>;
   } = $props();
@@ -44,7 +50,7 @@
   <!-- Provider lives here so a Tip works anywhere: bits-ui throws
        'Context "Tooltip.Provider" not found' at render time without it, which
        takes the whole component tree down, not just the tooltip. -->
-  <TooltipPrimitive.Provider {delayDuration}>
+  <TooltipPrimitive.Provider {delayDuration} {ignoreNonKeyboardFocus}>
     <TooltipPrimitive.Root>
       <TooltipPrimitive.Trigger>
         {#snippet child({ props })}

@@ -350,6 +350,7 @@
   open={avatarDialogOpen}
   scopeKey={sidebarRoomCode}
   value={sidebarProfile.avatarUrl}
+  name={sidebarProfile.nickname}
   onSave={(url) =>
     sidebarRoomCode
       ? saveScopedFields(sidebarRoomCode, { pfpURL: url ?? null })
