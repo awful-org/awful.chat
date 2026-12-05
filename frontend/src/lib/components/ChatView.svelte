@@ -94,6 +94,7 @@
   import EmojiPickerPopup from "./EmojiPickerPopup.svelte";
   import MessageContextMenu from "./MessageContextMenu.svelte";
   import { canOpenMessageMenu, getCopyableMessageText } from "$lib/message-context-menu";
+  import { SALUTE_KAOMOJI } from "$lib/kaomoji";
   import MentionInput from "./MentionInput.svelte";
   import UserListSidebar from "./UserListSidebar.svelte";
   import { SELF_MENU, profileScopeFor, type SelfMenuAction } from "$lib/self-menu";
@@ -1067,17 +1068,21 @@
     return () => observer.disconnect();
   });
 
-  /** Enabled plugin commands matching the draft's "/prefix". */
+  const SALUTE_COMMAND = { name: "salute", usage: "Send a salute", icon: "🫡" };
+  const SALUTE_TRIGGER = `/${SALUTE_COMMAND.name}`;
+
+  /** Built-in and enabled plugin commands matching the draft's "/prefix". */
   const filteredCommands = $derived.by(() => {
     if (!commandPopupOpen) return [];
     const m = draft.match(/^\/([a-z0-9-]*)$/);
     if (!m) return [];
     const prefix = m[1];
     const out: Array<{ name: string; usage: string; icon: string }> = [];
+    if (SALUTE_COMMAND.name.startsWith(prefix)) out.push(SALUTE_COMMAND);
     for (const [pluginId, registered] of getRegistry()) {
       if (!isPluginEnabled(pluginId)) continue;
       for (const cmd of registered.manifest.commands ?? []) {
-        if (cmd.name.startsWith(prefix)) {
+        if (cmd.name !== SALUTE_COMMAND.name && cmd.name.startsWith(prefix)) {
           out.push({ ...cmd, icon: registered.manifest.icon });
         }
       }
@@ -1133,6 +1138,12 @@
         commandSelectedIndex + 1
       );
     } else if (e.key === "Tab" || e.key === "Enter") {
+      // A fully typed salute is ready to send on the first Enter.
+      if (
+        e.key === "Enter" &&
+        draft === SALUTE_TRIGGER &&
+        filteredCommands[commandSelectedIndex]?.name === SALUTE_COMMAND.name
+      ) return;
       // Enter autocompletes like the mention popup; the completed command
       // (with its trailing space) closes the popup, so the NEXT Enter runs it.
       e.preventDefault();
@@ -1269,8 +1280,11 @@
     sendError = null;
     try {
 
-    // Check for slash commands
-    const slashMatch = text.match(/^\/([a-z0-9-]+)\s?(.*)$/);
+    const salute = text === SALUTE_TRIGGER;
+    if (salute) commandPopupOpen = false;
+
+    // Plugin commands run their own handlers. The salute uses the composer send path.
+    const slashMatch = salute ? null : text.match(/^\/([a-z0-9-]+)\s?(.*)$/);
     if (slashMatch) {
       const [, commandName, args] = slashMatch;
       const registry = getRegistry();
@@ -1328,7 +1342,7 @@
     }
 
     // Mentions ride the wire as signed @[did] tokens; the input kept names.
-    const wireText = serialize(text, draftMentionMap);
+    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap);
 
     if (stagedFiles.length > 0) {
       const sendToken = beginSendingPreview(stagedFiles, wireText);
@@ -4138,7 +4152,7 @@
         }}
       />
       <div class="relative flex w-full items-center">
-        <Tip text="Plugin commands">
+        <Tip text="Chat commands">
           {#snippet children(props)}
             <Button
               {...props}
@@ -4146,7 +4160,7 @@
               variant="ghost"
               size="icon"
               onclick={toggleCommandPalette}
-              aria-label="Plugin commands"
+              aria-label="Chat commands"
               class="absolute left-1.5 top-1/2 z-10 size-11 sm:size-8 shrink-0 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <SquareSlash class="size-4" />
@@ -4383,6 +4397,7 @@
 <EmojiPickerPopup
   open={composerEmojiOpen}
   anchor={composerEmojiAnchor}
+  showKaomoji
   onClose={() => (composerEmojiOpen = false)}
   onSelect={insertEmoji}
 />
