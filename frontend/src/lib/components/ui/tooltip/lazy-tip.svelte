@@ -97,11 +97,11 @@
              like Tip's delayed-open all the same. -->
         <TooltipContent
           {side}
-          id={contentId}
           customAnchor={anchor}
           class="data-[state=instant-open]:animate-in data-[state=instant-open]:fade-in-0"
-          >{text}</TooltipContent
         >
+          <span id={contentId} role="tooltip">{text}</span>
+        </TooltipContent>
       </TooltipPrimitive.Root>
     </TooltipPrimitive.Provider>
   {/if}
