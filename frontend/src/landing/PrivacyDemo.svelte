@@ -5,7 +5,9 @@
   // own words, and the frames of a call, sealed on this page with AES-GCM
   // under a key that never leaves it.
 
-  let { reduced }: { reduced: boolean } = $props();
+  // This plays with reduced motion too. It is the page's demonstration, a
+  // small clip and the text being typed, not decoration that moves the page:
+  // held on one frame it shows nothing of what it is there to show.
 
   let root: HTMLDivElement;
   let inp: HTMLInputElement;
@@ -77,11 +79,6 @@
   function startTyping() {
     if (touched) return;
     clearInterval(auto);
-    if (reduced) {
-      inp.value = SAMPLE;
-      void show();
-      return;
-    }
     inp.value = "";
     void show();
     let i = 0;
@@ -194,15 +191,6 @@
   function startVideo() {
     cancelAnimationFrame(vidRaf);
     loadSprite();
-    if (reduced) {
-      const still = () => {
-        scene(0.4);
-        void seal();
-      };
-      if (sprite!.complete) still();
-      else sprite!.addEventListener("load", still, { once: true });
-      return;
-    }
     vidRaf = requestAnimationFrame(frame);
   }
 

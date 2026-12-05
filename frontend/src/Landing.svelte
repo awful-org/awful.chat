@@ -117,11 +117,15 @@
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (busy) return;
+    busy = true;
     if (reduced) {
-      enterApp(false);
+      // No touch and no burst of light: the page fades to white, which is
+      // not movement, and the app fades in from it as it does otherwise.
+      flash.classList.add("full");
+      await animate(260, (t) => (flash.style.opacity = String(t)));
+      enterApp(true);
       return;
     }
-    busy = true;
     const origin = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const f = fromHero ? fresco : null;
     let fx = origin.left + origin.width / 2,
@@ -365,7 +369,7 @@
           </p>
         </div>
         <div class="demo">
-          <PrivacyDemo {reduced} />
+          <PrivacyDemo />
         </div>
       </div>
     </div>

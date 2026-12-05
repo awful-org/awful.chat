@@ -471,7 +471,8 @@ export function createFresco(opts: {
     base = stacked ? 0.3 + 0.7 * Math.max(0, Math.min(1, scrollY / (innerHeight * 0.22))) : 0;
     if (!busy && (noHover || target < base)) target = base;
     // The blocks over the eyes shuffle with the scroll itself, as well as on their own.
-    if (stacked && !reduced) eyeClock += Math.min(400, Math.abs(scrollY - lastY) * 9);
+    // With reduced motion as well: here they move only as far as the finger does.
+    if (stacked) eyeClock += Math.min(400, Math.abs(scrollY - lastY) * 9);
     lastY = scrollY;
     kick();
   }
