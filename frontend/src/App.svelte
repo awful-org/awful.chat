@@ -39,6 +39,13 @@
    * did: the unlock comes back to the room that was open.
    */
   let appOpened = $state(false);
+
+  // The first identity check has finished. /qc asks once, as it mounts,
+  // whether this device has an account, so it must not mount before then.
+  let booted = $state(false);
+  $effect(() => {
+    if (!identityStore.initializing) booted = true;
+  });
   $effect(() => {
     if (currentRoute === "app" && identityStore.isUnlocked) appOpened = true;
   });
@@ -170,17 +177,22 @@
   /qc before the spinner: its "use my account" unlock can auto-login with a
   remembered password, and that raises `initializing` too. Swapping the page
   for the spinner destroyed it mid-unlock; the remount then read the tab's
-  session as a guest's and called under a throwaway identity instead. The
-  route is only ever "qc" once boot has finished, so this skips nothing.
+  session as a guest's and called under a throwaway identity instead. Only
+  once boot has finished, though: before it, the page would find no account.
+
+  The landing page before the spinner too. It needs no identity, and on a
+  first visit the server sent it already rendered: waiting for the identity
+  check left that copy up, with a blank picture and a Start link that did
+  nothing special, for as long as the check took.
 -->
-{#if currentRoute === "qc"}
+{#if currentRoute === "qc" && booted}
   {@render lazyPage("qc")}
+{:else if currentRoute === "landing"}
+  <Landing />
 {:else if identityStore.initializing}
   {@render waiting()}
 {:else if currentRoute === "qs"}
   {@render lazyPage("qs")}
-{:else if currentRoute === "landing"}
-  <Landing />
 {:else if gateShown}
   {@render lazyPage("gate")}
 {:else}

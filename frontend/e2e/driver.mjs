@@ -306,7 +306,7 @@ export class Peer {
     if (before) {
       await this.clickLabel("Create or join room");
     }
-    await this.waitFor("create form", () => this.fill("Room name (optional)", name));
+    await this.waitFor("create form", () => this.fill("e.g. Book club", name));
     await this.waitFor("room created", async () => {
       await this.clickText("Create Room");
       return this.eval(`/Room created/.test(document.body.innerText)`);
@@ -330,7 +330,7 @@ export class Peer {
         return null;
       }
       await this.clickLabel("Create or join room");
-      await this.fill("Room name (optional)", name);
+      await this.fill("e.g. Book club", name);
       await this.clickText("Create Room");
       return null;
     });
