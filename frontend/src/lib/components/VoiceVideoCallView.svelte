@@ -47,6 +47,9 @@
   } from "$lib/transport/transport.svelte";
   import {
     setTransmissionOutputVolume,
+    muteTransmission,
+    unmuteTransmission,
+    rememberTransmissionVolume,
     stopWatchingTransmission,
     watchTransmission,
   } from "$lib/transport/transmission.svelte";
@@ -1175,10 +1178,10 @@ import {
         await toggleMute();
         break;
       case "mute-share":
-        setTransmissionOutputVolume(0);
+        muteTransmission();
         break;
       case "unmute-share":
-        setTransmissionOutputVolume(1);
+        unmuteTransmission();
         break;
       case "join-plugin":
         joinPluginTile(tile);
@@ -1248,6 +1251,14 @@ import {
     if (isInPhonebook(peerId)) await removeFromPhonebook(peerId);
     else await addToPhonebook(peerId);
     await refreshPhonebook();
+  }
+
+  /** The volume to come back to on unmute, kept as a drag or key press starts. */
+  function rememberPeerVolume(): void {
+    const peerId = tileMenuTile?.peerId;
+    if (!peerId) return;
+    const gain = getVoicePeerVolume(peerId);
+    if (gain > 0) preMuteGain.set(peerId, gain);
   }
 
   function onPeerVolume(value: number): void {
@@ -2788,15 +2799,20 @@ import {
                   <div
                     class="absolute right-0 bottom-[calc(100%+0.45rem)] w-32 rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-2 shadow-lg"
                   >
-                    <Slider
-                      type="single"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={transmissionOutputVolume}
-                      onValueChange={handleTransmissionVolumeChange}
-                      class="w-full"
-                    />
+                    <div
+                      onpointerdowncapture={rememberTransmissionVolume}
+                      onkeydowncapture={rememberTransmissionVolume}
+                    >
+                      <Slider
+                        type="single"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={transmissionOutputVolume}
+                        onValueChange={handleTransmissionVolumeChange}
+                        class="w-full"
+                      />
+                    </div>
                   </div>
                 {/if}
               </div>
@@ -2978,7 +2994,7 @@ import {
                 type="button"
                 onclick={stopCurrentWatch}
                 aria-label={stopWatchingLabel}
-                class="flex h-8 w-8 md:h-10 md:w-10 items-center justify-center rounded-lg bg-red-500/20 text-red-400 transition-all duration-200 hover:bg-red-500/30 ring-1 ring-red-500/50"
+                class="flex {ctrlSize} shrink-0 items-center justify-center rounded-lg bg-red-500/20 text-red-400 transition-all duration-200 hover:bg-red-500/30 ring-1 ring-red-500/50"
               >
                 <Radio class="size-4" />
               </button>
@@ -2987,16 +3003,17 @@ import {
               <div
                 class={cn(
                   "flex items-center gap-2 px-1",
+                  // As tall as the buttons beside it.
                   dockedControls &&
-                    "rounded-xl bg-zinc-900/95 border border-white/10 px-3 py-2.5"
+                    "h-11 rounded-xl bg-zinc-900/95 border border-white/10 px-3"
                 )}
               >
                 <button
                   type="button"
                   onclick={() =>
-                    setTransmissionOutputVolume?.(
-                      transmissionOutputVolume === 0 ? 1 : 0
-                    )}
+                    transmissionOutputVolume === 0
+                      ? unmuteTransmission()
+                      : muteTransmission()}
                   aria-label={transmissionOutputVolume === 0
                     ? "Unmute screen share"
                     : "Mute screen share"}
@@ -3010,7 +3027,11 @@ import {
                     <Volume2 class="size-4 shrink-0" />
                   {/if}
                 </button>
-                <div class="w-24">
+                <div
+                  class="w-24"
+                  onpointerdowncapture={rememberTransmissionVolume}
+                  onkeydowncapture={rememberTransmissionVolume}
+                >
                   <Slider
                     type="single"
                     min={0}
@@ -3130,6 +3151,8 @@ import {
                 aria-label={isPeer
                   ? `Volume for ${menuTile.label}`
                   : `Volume for ${menuTile.label}'s screen`}
+                onpointerdown={() => (isPeer ? rememberPeerVolume() : rememberTransmissionVolume())}
+                onkeydown={() => (isPeer ? rememberPeerVolume() : rememberTransmissionVolume())}
                 oninput={(e) =>
                   isPeer
                     ? onPeerVolume(Number(e.currentTarget.value))

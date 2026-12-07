@@ -178,6 +178,28 @@ function getVideo(): MediasoupVideo {
   return _video;
 }
 
+/**
+ * The share volume to come back to on unmute: what it was when it was muted,
+ * or when a drag that ended at zero began. Unmuting used to jump to 100%.
+ */
+let _volumeBeforeMute = 1;
+
+/** Keep the volume as it is now, as the one to come back to (if audible). */
+export function rememberTransmissionVolume(): void {
+  if (transportState.transmissionOutputVolume > 0) {
+    _volumeBeforeMute = transportState.transmissionOutputVolume;
+  }
+}
+
+export function muteTransmission(): void {
+  rememberTransmissionVolume();
+  setTransmissionOutputVolume(0);
+}
+
+export function unmuteTransmission(): void {
+  setTransmissionOutputVolume(_volumeBeforeMute);
+}
+
 export function setTransmissionOutputVolume(volume: number): void {
   const next = Math.max(0, Math.min(1, volume));
   transportState.transmissionOutputVolume = next;
