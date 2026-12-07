@@ -11,8 +11,17 @@
     Bell,
     Wifi,
     Video,
+    Globe,
   } from "@lucide/svelte";
-  let { compact = false }: { compact?: boolean } = $props();
+  // compact: the four that matter first, short, with the rest one click away.
+  // brief: only those four, short and unboxed, for the first screen's card;
+  // from/to pick some of them.
+  let {
+    compact = false,
+    brief = false,
+    from = 0,
+    to = 4,
+  }: { compact?: boolean; brief?: boolean; from?: number; to?: number } = $props();
   let expanded = $state(false);
   const essentials = [
     "Use an instance you trust: its operator supplies the app code and a modified app can read your messages and recovery phrase.",
@@ -21,8 +30,9 @@
     "Write down your 12 recovery words outside this device. There is no password reset. The words restore your identity, not a guaranteed copy of your history.",
   ];
 
-  // Single source of truth for the "how this app behaves" copy. Rendered both
-  // in the first-run dialog (IdentitySetup) and the Quirks settings tab.
+  // Single source of truth for the "how this app behaves" copy. Rendered on the
+  // first screen (IdentitySetup, brief), in its "How this app works" dialog and
+  // in the Quirks settings tab.
   const quirks = [
     // The WARNINGS lead: these are the trust decisions in the list.
     {
@@ -47,9 +57,14 @@
       body: "No email, no phone number, no password reset. Your recovery phrase is shown once during setup: store it somewhere outside this device. Lose both the phrase and the device and the account is gone for good. Your password only decrypts that phrase locally, and biometric unlock stays tied to the device you enabled it on.",
     },
     {
+      icon: Globe,
+      title: "People you connect to see your IP address",
+      body: "Messages, voice and files go directly between devices, so everyone you connect with learns your IP address, as in any peer-to-peer app. So do the relay that introduces you and the media server during calls. Link previews and images from other sites are loaded by your device, and those sites see your address too: Settings > App > External previews and media turns that off. If your address matters, use a VPN.",
+    },
+    {
       icon: Send,
       title: "DMs are the only messages that wait for you",
-      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay only ever sees ciphertext and delivery times, never the content or who sent it. You can turn the inbox off in Settings > Session/Sync, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
+      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay never sees the content, and the message carries no sender, but whoever runs it sees the address it came from and could match that to who was online. You can turn the inbox off in Settings > Session/Sync, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
     },
     {
       icon: RefreshCw,
@@ -84,6 +99,21 @@
   ];
 </script>
 
+{#if brief}
+  <ul class="flex flex-col gap-3">
+    {#each quirks.slice(from, Math.min(to, essentials.length)) as quirk, i (quirk.title)}
+      <li class="flex gap-2.5">
+        <quirk.icon
+          class="size-3.5 mt-px shrink-0 {quirk.warn ? 'text-amber-500' : 'text-primary'}"
+        />
+        <!-- The short lines stand on their own: the titles would only repeat them. -->
+        <p class="text-xs font-mono leading-relaxed {quirk.warn ? 'text-foreground' : 'text-muted-foreground'}">
+          {essentials[from + i]}
+        </p>
+      </li>
+    {/each}
+  </ul>
+{:else}
 <div class="flex flex-col gap-2">
   {#each compact && !expanded ? quirks.slice(0, 4) : quirks as quirk, i (quirk.title)}
     <div
@@ -112,3 +142,4 @@
     </button>
   {/if}
 </div>
+{/if}

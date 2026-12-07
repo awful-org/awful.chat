@@ -5,12 +5,28 @@
   import { showHeldElsewhereIcon } from "$lib/tab-icon";
   import { isConfigured } from "$lib/runtime-config";
   import { AppWindow, CircleAlert, MicOff, ServerOff, WifiOff, X } from "@lucide/svelte";
-  import {
-    getVoiceActiveInputDevice,
-    setVoiceInputDevice,
-  } from "$lib/transport/voice.svelte";
+  import { retryMicrophone } from "$lib/transport/voice.svelte";
+  import { MIC_PROBLEM_TEXT } from "$lib/transport/call-error";
   import { onDestroy, onMount, untrack } from "svelte";
   import { clockJumped } from "$lib/clock-health";
+  import {
+    AUTO_DISMISS_MS,
+    PausableTimer,
+    autoDismisses,
+    isStickyMessage,
+    isStorageWarning,
+    rememberStorageWarningClosed,
+  } from "$lib/app-notices";
+
+  interface Props {
+    /**
+     * A composer is on screen, so a phone's toasts keep above it. With no
+     * conversation open (the create-or-join screen) they sit at the bottom
+     * edge instead, below that screen's buttons rather than over them.
+     */
+    overComposer?: boolean;
+  }
+  let { overComposer = true }: Props = $props();
 
   /**
    * The things the app has to say to everybody, whatever their settings.
@@ -25,14 +41,15 @@
    *
    * One component for both the toasts and the connectivity bar because they
    * are the same piece of screen: two independently positioned fixed layers
-   * above the composer would sit on top of each other. The bar is the floor
-   * of the stack, toasts pile up above it.
+   * would sit on top of each other. On a phone the stack is above the
+   * composer, the bar its floor; from `sm` up it is a column at the top
+   * right, below the chat header so it never covers that header's buttons.
    */
 
   interface Notice {
     id: number;
     message: string;
-    /** Stays until dismissed. See STICKY. */
+    /** Stays until dismissed. See isStickyMessage. */
     sticky: boolean;
     /** Red for something that failed, amber for something to know. */
     tone: "warning" | "error";
@@ -40,29 +57,8 @@
     fromErrorSlot?: boolean;
   }
 
-  /**
-   * Warnings that must not disappear on their own.
-   *
-   * `app-warning` carries no severity field, so this matches on the message.
-   * The distinction is real, though: a warning about stored data is a thing
-   * the user has to go and DO something about, and one that fades after eight
-   * seconds while their phone is in a pocket has told nobody anything. The
-   * transient ones - a screen share whose audio dropped and came back - are
-   * about a state that is already visible elsewhere and are gone by the time
-   * anyone would act on them, so they time out.
-   *
-   * When app-warning grows a severity, delete this and read that instead.
-   */
-  const STICKY = [
-    /storage is not protected/i,
-    /damaged \d+ stored records/i,
-    /backup file received/i,
-    /clock|automatic date and time/i,
-  ];
-
   /** At most this many on screen; the oldest is dropped for a newer one. */
   const MAX_NOTICES = 3;
-  const AUTO_DISMISS_MS = 12_000;
 
   let notices = $state<Notice[]>([]);
   let nextId = 0;
@@ -78,7 +74,13 @@
   $effect(() => showHeldElsewhereIcon(heldElsewhere));
 
   let cleanups: (() => void)[] = [];
-  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const timers = new Map<number, PausableTimer>();
+
+  /** The close button: the user has read it, so some notices remember. */
+  function close(notice: Notice): void {
+    if (isStorageWarning(notice.message)) rememberStorageWarningClosed();
+    dismiss(notice.id);
+  }
 
   function dismiss(id: number): void {
     // Closing the mirrored error closes the error: left in the slot, it
@@ -87,8 +89,7 @@
       transportState.error = null;
     }
     notices = notices.filter((n) => n.id !== id);
-    const t = timers.get(id);
-    if (t) clearTimeout(t);
+    timers.get(id)?.cancel();
     timers.delete(id);
   }
 
@@ -104,7 +105,7 @@
       message,
       // The error slot times itself out (setErrorWithAutoClear); its toast
       // follows the slot, so no second timer here.
-      sticky: !!opts.fromErrorSlot || STICKY.some((re) => re.test(message)),
+      sticky: !!opts.fromErrorSlot || isStickyMessage(message),
       tone: opts.tone ?? "warning",
       fromErrorSlot: opts.fromErrorSlot,
     };
@@ -115,12 +116,20 @@
       if (!kept.includes(gone)) dismiss(gone.id);
     }
     notices = kept;
-    if (!notice.sticky) {
-      timers.set(
-        notice.id,
-        setTimeout(() => dismiss(notice.id), AUTO_DISMISS_MS)
-      );
+    if (autoDismisses(notice)) {
+      const timer = new PausableTimer(AUTO_DISMISS_MS, () => dismiss(notice.id));
+      // Raised in a background tab: the clock starts once it can be seen.
+      if (document.visibilityState === "hidden") timer.hold("hidden");
+      timers.set(notice.id, timer);
     }
+  }
+
+  /** Hover or focus on a toast stops its clock until the user moves on. */
+  function hold(id: number, reason: string): void {
+    timers.get(id)?.hold(reason);
+  }
+  function release(id: number, reason: string): void {
+    timers.get(id)?.release(reason);
   }
 
   onMount(() => {
@@ -135,6 +144,16 @@
       baseline = now;
     }, 30_000);
     document.addEventListener("visibilitychange", resetClockSample);
+    // A toast's seconds count only while the page can be seen.
+    const onVisibility = () => {
+      const hidden = document.visibilityState === "hidden";
+      for (const t of timers.values()) {
+        if (hidden) t.hold("hidden");
+        else t.release("hidden");
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    cleanups.push(() => document.removeEventListener("visibilitychange", onVisibility));
     cleanups.push(() => {
       clearInterval(clockTimer);
       document.removeEventListener("visibilitychange", resetClockSample);
@@ -200,17 +219,13 @@
    * Stays until a mic start succeeds - the transport withdraws the flag -
    * because a call you cannot speak in, untold, is the worst version.
    */
-  const micUnavailable = $derived(transportState.inCall && transportState.micUnavailable);
+  const micProblem = $derived(transportState.inCall ? transportState.micProblem : null);
   let micRetrying = $state(false);
 
   async function retryMic(): Promise<void> {
     micRetrying = true;
     try {
-      // The join's own start path, with the remembered device (or the
-      // system default when there is none).
-      await setVoiceInputDevice(getVoiceActiveInputDevice() ?? "");
-    } catch {
-      // Still no microphone. The row stays, which is the honest answer.
+      await retryMicrophone();
     } finally {
       micRetrying = false;
     }
@@ -224,7 +239,7 @@
 
   onDestroy(() => {
     cleanups.forEach((c) => c());
-    timers.forEach((t) => clearTimeout(t));
+    timers.forEach((t) => t.cancel());
     timers.clear();
   });
 
@@ -236,16 +251,30 @@
   });
 </script>
 
-<!-- Above the composer, and above the home indicator on a phone. Not
+<!-- Phone: above the composer (or the bottom edge, with none open) and the
+     home indicator. From sm up: top right, under the 3.25rem chat header,
+     clear of its search, pins, members and call buttons. Not
      pointer-events-none as a whole: the toasts carry a dismiss button. -->
 <div
-  class="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50
-    flex flex-col items-center gap-2
-    pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+  class="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2
+    pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]
+    {overComposer
+    ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'
+    : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom))]'}
+    sm:bottom-auto sm:left-auto sm:right-[max(1rem,env(safe-area-inset-right))] sm:top-[calc(3.75rem+env(safe-area-inset-top))]
+    sm:w-full sm:max-w-sm sm:items-end sm:p-0"
 >
   {#each notices as notice (notice.id)}
     <div
       role="alert"
+      onpointerenter={() => hold(notice.id, "hover")}
+      onpointerleave={() => release(notice.id, "hover")}
+      onfocusin={() => hold(notice.id, "focus")}
+      onfocusout={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          release(notice.id, "focus");
+        }
+      }}
       class="pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-lg border bg-background/95 px-3 py-2 text-xs shadow-lg backdrop-blur {notice.tone ===
       'error'
         ? 'border-destructive/50'
@@ -259,7 +288,7 @@
       <span class="min-w-0 flex-1 text-foreground">{notice.message}</span>
       <button
         type="button"
-        onclick={() => dismiss(notice.id)}
+        onclick={() => close(notice)}
         aria-label="Dismiss"
         class="-m-1 inline-flex size-9 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground sm:size-6"
       >
@@ -268,18 +297,22 @@
     </div>
   {/each}
 
-  {#if micUnavailable}
+  {#if micProblem}
+    <!-- What it means for the call first, then why and what to do. -->
     <div
       role="status"
-      class="pointer-events-auto flex w-full max-w-md items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-background/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur"
+      class="pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-lg border border-amber-500/40 bg-background/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
     >
-      <MicOff class="size-3.5 shrink-0 text-amber-500" />
-      <span class="text-foreground">Listen only, no microphone</span>
+      <MicOff class="size-4 shrink-0 text-amber-500" />
+      <div class="min-w-0 flex-1">
+        <p class="font-medium text-foreground">Nobody can hear you</p>
+        <p class="leading-relaxed text-muted-foreground">{MIC_PROBLEM_TEXT[micProblem]}</p>
+      </div>
       <button
         type="button"
         onclick={retryMic}
         disabled={micRetrying}
-        class="ml-1 rounded border border-border px-2 py-0.5 font-medium text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+        class="shrink-0 rounded border border-border px-2 py-0.5 font-medium text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
       >
         {micRetrying ? "Trying..." : "Retry"}
       </button>

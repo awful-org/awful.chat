@@ -22,8 +22,12 @@
     loadRememberedPassword,
     clearRememberedPassword,
     resetTimerOnLogin,
+    rememberPasswordLabel,
   } from "$lib/identity/remembered-password";
   import { wipeLocalDatabase, deleteWebAuthnRecord } from "$lib/storage";
+  import { doorway } from "$lib/doorway.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
+  import { releaseFlash } from "../../landing/handoff";
 
   let password = $state("");
   let remember = $state(false);
@@ -72,7 +76,11 @@
   }
   let { onRecover, onBack }: Props = $props();
 
-  const canUnlock = $derived(password.length > 0 && !identityStore.loading);
+  // Not while an unlock's flash plays: the identity has already opened, and a
+  // second unlock would flash the app again (doorway.svelte.ts).
+  const canUnlock = $derived(
+    password.length > 0 && !identityStore.loading && !doorway.closing
+  );
   const canUseBiometrics = $derived(
     identityStore.hasWebAuthn && !identityStore.loading
   );
@@ -110,10 +118,29 @@
     }
   });
 
+  // Unlocking is the landing page's touch: the hands close while the
+  // password is checked, and the screen flashes white into the app if it
+  // was right. Wrong, they let go and spring apart again. doorway holds this
+  // screen up while that plays (doorway.svelte.ts).
+  let backdrop = $state<FrescoBackdrop | null>(null);
+
+  async function withTouch(opening: Promise<unknown>): Promise<void> {
+    doorway.closing = true;
+    const flashed = backdrop?.touchAndFlash(opening) ?? Promise.resolve(false);
+    try {
+      await opening;
+    } finally {
+      const white = await flashed.catch(() => false);
+      doorway.closing = false;
+      if (white) releaseFlash();
+    }
+  }
+
   async function handleUnlock() {
+    if (doorway.closing) return;
     try {
       identityStore.justLoggedOut = false;
-      await unlock(password);
+      await withTouch(unlock(password));
       if (remember && !identityStore.hasWebAuthn) {
         // getRememberDuration() may be -1 ("until logout") - a valid choice
         // that saveRememberedPassword now handles, not a reason to clear.
@@ -127,9 +154,10 @@
   }
 
   async function handleBiometrics() {
+    if (doorway.closing) return;
     try {
       identityStore.justLoggedOut = false;
-      await unlockWithBiometrics();
+      await withTouch(unlockWithBiometrics());
       await clearRememberedPassword();
     } catch {
       // error already in identityStore.error
@@ -148,18 +176,13 @@
      height and a tall card has to be able to scroll inside it. -->
 <div
   use:viewportHeight
-  class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+  class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground flex items-start justify-center p-4 font-mono"
 >
-  <Card class="w-full max-w-sm bg-card border-border text-card-foreground">
+  <!-- Close, not touching: unlocking brings them together. -->
+  <FrescoBackdrop pose="near" bind:this={backdrop} />
+  <Card class="relative w-full max-w-sm bg-card border-border text-card-foreground">
     <CardHeader class="pb-4">
-      <div class="flex items-center gap-2 mb-1">
-        <div class="w-2 h-2 rounded-full bg-muted-foreground"></div>
-        <span class="text-xs text-muted-foreground tracking-widest"
-          >Awful.chat</span
-        >
-      </div>
-      <CardTitle class="text-lg font-mono font-semibold">Welcome back</CardTitle
-      >
+      <CardTitle class="display-title">Welcome back.</CardTitle>
       <CardDescription class="text-muted-foreground text-xs font-mono">
         Enter your password to unlock your identity
         {#if identityStore.keypair?.did}
@@ -174,7 +197,7 @@
       {#if canUseBiometrics}
         <Button
           onclick={handleBiometrics}
-          disabled={identityStore.loading}
+          disabled={identityStore.loading || doorway.closing}
           variant="outline"
           class="w-full font-mono border-dashed"
         >
@@ -199,7 +222,7 @@
         aria-invalid={identityStore.error ? "true" : undefined}
         aria-describedby={identityStore.error ? "unlock-error" : undefined}
         autofocus={!canUseBiometrics}
-        class="bg-background border-input font-mono focus-visible:ring-ring
+        class="border-input font-mono focus-visible:ring-ring
           {identityStore.error
           ? 'border-destructive focus-visible:ring-destructive'
           : ''}"
@@ -213,7 +236,7 @@
         class="flex items-center gap-2 text-xs text-muted-foreground font-mono cursor-pointer"
       >
         <input type="checkbox" bind:checked={remember} disabled={identityStore.hasWebAuthn} class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer" />
-        {identityStore.hasWebAuthn ? "Remembering is unavailable while biometric unlock is enabled" : "Remember my password"}
+        {identityStore.hasWebAuthn ? "Staying signed in is unavailable while biometric unlock is on" : rememberPasswordLabel(getRememberDuration())}
       </label>
     </CardContent>
 

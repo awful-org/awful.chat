@@ -363,7 +363,7 @@ import {
         class="font-mono text-base font-semibold flex items-center gap-2"
       >
         {#if view === "select"}
-          Sync with device
+          Sync from another device
         {:else if view === "qr-display"}
           {syncState.awaitingApproval ? "Allow this device?" : "Scan this code"}
         {:else if view === "scan"}
@@ -391,8 +391,8 @@ import {
         {:else if flowMode === "receive" || flowMode === "scan-qr"}
           <p class="text-sm text-muted-foreground">
             {#if flowMode === "receive"}
-              Sync from another device. This will replace all data on this
-              device.
+              This replaces all data on this device with the other
+              device's.
             {:else}
               Scan QR code from another device to merge data.
             {/if}

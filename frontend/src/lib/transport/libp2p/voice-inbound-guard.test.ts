@@ -550,7 +550,8 @@ describe("noise-suppression fallback chain", () => {
     const skip = ["dtln", "the audio hardware runs at 44100 Hz, not 48 kHz", true];
     expect(changed.mock.calls.filter(([, , unsupported]) => unsupported)).toEqual([skip, skip, skip]);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatch(/DeepFilterNet .*can't run on this device \(.*44100 Hz.*\), so DTLN/);
+    // The toast stays plain; the 44100 Hz reason rides on processingChanged.
+    expect(notices[0]).toBe("Using lighter noise suppression on this device.");
   });
 
   it("a setting changed while DeepFilterNet3 loads leaves one model, on the newest mic", async () => {

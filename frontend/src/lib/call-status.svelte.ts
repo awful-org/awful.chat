@@ -9,7 +9,11 @@ import { transportState } from "./transport/transport.svelte";
 /** Our own status as everyone else has it: nothing, once turned off, or in no call. */
 export function ownCallStatus(): Readonly<CallStatus> {
   if (!displayPrefs.shareCallStatus || !transportState.inCall) return NO_CALL_STATUS;
-  return { sharing: transportState.screenSharing, activities: ownActivities(transportState.callRoomCode) };
+  return {
+    sharing: transportState.screenSharing,
+    camera: !transportState.cameraOff,
+    activities: ownActivities(transportState.callRoomCode),
+  };
 }
 
 /**
@@ -31,19 +35,23 @@ export function peerCallStatus(
       !!k &&
       (transportState.pendingTransmissions.has(k) || transportState.watchingTransmissions.has(k))
   );
+  // A camera is seen only by those in the same call, who receive it.
+  const camera = !!(peerId && transportState.participants.get(peerId)?.videoTrack);
   const activity = foldedActivity(did, roomCode);
-  return { sharing, activities: activity ? [activity] : [] };
+  return { sharing, camera, activities: activity ? [activity] : [] };
 }
 
 /** A status as the badges beside a name: a plugin's icon, null for one not here. */
 export interface CallBadges {
   sharing: boolean;
+  camera: boolean;
   activities: { label: string; icon: string | null }[];
 }
 
 export function callBadges(status: Readonly<CallStatus>): CallBadges {
   return {
     sharing: status.sharing,
+    camera: status.camera,
     activities: status.activities.map((a: CallActivity) => ({
       label: a.label,
       icon: getManifest(a.plugin)?.icon ?? null,

@@ -109,7 +109,7 @@ jobs:
           # the runner fails that path with "GitFetcher requires an Arborist
           # constructor". The verifier has no install dependencies.
           git clone --filter=blob:none --no-checkout https://github.com/awful-org/awful-verify.git /tmp/awful-verify
-          git -C /tmp/awful-verify checkout --detach 1a580da41af1c8ef56e5061c4c288182750629ee
+          git -C /tmp/awful-verify checkout --detach b446bb19b9bbf2febc60f0d5937231650cae751c
           set +e
           node /tmp/awful-verify/src/cli.mjs http://localhost:8123 \
             --no-rebuild --no-published --json > /tmp/fingerprint.json
@@ -130,6 +130,19 @@ jobs:
             if (!fp.claim) throw new Error("the image served no build declaration");
             if (!Array.isArray(fp.files) || fp.files.length === 0) throw new Error("the fingerprint lists no files");
             if (fp.files.some((f) => !f.hash)) throw new Error("some files could not be read");
+            // The page at / is not in the digest: the verifier checks instead
+            // that it is, byte for byte, one of the documents that are. An
+            // image whose own front page fails that would publish a record no
+            // instance of it could ever verify against.
+            if (!fp.entry?.hash) throw new Error("the image served nothing at /");
+            if (!fp.entry.servedAs) throw new Error("the page at / is not a file of the build");
+            // The same for the shell's other addresses (/app, /r/, /qs, /qc,
+            // /share-target), each of which has to be index.html with at most
+            // its link card reworded.
+            const stray = (fp.pages ?? []).filter((p) => !p.servedAs);
+            if (!fp.pages?.length || stray.length) {
+              throw new Error("not the app page: " + (stray.map((p) => p.path).join(" ") || "no pages checked"));
+            }
             const record = {
               schema: "awful-build-record/1",
               repository: fp.claim.repository,

@@ -29,6 +29,7 @@
     setVoiceWithheld,
     voiceWithheldReason,
     voiceProcessing,
+    retryMicrophone,
   } from "$lib/transport/voice.svelte";
   import { looksLikeDid } from "$lib/identity/identity-utils";
   import {
@@ -47,6 +48,9 @@
   } from "$lib/transport/transport.svelte";
   import {
     setTransmissionOutputVolume,
+    muteTransmission,
+    unmuteTransmission,
+    rememberTransmissionVolume,
     stopWatchingTransmission,
     watchTransmission,
   } from "$lib/transport/transmission.svelte";
@@ -260,6 +264,7 @@ import {
     localScreenStream,
     inCall,
     muted,
+    micProblem,
     deafened,
     cameraOff,
     screenSharing,
@@ -267,6 +272,33 @@ import {
     watchingTransmissions = new Map<string, string>(),
     callPeerStates = new Map<string, { muted: boolean; deafened: boolean }>(),
   } = $derived(transportState);
+
+  // With no microphone the mic button does not mute: it says so, in the
+  // amber of the bar above the call (AppNotices), and a press tries the
+  // microphone again.
+  let micRetrying = $state(false);
+  const micTip = $derived(
+    micProblem
+      ? micRetrying
+        ? "Trying the microphone..."
+        : "Nobody can hear you: try the microphone again"
+      : muted
+        ? "Unmute microphone"
+        : "Mute microphone"
+  );
+  const micLabel = $derived(
+    micProblem ? "Microphone unavailable, try again" : muted ? "Unmute microphone" : "Mute microphone"
+  );
+  async function onMicButton() {
+    if (!micProblem) return toggleMute();
+    if (micRetrying) return;
+    micRetrying = true;
+    try {
+      await retryMicrophone();
+    } finally {
+      micRetrying = false;
+    }
+  }
 
   // Only the call this stage is for (channel-ui.ts stageCall): ours when it
   // is in the room on screen - our room AND our voice channel, so people in
@@ -487,7 +519,8 @@ import {
       kind: "camera",
       videoTrack: localVideoTrack,
       peerId: selfId(),
-      muted,
+      // No microphone: as silent as muted, and shown the same way.
+      muted: muted || micProblem !== null,
       deafened,
     });
     for (const peerId of callPeerIds) {
@@ -977,7 +1010,7 @@ import {
       canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && looksLikeDid(peerIdToDid(tile.peerId)),
       cameraOff,
       hasPicture: tile.kind === "camera" && tile.isLocal && cameraHasPicture(),
-      micMuted: muted,
+      micMuted: muted || micProblem !== null,
       // Screen-share audio, not the sharer's voice: it arrives as its own
       // track and plays through the audio[data-remote] elements.
       shareAudio:
@@ -1175,10 +1208,10 @@ import {
         await toggleMute();
         break;
       case "mute-share":
-        setTransmissionOutputVolume(0);
+        muteTransmission();
         break;
       case "unmute-share":
-        setTransmissionOutputVolume(1);
+        unmuteTransmission();
         break;
       case "join-plugin":
         joinPluginTile(tile);
@@ -1248,6 +1281,14 @@ import {
     if (isInPhonebook(peerId)) await removeFromPhonebook(peerId);
     else await addToPhonebook(peerId);
     await refreshPhonebook();
+  }
+
+  /** The volume to come back to on unmute, kept as a drag or key press starts. */
+  function rememberPeerVolume(): void {
+    const peerId = tileMenuTile?.peerId;
+    if (!peerId) return;
+    const gain = getVoicePeerVolume(peerId);
+    if (gain > 0) preMuteGain.set(peerId, gain);
   }
 
   function onPeerVolume(value: number): void {
@@ -1829,7 +1870,8 @@ import {
       <Tip text={VIDEO_ENCRYPTED_TIP}>
         {#snippet children(props)}
           <span {...props} class="inline-flex cursor-help items-center">
-            <Lock class="size-3 shrink-0" aria-hidden="true" />
+            <!-- Up a pixel: centred in the line its base sits under the digits. -->
+            <Lock class="size-3 shrink-0 -translate-y-px" aria-hidden="true" />
             <span class="sr-only">{VIDEO_ENCRYPTED_LABEL}</span>
           </span>
         {/snippet}
@@ -2617,21 +2659,27 @@ import {
         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div class="flex justify-start">
             <div
-              class="flex gap-1.5 rounded-xl border border-white/10 bg-zinc-900/95 p-2"
+              class={cn(
+                "flex gap-1.5",
+                !dockedControls && "rounded-xl border border-white/10 bg-zinc-900/95 p-2"
+              )}
             >
-              <Tip text={muted ? "Unmute microphone" : "Mute microphone"}>
+              <Tip text={micTip}>
                 {#snippet children(props)}
               <button
                 {...props}
                 type="button"
-                onclick={toggleMute}
-                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                onclick={onMicButton}
+                aria-label={micLabel}
+                aria-pressed={micProblem ? undefined : muted}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                {muted
+                {micProblem
+                  ? 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 ring-1 ring-amber-500/50'
+                  : muted
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
               >
-                {#if muted}
+                {#if muted || micProblem}
                   <MicOff class="size-3.5" />
                 {:else}
                   <Mic class="size-3.5" />
@@ -2652,6 +2700,7 @@ import {
                 type="button"
                 onclick={toggleDeafen}
                 aria-label={deafened ? "Undeafen" : "Deafen"}
+                aria-pressed={deafened}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {deafened
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2679,18 +2728,17 @@ import {
                 aria-busy={transportState.cameraPending}
                 class:animate-pulse={transportState.cameraPending}
                 aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
+                aria-pressed={!cameraOff}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                   {cameraBlocked
                   ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                   : !cameraOff
-                  ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
+                  ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
               >
-                {#if cameraOff}
-                  <Camera class="size-3.5" />
-                {:else}
-                  <CameraOff class="size-3.5" />
-                {/if}
+                <!-- The icon is the state; the label is what a press does.
+                     Red is kept for muted, deafened and leaving. -->
+                <Camera class="size-3.5" />
               </button>
                 {/snippet}
               </Tip>
@@ -2709,18 +2757,15 @@ import {
                   aria-label={screenSharing
                     ? "Stop screen share"
                     : "Share screen"}
+                  aria-pressed={screenSharing}
                   class="flex group relative h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
                     {shareBlocked
                     ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                     : screenSharing
-                    ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                     : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
                 >
-                  {#if screenSharing}
-                    <MonitorOff class="size-3.5" />
-                  {:else}
-                    <Monitor class="size-3.5" />
-                  {/if}
+                  <Monitor class="size-3.5" />
                 </button>
                   {/snippet}
                 </Tip>
@@ -2786,15 +2831,20 @@ import {
                   <div
                     class="absolute right-0 bottom-[calc(100%+0.45rem)] w-32 rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-2 shadow-lg"
                   >
-                    <Slider
-                      type="single"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={transmissionOutputVolume}
-                      onValueChange={handleTransmissionVolumeChange}
-                      class="w-full"
-                    />
+                    <div
+                      onpointerdowncapture={rememberTransmissionVolume}
+                      onkeydowncapture={rememberTransmissionVolume}
+                    >
+                      <Slider
+                        type="single"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={transmissionOutputVolume}
+                        onValueChange={handleTransmissionVolumeChange}
+                        class="w-full"
+                      />
+                    </div>
                   </div>
                 {/if}
               </div>
@@ -2816,19 +2866,22 @@ import {
                 "bg-zinc-900/95 border border-white/10 rounded-xl p-3 py-2"
             )}
           >
-            <Tip text={muted ? "Unmute microphone" : "Mute microphone"}>
+            <Tip text={micTip}>
               {#snippet children(props)}
             <button
               {...props}
               type="button"
-              onclick={toggleMute}
-              aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+              onclick={onMicButton}
+              aria-label={micLabel}
+              aria-pressed={micProblem ? undefined : muted}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
-              {muted
+              {micProblem
+                ? 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 ring-1 ring-amber-500/50'
+                : muted
                 ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                 : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
             >
-              {#if muted}
+              {#if muted || micProblem}
                 <MicOff class="size-4" />
               {:else}
                 <Mic class="size-4" />
@@ -2849,6 +2902,7 @@ import {
                 type="button"
                 onclick={toggleDeafen}
                 aria-label={deafened ? "Undeafen" : "Deafen"}
+                aria-pressed={deafened}
                 class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {deafened
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
@@ -2876,18 +2930,16 @@ import {
               aria-busy={transportState.cameraPending}
               class:animate-pulse={transportState.cameraPending}
               aria-label={cameraOff ? "Turn on camera" : "Turn off camera"}
+              aria-pressed={!cameraOff}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                 {cameraBlocked
                 ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                 : !cameraOff
-                ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
+                ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                 : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
             >
-              {#if cameraOff}
-                <Camera class="size-4" />
-              {:else}
-                <CameraOff class="size-4" />
-              {/if}
+              <!-- The icon is the state; the label is what a press does. -->
+              <Camera class="size-4" />
             </button>
               {/snippet}
             </Tip>
@@ -2907,18 +2959,15 @@ import {
                 aria-label={screenSharing
                   ? "Stop screen share"
                   : "Share screen"}
+                aria-pressed={screenSharing}
                 class="flex group relative {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
                   {shareBlocked
                   ? 'bg-white/10 text-zinc-100 opacity-50 cursor-not-allowed'
                   : screenSharing
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  ? 'bg-primary/20 text-primary hover:bg-primary/30 ring-1 ring-primary/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
               >
-                {#if screenSharing}
-                  <MonitorOff class="size-4" />
-                {:else}
-                  <Monitor class="size-4" />
-                {/if}
+                <Monitor class="size-4" />
               </button>
                 {/snippet}
               </Tip>
@@ -2988,16 +3037,17 @@ import {
               <div
                 class={cn(
                   "flex items-center gap-2 px-1",
+                  // As tall as the buttons beside it.
                   dockedControls &&
-                    "rounded-xl bg-zinc-900/95 border border-white/10 px-3 py-2.5"
+                    "h-11 rounded-xl bg-zinc-900/95 border border-white/10 px-3"
                 )}
               >
                 <button
                   type="button"
                   onclick={() =>
-                    setTransmissionOutputVolume?.(
-                      transmissionOutputVolume === 0 ? 1 : 0
-                    )}
+                    transmissionOutputVolume === 0
+                      ? unmuteTransmission()
+                      : muteTransmission()}
                   aria-label={transmissionOutputVolume === 0
                     ? "Unmute screen share"
                     : "Mute screen share"}
@@ -3011,7 +3061,11 @@ import {
                     <Volume2 class="size-4 shrink-0" />
                   {/if}
                 </button>
-                <div class="w-24">
+                <div
+                  class="w-24"
+                  onpointerdowncapture={rememberTransmissionVolume}
+                  onkeydowncapture={rememberTransmissionVolume}
+                >
                   <Slider
                     type="single"
                     min={0}
@@ -3131,6 +3185,8 @@ import {
                 aria-label={isPeer
                   ? `Volume for ${menuTile.label}`
                   : `Volume for ${menuTile.label}'s screen`}
+                onpointerdown={() => (isPeer ? rememberPeerVolume() : rememberTransmissionVolume())}
+                onkeydown={() => (isPeer ? rememberPeerVolume() : rememberTransmissionVolume())}
                 oninput={(e) =>
                   isPeer
                     ? onPeerVolume(Number(e.currentTarget.value))

@@ -12,6 +12,7 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import ShortCodeLimits from "./ShortCodeLimits.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
   import { formatSize } from "$lib/utils";
   import type { FileDescriptor } from "$lib/transport/types";
   import type { RoomSecret } from "$lib/room-security/keys";
@@ -349,8 +350,11 @@
 />
 
 <div
-  class="min-h-dvh overflow-y-auto bg-background text-foreground font-mono text-[13px] px-4 py-8 sm:py-12"
+  class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground font-mono text-[13px] px-4 pb-8 sm:pb-12"
+  style="padding-top: calc(var(--art-h) * 0.74 - 20px)"
 >
+  <!-- A file handed from one person to another: the fingers touching. -->
+  <FrescoBackdrop />
   <input
     bind:this={input}
     type="file"
@@ -360,13 +364,13 @@
   />
 
   <main
-    class="mx-auto max-w-[860px] rounded-xl border bg-card text-card-foreground overflow-hidden transition-colors {dragging
+    class="relative mx-auto max-w-[860px] rounded-xl border bg-card text-card-foreground overflow-hidden transition-colors {dragging
       ? 'border-primary'
       : 'border-border'}"
   >
     <header class="px-6 py-5 flex flex-col gap-3.5 border-b border-border">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 class="text-lg font-bold flex items-center gap-2.5">
+        <h1 class="display-title flex items-center gap-3">
           <span
             class="size-2 rounded-full {quickSend.status === 'ready' && !alone
               ? 'bg-primary'
@@ -388,7 +392,7 @@
       {#if quickSend.status === "ready"}
         <div class="flex flex-wrap gap-2">
           <span
-            class="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-border bg-background px-3 py-2.5 text-muted-foreground truncate select-all"
+            class="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-input dark:bg-input/30 px-3 py-2.5 text-muted-foreground truncate select-all"
             title={link}>{shownLink}</span
           >
           <Button
@@ -444,7 +448,7 @@
                 enterkeyhint="go"
                 maxlength="12"
                 disabled={!!joining}
-                class="flex-1 min-w-0 h-11 rounded-lg border border-input bg-background px-3 tracking-widest placeholder:text-muted-foreground/60 disabled:opacity-60"
+                class="flex-1 min-w-0 h-11 rounded-lg border border-input bg-transparent dark:bg-input/30 px-3 tracking-widest placeholder:text-muted-foreground/60 disabled:opacity-60"
               />
               <Button
                 type="submit"

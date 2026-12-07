@@ -15,6 +15,7 @@
     LogOut,
     Menu,
     Phone,
+    PhoneCall,
     Loader2,
     MessageCircle,
     Send,
@@ -67,6 +68,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { LazyTip, Tip } from "$lib/components/ui/tooltip";
+  import KeyHint from "$lib/components/palette/KeyHint.svelte";
   import { Separator } from "$lib/components/ui/separator";
   import {
     Drawer,
@@ -92,6 +94,7 @@
   import EmojiPickerPopup from "./EmojiPickerPopup.svelte";
   import MessageContextMenu from "./MessageContextMenu.svelte";
   import { canOpenMessageMenu, getCopyableMessageText } from "$lib/message-context-menu";
+  import { SALUTE_KAOMOJI } from "$lib/kaomoji";
   import MentionInput from "./MentionInput.svelte";
   import UserListSidebar from "./UserListSidebar.svelte";
   import { SELF_MENU, profileScopeFor, type SelfMenuAction } from "$lib/self-menu";
@@ -130,10 +133,13 @@
     channelHeading,
     channelModeToStore,
     composerPlaceholder,
+    conversationTitle,
     notifyLabel,
     showsStage,
     stageCall,
   } from "$lib/channel-ui";
+  import { startsMessageGroup } from "$lib/message-group";
+  import { MENU_ITEM, MENU_PANEL } from "$lib/menu-item";
   import { syncProgress } from "$lib/transport/sync-progress.svelte";
   import { compareMessages } from "$lib/transport/message-order";
   import { dmReceiptIds } from "$lib/dm-receipt";
@@ -245,8 +251,8 @@
      * four spellings of the same fact and could only ever be set together.
      * What it decides:
      *
-     *  - the leave control says "Leave call" rather than "Delete room", since
-     *    there is no saved room to delete;
+     *  - the leave control says "Leave call" rather than "Leave room", since
+     *    there is no saved room to remove;
      *  - it needs no second click, because hanging up already takes
      *    everything and a confirm nothing signposts reads as a broken button;
      *  - hanging up in the call bar LEAVES rather than just ending the call,
@@ -297,6 +303,15 @@
   /** "#name" in the header, once the room has more than its original chat. */
   const heading = $derived(channelHeading(textChannels, channel));
   const channelName = $derived(textChannels.find((c) => c.id === channel)?.name ?? null);
+  /** The header's name for this conversation: as the sidebar names it, never the room code. */
+  const headerTitle = $derived(
+    conversationTitle(
+      roomName,
+      roomCode,
+      roomsStore.rooms.find((r) => r.roomCode === roomCode)?.name,
+      formatRoomCode(roomCode)
+    )
+  );
 
   // Reset scroll state when the room or its channel changes
   $effect(() => {
@@ -564,6 +579,8 @@
     senderId: string;
     x: number;
     y: number;
+    /** The message whose author it is: its profile card opens from here. */
+    msg: Message;
     /** Your own message: the menu is your own (self-menu.ts). */
     own?: Message;
   } | null>(null);
@@ -1051,17 +1068,21 @@
     return () => observer.disconnect();
   });
 
-  /** Enabled plugin commands matching the draft's "/prefix". */
+  const SALUTE_COMMAND = { name: "salute", usage: "Send a salute", icon: "🫡" };
+  const SALUTE_TRIGGER = `/${SALUTE_COMMAND.name}`;
+
+  /** Built-in and enabled plugin commands matching the draft's "/prefix". */
   const filteredCommands = $derived.by(() => {
     if (!commandPopupOpen) return [];
     const m = draft.match(/^\/([a-z0-9-]*)$/);
     if (!m) return [];
     const prefix = m[1];
     const out: Array<{ name: string; usage: string; icon: string }> = [];
+    if (SALUTE_COMMAND.name.startsWith(prefix)) out.push(SALUTE_COMMAND);
     for (const [pluginId, registered] of getRegistry()) {
       if (!isPluginEnabled(pluginId)) continue;
       for (const cmd of registered.manifest.commands ?? []) {
-        if (cmd.name.startsWith(prefix)) {
+        if (cmd.name !== SALUTE_COMMAND.name && cmd.name.startsWith(prefix)) {
           out.push({ ...cmd, icon: registered.manifest.icon });
         }
       }
@@ -1117,6 +1138,12 @@
         commandSelectedIndex + 1
       );
     } else if (e.key === "Tab" || e.key === "Enter") {
+      // A fully typed salute is ready to send on the first Enter.
+      if (
+        e.key === "Enter" &&
+        draft === SALUTE_TRIGGER &&
+        filteredCommands[commandSelectedIndex]?.name === SALUTE_COMMAND.name
+      ) return;
       // Enter autocompletes like the mention popup; the completed command
       // (with its trailing space) closes the popup, so the NEXT Enter runs it.
       e.preventDefault();
@@ -1253,8 +1280,11 @@
     sendError = null;
     try {
 
-    // Check for slash commands
-    const slashMatch = text.match(/^\/([a-z0-9-]+)\s?(.*)$/);
+    const salute = text === SALUTE_TRIGGER;
+    if (salute) commandPopupOpen = false;
+
+    // Plugin commands run their own handlers. The salute uses the composer send path.
+    const slashMatch = salute ? null : text.match(/^\/([a-z0-9-]+)\s?(.*)$/);
     if (slashMatch) {
       const [, commandName, args] = slashMatch;
       const registry = getRegistry();
@@ -1312,7 +1342,7 @@
     }
 
     // Mentions ride the wire as signed @[did] tokens; the input kept names.
-    const wireText = serialize(text, draftMentionMap);
+    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap);
 
     if (stagedFiles.length > 0) {
       const sendToken = beginSendingPreview(stagedFiles, wireText);
@@ -2152,11 +2182,7 @@
   }
 
   function shouldShowHeader(current: Message, previous?: Message): boolean {
-    if (!previous) return true;
-    const a = senderDid(current.senderId) || current.senderId;
-    const b = senderDid(previous.senderId) || previous.senderId;
-    if (a !== b) return true;
-    return Math.abs(current.timestamp - previous.timestamp) > 2 * 60 * 1000;
+    return startsMessageGroup(current, previous, (id) => senderDid(id) || id);
   }
 
   function shouldShowDateSep(current: number, previous?: number): boolean {
@@ -2418,11 +2444,11 @@
     e.stopPropagation();
     const pos = clampMenu(e.clientX, e.clientY);
     if (isSelfSender(msg.senderId)) {
-      userMenu = { peerId: null, senderId: msg.senderId, x: pos.x, y: pos.y, own: msg };
+      userMenu = { peerId: null, senderId: msg.senderId, x: pos.x, y: pos.y, msg, own: msg };
       return;
     }
     const peerId = peerIdForSender(msg.senderId);
-    userMenu = { peerId, senderId: msg.senderId, x: pos.x, y: pos.y };
+    userMenu = { peerId, senderId: msg.senderId, x: pos.x, y: pos.y, msg };
   }
 
   function runSelfAction(action: SelfMenuAction, msg: Message): void {
@@ -2496,21 +2522,33 @@
   const isDmChat = $derived(
     transportState.chatMode === "dm" && !!transportState.activeDmPeerId
   );
+  /**
+   * The header names the channel alone: beside a sidebar that names the
+   * room, and on a phone in a room with more than one text channel, where
+   * the room's name and the channel's together left room for a bare "#". A
+   * room with only its chat keeps its name there: nothing else on a phone
+   * says which room this is.
+   */
+  const channelOnly = $derived((nameInSidebar && !!channelName) || (isMobile && !!heading));
   const receiptIds = $derived(
     // Every message held, not the mounted window: scrolled up, the window's
     // last row is not the end of its run.
     new Set(isDmChat ? dmReceiptIds(visibleMessages, isSelfSender) : [])
   );
 
-  /** What the leave control says. /qc overrides it: a quick call is not a
-   *  room anybody is deleting, because there is nothing saved to delete. */
+  /** What the leave control says, in the words of the sidebar's menus and
+   *  the palette: it removes the room or conversation, and its history, from
+   *  this device; nobody else loses it. /qc says "Leave call": a quick call
+   *  has nothing saved to remove. */
   const leaveText = $derived(
     ephemeral
       ? "Leave call"
       : isDmChat
-        ? "Delete conversation"
-        : "Delete room"
+        ? "Remove conversation"
+        : "Leave room"
   );
+  /** The door, for a removal too: it reads as "out of this room" at a glance. */
+  const LeaveIcon = LogOut;
 
   // Desktop only: below sm there is no room for two columns, and the call
   // stage would squeeze the messages to nothing.
@@ -2611,6 +2649,27 @@
     const peerId = transportState.activeDmPeerId;
     if (!peerId) return false;
     return isInPhonebook(peerId);
+  });
+
+  /**
+   * The person a DM is with, for its header: their picture and whether they
+   * are online. Online is the member list's test (peer-online-status.ts):
+   * connected, and the connection proven to carry traffic; connected but not
+   * yet proven is "connecting".
+   */
+  const dmPeer = $derived.by(() => {
+    // The pane's own conversation too: switching to a room, the transport
+    // is still on the DM for a moment.
+    const peerId = isDmChat && roomCode.startsWith("dm-") ? transportState.activeDmPeerId : null;
+    if (!peerId) return null;
+    const did = senderDid(peerId);
+    const connected = peers.filter((p) => p === peerId || senderDid(p) === did);
+    const proven = connected.some((p) => transportState.provenPeers.has(p));
+    return {
+      avatarUrl: senderAvatar(peerId),
+      color: senderColor(peerId),
+      status: proven ? "Online" : connected.length > 0 ? "Connecting" : "Offline",
+    };
   });
 
   async function toggleActiveDmPhonebook(): Promise<void> {
@@ -2797,16 +2856,41 @@
             <Menu class="size-4" />
           </Button>
         {/if}
+        {#if dmPeer}
+          <!-- Who the DM is with, as the DM list draws them, and whether
+               they are there to answer. -->
+          <span class="relative shrink-0" aria-hidden="true">
+            <span
+              class="flex size-6 items-center justify-center overflow-hidden rounded-full bg-secondary text-[11px] font-bold text-secondary-foreground"
+              style={dmPeer.color ? `color: ${dmPeer.color}` : ""}
+            >
+              {#if dmPeer.avatarUrl}
+                <GifImage src={dmPeer.avatarUrl} alt="" class="size-full object-cover" animate="hover" />
+              {:else}
+                <span class="initial">{headerTitle.charAt(0).toUpperCase()}</span>
+              {/if}
+            </span>
+            <span
+              class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background {dmPeer.status ===
+              'Online'
+                ? 'bg-green-500'
+                : dmPeer.status === 'Connecting'
+                  ? 'bg-yellow-500'
+                  : 'bg-muted-foreground'}"
+            ></span>
+          </span>
+        {/if}
         <!-- select-text, against the heading rule in app.css: a room name is
              something people copy and paste to each other, not a label. -->
         <h1 class="select-text text-sm font-semibold truncate text-foreground">
-          {#if nameInSidebar && channelName}
-            <span class="sr-only">{roomName || roomCode}, channel </span><span aria-hidden="true">#</span>{channelName}
+          {#if channelOnly}
+            <span class="sr-only">{headerTitle}, channel </span><span aria-hidden="true">#</span>{channelName}
           {:else}
-            {roomName || roomCode}
+            {headerTitle}
           {/if}
+          {#if dmPeer}<span class="sr-only">, {dmPeer.status}</span>{/if}
         </h1>
-        {#if heading && !(nameInSidebar && channelName)}
+        {#if heading && !channelOnly}
           <span class="select-text min-w-0 truncate text-sm text-muted-foreground">
             <!-- "#general" is one token, as everywhere else the app writes
                  a channel's name in text. -->
@@ -2814,9 +2898,10 @@
           </span>
         {/if}
         {#if !isDmChat}
+          <!-- Not on a phone: the channel's name needs the room more. -->
           <Badge
             variant="outline"
-            class="gap-1 text-xs shrink-0 border-border text-muted-foreground"
+            class="gap-1 text-xs shrink-0 border-border text-muted-foreground max-sm:hidden"
           >
             <Users class="size-3" />
             {memberCount}
@@ -2834,24 +2919,24 @@
                  call itself and has no short code: that keeps its menu. -->
             <Tip text={inviteLink ? (copied ? "Copied" : "Copy invite") : "Invite people"}>
               {#snippet children(props)}
-            <button
+            <Button
               {...props}
-              type="button"
+              variant="ghost"
+              size="icon"
               onclick={() => (inviteLink ? (copyMenuOpen = !copyMenuOpen) : (invitationOpen = true))}
               aria-label={inviteLink ? "Copy invite" : "Invite people"}
               aria-haspopup={inviteLink ? "menu" : "dialog"}
               aria-expanded={inviteLink ? copyMenuOpen : undefined}
-              class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
+              class="flex text-muted-foreground hover:text-foreground cursor-pointer"
             >
-              <span>Invite</span>
               {#if !inviteLink}
-                <UserPlus class="size-3 mb-0.5" />
+                <UserPlus class="size-4" />
               {:else if copied}
-                <Check class="size-3 text-primary" />
+                <Check class="size-4 text-primary" />
               {:else}
-                <Copy class="size-3 mb-0.5" />
+                <Copy class="size-4" />
               {/if}
-            </button>
+            </Button>
               {/snippet}
             </Tip>
             {#if copyMenuOpen}
@@ -2882,7 +2967,7 @@
             {/if}
           </div>
         {/if}
-        <Tip text={notifyText}>
+        <Tip text={notifyText} keepOnClick>
           {#snippet children(props)}
             <Button
               {...props}
@@ -2890,7 +2975,7 @@
               size="icon"
               onclick={cycleNotify}
               aria-label="{notifyText}. Tap to change."
-              class="size-11 sm:size-8 cursor-pointer hover:text-foreground {notifyMode ===
+              class="size-11 sm:size-9 cursor-pointer hover:text-foreground {notifyMode ===
               'all'
                 ? 'text-muted-foreground'
                 : 'text-amber-500'}"
@@ -2906,7 +2991,16 @@
           {/snippet}
         </Tip>
         {#if !ephemeral}
+          <!-- Search is where people look for a room or a setting too: the
+               tip points them at the palette, which finds those. -->
           <Tip text="Search messages">
+            {#snippet content()}
+              <span class="flex items-center gap-2">
+                Search messages
+                <KeyHint keys={["Mod", "F"]} class="text-muted-foreground" />
+              </span>
+              <KeyHint text="finds rooms and actions" class="mt-1 text-muted-foreground" />
+            {/snippet}
             {#snippet children(props)}
               <Button
                 {...props}
@@ -2921,7 +3015,8 @@
             {/snippet}
           </Tip>
           <div class="relative" data-pinned-menu>
-            <Tip text="Pinned messages">
+            <!-- Shut while the list is open: it would sit on top of it. -->
+            <Tip text="Pinned messages" suppressed={uiState.pinnedOpen}>
               {#snippet children(props)}
                 <Button
                   {...props}
@@ -2950,8 +3045,10 @@
             {/if}
           </div>
         {/if}
-        <!-- Right beside the user list, outlined green so it reads as the
-             way into the call. -->
+        <!-- Right beside the user list, outlined in the accent so it reads as
+             the way into the call. The slot stays filled, at the same size,
+             in a call too: when it emptied, every button to its left slid
+             over and a second click landed on "Pinned messages". -->
         {#if !inCall}
           <!-- The only join control in the pane when no stage is up, so it is
                the one that says a first DeepFilterNet3 download is the wait. -->
@@ -2974,7 +3071,7 @@
                 disabled={transportState.connecting || transportState.joiningCall}
                 aria-busy={transportState.joiningCall}
                 aria-label={joinLabel}
-                class="border border-green-500/60 text-green-400 hover:bg-green-500/10 hover:text-green-300 cursor-pointer {transportState.joiningCall
+                class="border border-primary/60 text-primary hover:bg-primary/10 hover:text-primary cursor-pointer {transportState.joiningCall
                   ? 'animate-pulse'
                   : ''}"
               >
@@ -2996,19 +3093,40 @@
           -->
           <Tip text="Back to the call you are in">
             {#snippet children(props)}
-              <button
+              <Button
                 {...props}
-                type="button"
+                variant="ghost"
+                size="icon"
                 onclick={requestReturnToCall}
                 aria-label="Back to call"
-                class="flex items-center gap-1.5 rounded-full border border-green-500/60 bg-green-500/10 px-2 py-1 text-xs font-mono text-green-400 hover:brightness-125 cursor-pointer"
+                class="relative border border-primary/60 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary cursor-pointer"
               >
+                <CornerUpLeft class="size-4" />
                 <span
-                  class="size-1.5 rounded-full bg-green-400 animate-pulse"
+                  aria-hidden="true"
+                  class="absolute right-1 top-1 size-1.5 rounded-full bg-primary animate-pulse"
                 ></span>
-                <CornerUpLeft class="size-3.5" />
-                <span class="hidden sm:inline">Back to call</span>
-              </button>
+              </Button>
+            {/snippet}
+          </Tip>
+        {:else if !ephemeral}
+          <!-- In this call: its stage is up there with the controls, so this
+               only says so, and holds the place. On a phone it keeps the
+               count the join button showed, and with it its width. -->
+          {@const others = isMobile ? peersInThisRoom.length : 0}
+          <Tip text="You are in this call">
+            {#snippet children(props)}
+              <Button
+                {...props}
+                variant="ghost"
+                size={others ? "sm" : "icon"}
+                aria-disabled="true"
+                aria-label="You are in this call"
+                class="border border-primary/60 bg-primary/15 text-primary hover:bg-primary/15 hover:text-primary cursor-default"
+              >
+                <PhoneCall class="size-4" />
+                {#if others}<span class="font-mono text-xs tabular-nums">{others}</span>{/if}
+              </Button>
             {/snippet}
           </Tip>
         {/if}
@@ -3070,7 +3188,7 @@
                 ? 'bg-destructive/20!'
                 : ''}"
             >
-              <LogOut class="size-4" />
+              <LeaveIcon class="size-4" />
             </Button>
           {/snippet}
         </Tip>
@@ -3115,8 +3233,10 @@
         class="bg-card text-card-foreground overflow-hidden pb-[env(safe-area-inset-bottom)]"
       >
         <DrawerHeader class="px-4 py-3 border-b border-border shrink-0">
-          <DrawerTitle class="m-auto font-semibold truncate">
-            {roomName || roomCode}
+          <!-- Full width, not m-auto: centred by its margins it took the
+               width of its text and ran off the sheet instead of truncating. -->
+          <DrawerTitle class="w-full min-w-0 truncate text-center font-semibold">
+            {headerTitle}
           </DrawerTitle>
         </DrawerHeader>
         <div class="flex flex-col p-2">
@@ -3208,7 +3328,7 @@
               ? 'bg-destructive/20'
               : ''}"
           >
-            <LogOut class="size-4" />
+            <LeaveIcon class="size-4" />
             {confirmingDelete ? "Tap again to confirm" : leaveText}
           </button>
         </div>
@@ -3449,15 +3569,17 @@
                     {@const quote = stripMarkdown(quotedText(msg.replyTo, held), resolveMentionDisplayName)}
                     <button
                       type="button"
-                      class="ml-9 mb-0.5 max-w-md text-left inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-[11px] text-muted-foreground/90 hover:text-foreground cursor-pointer"
+                      class="ml-9 mb-0.5 max-w-[min(28rem,calc(100%-2.25rem))] text-left inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-xs text-muted-foreground/90 hover:text-foreground cursor-pointer"
                       onclick={() => jumpToMessage(msg.replyTo!.id)}
                     >
                       <Reply
                         size="16"
-                        class="text-muted-foreground -ml-5 transform -scale-x-100"
+                        class="shrink-0 text-muted-foreground -ml-5 transform -scale-x-100"
                       />
-                      <span class="font-semibold">{quoteFrom}</span>
-                      <span class="truncate">{quote}</span>
+                      <!-- One line: the name gives way to an ellipsis
+                           rather than wrapping beside the quote. -->
+                      <span class="shrink-0 whitespace-nowrap max-w-[40%] truncate font-semibold">{quoteFrom}</span>
+                      <span class="min-w-0 truncate">{quote}</span>
                     </button>
                   {/if}
 
@@ -3598,8 +3720,8 @@
                               <button
                                 {...props}
                                 type="button"
-                                class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs cursor-pointer transition-colors {reacted
-                                  ? 'border-blue-400/70 bg-blue-500/20 text-blue-200'
+                                class="inline-flex h-6 items-center gap-1 rounded-lg border px-1.5 text-xs cursor-pointer transition-colors {reacted
+                                  ? 'border-primary/60 bg-primary/15 text-primary'
                                   : 'border-border/80 bg-muted/40 text-muted-foreground hover:text-foreground'}"
                                 onclick={(e) => {
                                   e.stopPropagation();
@@ -3607,8 +3729,8 @@
                                   activeMessageId = null;
                                 }}
                               >
-                                <span class="emoji">{emoji}</span>
-                                <span>{users.size}</span>
+                                <span class="chip-emoji">{emoji}</span>
+                                <span class="initial tabular-nums">{users.size}</span>
                               </button>
                             {/snippet}
                           </LazyTip>
@@ -4030,7 +4152,7 @@
         }}
       />
       <div class="relative flex w-full items-center">
-        <Tip text="Plugin commands">
+        <Tip text="Chat commands">
           {#snippet children(props)}
             <Button
               {...props}
@@ -4038,7 +4160,7 @@
               variant="ghost"
               size="icon"
               onclick={toggleCommandPalette}
-              aria-label="Plugin commands"
+              aria-label="Chat commands"
               class="absolute left-1.5 top-1/2 z-10 size-11 sm:size-8 shrink-0 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <SquareSlash class="size-4" />
@@ -4275,6 +4397,7 @@
 <EmojiPickerPopup
   open={composerEmojiOpen}
   anchor={composerEmojiAnchor}
+  showKaomoji
   onClose={() => (composerEmojiOpen = false)}
   onSelect={insertEmoji}
 />
@@ -4284,7 +4407,7 @@
   <div
     role="menu"
     tabindex="-1"
-    class="fixed z-50 min-w-40 rounded-md border border-border bg-popover py-1 shadow-xl"
+    class="fixed z-50 min-w-48 {MENU_PANEL}"
     style="top: {userMenu.y}px; left: {userMenu.x}px"
     onkeydown={() => {}}
     onclick={(e) => e.stopPropagation()}
@@ -4296,41 +4419,59 @@
         {@const Icon = item.action === "profile" ? UserRound : item.action === "edit" ? Pencil : Copy}
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted cursor-pointer"
+          role="menuitem"
+          class={MENU_ITEM}
           onclick={() => runSelfAction(item.action, own)}
         >
-          <Icon class="size-4" />
+          <Icon />
           {item.label}
         </button>
       {/each}
     {/if}
-    <!-- Offline authors too: their DID opens the DM and keys the contact. -->
+    <!-- Offline authors too: their DID opens the DM and keys the contact.
+         The items and their order are the member list's and a call tile's. -->
     {#if userMenuContact && !userMenu.own}
       {@const contact = userMenuContact}
+      {@const author = userMenu.msg}
       <button
         type="button"
-        class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted cursor-pointer"
+        role="menuitem"
+        class={MENU_ITEM}
         onclick={() => startDmFromMenu(contact)}
       >
-        <MessageCircle class="size-4" />
-        Send DM
+        <MessageCircle />
+        Message
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class={MENU_ITEM}
+        onclick={() => {
+          closeUserMenu();
+          openProfileFromMessage(author);
+        }}
+      >
+        <UserRound />
+        View profile
       </button>
       {#if !isInPhonebook(contact)}
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted cursor-pointer"
+          role="menuitem"
+          class={MENU_ITEM}
           onclick={() => addFromMenu(contact)}
         >
-          <UserPlus class="size-4" />
+          <UserPlus />
           Add to phonebook
         </button>
       {:else}
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono text-destructive hover:bg-muted cursor-pointer"
+          role="menuitem"
+          class="{MENU_ITEM} text-destructive"
           onclick={() => removeFromMenu(contact)}
         >
-          <UserRoundMinus class="size-4" />
+          <UserRoundMinus />
           Remove from phonebook
         </button>
       {/if}
@@ -4348,10 +4489,11 @@
           <button
             {...props}
             type="button"
-            class="flex w-full items-center gap-2 px-3 py-1.5 text-sm font-mono hover:bg-muted cursor-pointer {blocked ? '' : 'text-destructive'}"
+            role="menuitem"
+            class="{MENU_ITEM} {blocked ? '' : 'text-destructive'}"
             onclick={() => toggleBlockFromMenu(sender)}
           >
-            <Ban class="size-4" />
+            <Ban />
             {blocked ? "Unblock" : "Block"}
           </button>
         {/snippet}

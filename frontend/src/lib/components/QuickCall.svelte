@@ -24,6 +24,9 @@
   import ChatView from "$lib/components/ChatView.svelte";
   import AppNotices from "$lib/components/AppNotices.svelte";
   import UnlockIdentity from "$lib/components/UnlockIdentity.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
+  import { releaseFlash } from "../../landing/handoff";
+  import { doorway } from "$lib/doorway.svelte";
   import { identityStore } from "$lib/identity/identity.svelte";
   import { transportState } from "$lib/transport/transport.svelte";
   import { warnBeforeLeavingCall } from "$lib/call-beforeunload";
@@ -145,7 +148,7 @@
   // so the only thing left here is to notice that it landed.
   $effect(() => {
     if (quickCall.stage !== "unlocking") return;
-    if (!identityStore.isUnlocked) return;
+    if (!identityStore.isUnlocked || doorway.closing) return;
     void adoptAccount().then(() => {
       // A refresh of a call this account was already in walks straight back
       // in, rather than stopping to ask the questions it already answered.
@@ -164,6 +167,13 @@
     name = quickCall.profile.name;
   });
 
+  // Join call closes the lobby's hands and flashes the screen white from the
+  // touch, as Start Chatting does on the landing page. The call joins
+  // meanwhile, and its screen is held back until both are done, so the
+  // white fades out onto the call and not onto the lobby going away.
+  let backdrop = $state<FrescoBackdrop | null>(null);
+  let flashing = $state(false);
+
   async function join() {
     // Only a guest's name is worth remembering: an account already has one.
     rememberQuickProfile(
@@ -171,7 +181,16 @@
         ? { name, avatarUrl: avatar }
         : null
     );
-    await startQuickCall({ name, avatarUrl: avatar });
+    flashing = true;
+    const flashed = backdrop?.touchAndFlash() ?? Promise.resolve(false);
+    try {
+      await Promise.all([flashed, startQuickCall({ name, avatarUrl: avatar })]);
+    } finally {
+      flashing = false;
+      // Joined or failed, the white goes: onto the call, or back onto the
+      // lobby with the error on it.
+      if (await flashed.catch(() => true)) releaseFlash();
+    }
   }
 
   async function copyLink() {
@@ -186,7 +205,7 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-  {#if quickCall.stage === "in-call"}
+  {#if quickCall.stage === "in-call" && !flashing}
     <div class="min-h-dvh bg-background text-foreground font-mono flex">
       <div class="flex min-h-dvh min-w-0 flex-1 flex-col">
         <ChatView
@@ -204,18 +223,15 @@
     <AppNotices />
   {:else if quickCall.stage === "ended"}
     <div
-      class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+      class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground flex items-start justify-center p-4 font-mono"
     >
+      <!-- Apart again, and dim. -->
+      <FrescoBackdrop pose="apart" />
       <Card.Root
-        class="w-full max-w-sm bg-card border-border text-card-foreground"
+        class="relative w-full max-w-sm bg-card border-border text-card-foreground"
       >
         <Card.Header class="pb-4">
-          <div class="flex items-center gap-2 mb-1">
-            <div class="w-2 h-2 rounded-full bg-muted-foreground"></div>
-            <Card.Title class="text-lg font-mono font-semibold">
-              You left the call
-            </Card.Title>
-          </div>
+          <Card.Title class="display-title">You left the call.</Card.Title>
           <Card.Description class="text-muted-foreground text-xs font-mono">
             Everything it wrote here is gone · anyone still on it carries on
             without you
@@ -247,20 +263,17 @@
     <UnlockIdentity onBack={backToChoosing} />
   {:else}
     <div
-      class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+      class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground flex items-start justify-center p-4 font-mono"
     >
+      <!-- Close, not touching: Join call brings them together. -->
+      <FrescoBackdrop pose="near" bind:this={backdrop} />
       <Card.Root
-        class="w-full {checking
+        class="relative w-full {checking
           ? 'max-w-md'
           : 'max-w-sm'} bg-card border-border text-card-foreground transition-[max-width]"
       >
         <Card.Header class="pb-4">
-          <div class="flex items-center gap-2 mb-1">
-            <div class="w-2 h-2 rounded-full bg-primary"></div>
-            <Card.Title class="text-lg font-mono font-semibold">
-              Quick call
-            </Card.Title>
-          </div>
+          <Card.Title class="display-title">Quick call</Card.Title>
           <Card.Description class="text-muted-foreground text-xs font-mono">
             {#if quickCall.stage === "choosing"}
               No account needed · nothing is kept when you close the tab
@@ -323,7 +336,7 @@
               oninput={() => (nameTouched = true)}
               maxlength={64}
               placeholder="Your display name"
-              class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
+              class="border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
             />
 
             <button
@@ -367,10 +380,10 @@
           <Card.Footer class="flex-col gap-3">
             <Button
               onclick={join}
-              disabled={quickCall.stage === "joining"}
+              disabled={quickCall.stage === "joining" || flashing}
               class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
             >
-              {quickCall.stage === "joining" ? "Joining..." : "Join call"}
+              {quickCall.stage === "joining" || flashing ? "Joining..." : "Join call"}
             </Button>
 
             <div class="w-full space-y-1.5">

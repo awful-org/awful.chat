@@ -12,6 +12,8 @@
   import { roomChannel, roomsStore } from "$lib/rooms.svelte";
   import { transportState } from "$lib/transport/transport.svelte";
   import { revealMessage } from "$lib/reveal-message";
+  import { openPalette } from "$lib/ui-state.svelte";
+  import KeyHint from "$lib/components/palette/KeyHint.svelte";
 
   let {
     openRoom,
@@ -155,7 +157,7 @@
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     if (ts >= today.getTime())
-      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
@@ -266,9 +268,24 @@
 
       <div class="min-h-0 flex-1 overflow-y-auto">
         {#if isEmptyQuery(parsed)}
-          <p class="px-3 py-6 text-center font-mono text-xs text-muted-foreground">
+          <p class="px-3 py-6 text-center font-mono text-xs text-muted-foreground any-pointer-fine:pb-0">
             Type to search{searchUi.scope ? " this room" : " every room"}.
           </p>
+          <!-- This searches messages only. Someone here for a room, a channel
+               or a setting wants the palette: one click, or the keys, takes
+               them there. Keyboard-less screens get no hint (KeyHint). -->
+          <div class="hidden justify-center px-3 pt-3 pb-6 any-pointer-fine:flex">
+            <button
+              type="button"
+              onclick={() => {
+                closeSearch();
+                openPalette();
+              }}
+              class="inline-flex cursor-pointer rounded-md px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <KeyHint text="finds rooms, channels and settings" />
+            </button>
+          </div>
         {:else if results.length === 0}
           <p class="px-3 py-6 text-center font-mono text-xs text-muted-foreground">
             {progress && !progress.done ? "Searching…" : "No matches."}

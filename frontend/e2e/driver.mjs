@@ -270,7 +270,6 @@ export class Peer {
   /** Create the identity and land in the app. */
   async signUp(displayName) {
     await this.waitFor("app shell", () => this.eval(`!!document.querySelector('button')`));
-    await this.clickText("Got it");
     await this.waitFor("identity screen", async () => this.clickText("Create new identity"));
     await this.waitFor("password field", () => this.fill("password", "e2e-password"));
     await this.fill("confirm password", "e2e-password");
@@ -306,7 +305,7 @@ export class Peer {
     if (before) {
       await this.clickLabel("Create or join room");
     }
-    await this.waitFor("create form", () => this.fill("Room name (optional)", name));
+    await this.waitFor("create form", () => this.fill("e.g. Book club", name));
     await this.waitFor("room created", async () => {
       await this.clickText("Create Room");
       return this.eval(`/Room created/.test(document.body.innerText)`);
@@ -330,7 +329,7 @@ export class Peer {
         return null;
       }
       await this.clickLabel("Create or join room");
-      await this.fill("Room name (optional)", name);
+      await this.fill("e.g. Book club", name);
       await this.clickText("Create Room");
       return null;
     });

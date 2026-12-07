@@ -6,6 +6,7 @@
   import { Dialog as DialogPrimitive } from "bits-ui";
   import Button from "$lib/components/ui/button/button.svelte";
   import Input from "$lib/components/ui/input/input.svelte";
+  import { Tip } from "$lib/components/ui/tooltip";
   import { Drawer, DrawerContent } from "$lib/components/ui/drawer";
   import { saveAvatar, saveBanner, profileStore } from "$lib/profile.svelte";
   import { untrack } from "svelte";
@@ -26,14 +27,23 @@
     value?: string;
     onSave?: (value: string | undefined) => Promise<void>;
     scopeKey?: string | null;
+    /**
+     * The name the profile shows, for the initial drawn when there is no
+     * picture yet - the same face the person sees everywhere else. Defaults
+     * to the main profile's name.
+     */
+    name?: string;
   }
 
-  let { open, onClose, target = "avatar", value, onSave, scopeKey = null }: Props = $props();
+  let { open, onClose, target = "avatar", value, onSave, scopeKey = null, name }: Props = $props();
+  const initial = $derived(((name ?? profileStore.nickname) || "?").charAt(0).toUpperCase());
   const isBanner = $derived(target === "banner");
   const dialogTitle = $derived(isBanner ? "Set banner" : "Set profile picture");
 
   type Tab = "upload" | "klipy" | "url";
-  let activeTab = $state<Tab>("klipy");
+  // Upload first: it is what the profile step's "Click to upload" promises,
+  // and it works without the GIF service.
+  let activeTab = $state<Tab>("upload");
   let preview = $state<string | undefined>(undefined);
   let error = $state<string | undefined>(undefined);
 
@@ -295,14 +305,19 @@
     <span class="text-sm font-semibold text-foreground font-mono"
       >{dialogTitle}</span
     >
-    <button
-      type="button"
-      onclick={handleCancel}
-      class="flex items-center justify-center rounded-md size-7 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-      aria-label="Close"
-    >
-      <X class="size-4" />
-    </button>
+    <Tip text="Close" ignoreNonKeyboardFocus>
+      {#snippet children(tipProps)}
+        <button
+          {...tipProps}
+          type="button"
+          onclick={handleCancel}
+          class="-my-1 size-8 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+          aria-label="Close"
+        >
+          <X class="size-4" />
+        </button>
+      {/snippet}
+    </Tip>
   </div>
 
   {#if cropping && preview}
@@ -332,10 +347,10 @@
             class="size-full object-cover"
             animate={mediaPrefs.gifAutoplay ? true : "hover"}
           />
-        {:else}
+        {:else if !isBanner}
           <span
-            class="text-3xl font-semibold text-primary font-mono select-none"
-            >?</span
+            class="initial text-3xl font-semibold text-primary font-mono select-none"
+            >{initial}</span
           >
         {/if}
       </div>
@@ -459,7 +474,7 @@
               class="flex flex-col items-center justify-center py-8 gap-2 text-muted-foreground"
             >
               <p class="text-xs font-mono">
-                {debouncedQuery ? "No GIFs found" : "Loading trending..."}
+                {debouncedQuery ? "No GIFs found" : "No GIFs available"}
               </p>
             </div>
           {:else}

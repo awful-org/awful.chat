@@ -29,6 +29,7 @@
   import IdentitySetup from "$lib/components/IdentitySetup.svelte";
   import UnlockIdentity from "$lib/components/UnlockIdentity.svelte";
   import RoomCreateJoin from "$lib/components/RoomCreateJoin.svelte";
+  import { doorway } from "$lib/doorway.svelte";
   import ChatView from "$lib/components/ChatView.svelte";
   import RoomSidebar from "$lib/components/RoomSidebar.svelte";
   import { sidebarColumn } from "$lib/sidebar-rail";
@@ -41,6 +42,7 @@
   } from "$lib/call-status.svelte";
   import TransportStatus from "$lib/components/TransportStatus.svelte";
   import AppNotices from "$lib/components/AppNotices.svelte";
+  import { STORAGE_WARNING, storageWarningDue } from "$lib/app-notices";
   import {
     transportState,
     joinRoom,
@@ -297,18 +299,15 @@
     );
     // Persistence IS requested at every unlock, but a denial was silent -
     // and eviction on a denied origin is exactly how a phone loses its
-    // identity. Say it out loud, once per page load. ($lib/storage is
-    // already statically imported here; a dynamic import of it was a
-    // synthetic no-op promise.)
+    // identity. Say it out loud: once per page load until the user closes
+    // it, then weekly (storageWarningDue). ($lib/storage is already
+    // statically imported here; a dynamic import of it was a synthetic
+    // no-op promise.)
     requestPersistentStorage()
       .then(async (granted) => {
-        if (granted) return;
+        if (granted || !storageWarningDue()) return;
         const { _transport } = await import("$lib/transport/transport.svelte");
-        _transport.announce({
-          type: "app-warning",
-          message:
-            "Storage is not protected - the browser may clear this app's data (identity included) when space runs low. See Settings > Data.",
-        });
+        _transport.announce({ type: "app-warning", message: STORAGE_WARNING });
       })
       .catch(() => {});
     // OS-launched backup files (file_handlers) park in launch-file.ts; the
@@ -1452,6 +1451,9 @@
     openDm: (peerId) => void handleSelectDm(peerId),
     removeRoom: (code) => void handleRemoveRoom(code),
     openCreateJoin,
+    get channels() {
+      return sidebarChannels;
+    },
   };
 
   // Manifest shortcut: long-press the installed icon > "New room".
@@ -1945,7 +1947,7 @@
     </div>
   {:else if !identityStore.keypair}
     <IdentitySetup />
-  {:else if !identityStore.isUnlocked}
+  {:else if !identityStore.isUnlocked || doorway.closing}
     {#if lockedView === "restore"}
       <IdentitySetup
         initialStep="restore"
@@ -2084,16 +2086,23 @@
                       No rooms available. Join or create a room first.
                     </p>
                   {/if}
-                  <Dialog.Close
-                    class="absolute right-4 top-5 rounded-sm opacity-70 hover:opacity-100"
-                  >
-                    <X class="size-4" />
-                  </Dialog.Close>
+                  <Tip text="Close" ignoreNonKeyboardFocus>
+                    {#snippet children(tipProps)}
+                      <Dialog.Close
+                        {...tipProps}
+                        aria-label="Close"
+                        class="absolute right-2 top-3 size-8 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                      >
+                        <X class="size-4" />
+                      </Dialog.Close>
+                    {/snippet}
+                  </Tip>
                 </Dialog.Content>
               </Dialog.Portal>
             </Dialog.Root>
           {/if}
           <RoomCreateJoin
+            welcome={roomsStore.loaded && roomsStore.rooms.length === 0}
             toggleSidebar={() => {
               sidebarOpen = !sidebarOpen;
             }}
@@ -2515,8 +2524,9 @@
 
   <!-- The warnings a user must see whatever their settings are, plus the
        offline / no-relay bar. TransportStatus above is debug chrome and is
-       hidden by default; see AppNotices. -->
-  <AppNotices />
+       hidden by default; see AppNotices. On a phone they sit above the
+       composer, and with no conversation open there is none to clear. -->
+  <AppNotices overComposer={!!activeRoomCode} />
 
   <!--
     Here, not inside ChatView or the call view: both unmount when the user

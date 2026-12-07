@@ -17,8 +17,8 @@
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.967 0.001 286.375);
   --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.87 0.21 155);
-  --accent-foreground: oklch(0.1 0 0);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.92 0.004 286.32);
   --input: oklch(0.92 0.004 286.32);
@@ -46,8 +46,10 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.274 0.006 286.033);
   --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.87 0.21 155);
-  --accent-foreground: oklch(0.1 0 0);
+  /* Hover and highlight surface for ghost buttons, menus and selects: the
+     muted grey, not the primary green. Selected states use primary. */
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
@@ -153,12 +155,45 @@ body {
 
 /* Emoji a size above the text they sit in. They are drawn by the system emoji
    font at the surrounding font-size, which reads small next to a word; the
-   message body wraps each one (markdown.ts, via mentions.ts wrapEmoji), and the reaction chips
-   use the same class. line-height 1 so a line holding one is not taller than
-   the lines around it. */
+   message body wraps each one (markdown.ts, via mentions.ts wrapEmoji).
+   Reaction chips use .chip-emoji instead. line-height 1 so a line holding one
+   is not taller than the lines around it. */
 .emoji {
   font-size: 1.3em;
   line-height: 1;
+}
+
+/* The emoji in a reaction chip, centered in it. Its line box would otherwise
+   come from the surrounding monospace font, whose baseline sits lower than the
+   emoji font's, leaving the picture near the top of the chip. No nudge on
+   top of that: half a pixel down rounded to a whole one on a 1x screen and
+   left the emoji low. The count beside it is an .initial, centered by its
+   own height. */
+.chip-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* A first screen under the landing page's fresco (FrescoBackdrop): the card
+   starts below the hands. isolate: the fresco sits at z-index -1, behind
+   everything on the page but in front of the page's own background, so no
+   card has to remember to lift itself over it. */
+.fresco-page {
+  --art-h: clamp(220px, 42vh, 460px);
+  padding-top: calc(var(--art-h) * 0.74);
+  isolation: isolate;
+}
+
+/* The landing page's display face, once on a first screen: the line that
+   greets you. landing/fonts.css (FrescoBackdrop brings it) serves it. */
+.display-title {
+  font-family: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  font-weight: 400;
+  font-size: 2.25rem;
+  line-height: 1;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 /* The letter standing in for a picture. Centering a line of text leaves a

@@ -7,6 +7,12 @@ import { setPageTranslatable } from "$lib/page-translation";
 import { captureInstallPrompt } from "$lib/install-prompt.svelte";
 import { firstPage, optionalRoute, preloadPage, routeFor } from "./pages";
 import { settleKeys, takeRoomFromAddress } from "$lib/room-location";
+import { holdFlash } from "./landing/handoff";
+import { holdPrerendered } from "./landing/prerendered";
+
+// The landing page's way in ends in a white flash, and this page starts under
+// it: up before anything paints, faded by App once the first screen is in.
+holdFlash();
 
 // Before anything else runs or loads: an incoming room link leaves the
 // address bar, and an invitation is parked for the screens that join it.
@@ -81,8 +87,12 @@ if (optionalRoute(window.location.pathname)) await configSettled(4000);
 // read the real database first to know an account is even there.
 void sweepOrphanQuickStorage();
 
-const app = mount(App, {
-  target: document.getElementById("app")!,
-});
+// At / the server may have sent the landing page already rendered. It stays
+// on screen while the app starts hidden behind it, and the live page takes
+// its place once it is in (landing/prerendered.ts).
+const target = document.getElementById("app")!;
+holdPrerendered(target);
+
+const app = mount(App, { target });
 
 export default app;

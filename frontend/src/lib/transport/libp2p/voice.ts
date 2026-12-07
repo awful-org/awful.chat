@@ -4,7 +4,7 @@ import type { AppServices, LibP2PTransport } from "./transport";
 import type { MicDenoiser } from "$lib/audio/dtln-processor";
 import { dfnUnsupportedReason } from "$lib/audio/dfn-processor";
 import { NOISE_ENGINE_LABELS, noiseEngineOrder, type NoiseEngine } from "../audio-prefs";
-import { describeMediaError } from "../call-error";
+import { describeMediaError, micProblemOf } from "../call-error";
 import { getIceServers, onIceServersChanged } from "../ice-server-list";
 import { succeededPair } from "../ice-stats";
 import { MessageType } from "$lib/types/message";
@@ -385,6 +385,7 @@ export class LibP2PVoice implements VoiceTransport {
       this.emit("status", {
         type: "mic-unavailable",
         message: describeMediaError(err),
+        problem: micProblemOf(err),
       });
     }
 
@@ -1298,10 +1299,13 @@ export class LibP2PVoice implements VoiceTransport {
       if (dfnUnsupportedNoticeShown) return;
       dfnUnsupportedNoticeShown = true;
     }
+    // The toast for a device limit stays plain. Its reason (a sample rate, a
+    // missing API) travels with processingChanged above into diagnostics,
+    // and Settings > Camera & audio names it next to the engine choice.
     this.emit("status", {
       type: "app-warning",
       message: unsupported
-        ? `${NOISE_ENGINE_LABELS[engine]} noise suppression can't run on this device (${reason}), so ${instead} is used instead.`
+        ? "Using lighter noise suppression on this device."
         : `${NOISE_ENGINE_LABELS[engine]} noise suppression isn't available right now, so this call uses ${instead} instead.`,
     });
   }

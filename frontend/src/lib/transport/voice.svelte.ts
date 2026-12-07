@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { micProblemOf } from "./call-error";
 import { transportState, _transport, _dfn } from "./transport.svelte";
 import {
   loadAudioPrefs,
@@ -331,6 +332,20 @@ export async function setVoiceInputDevice(deviceId: string): Promise<void> {
   saveAudioPrefs({ inputDevice: deviceId || null });
   await getVoice().setInputDevice(deviceId);
   transportState.localVoiceStream = getVoice().getSentStream();
+}
+
+/**
+ * Open the microphone again after it failed to (the bar in a call, the mic
+ * button): the remembered device, or the system default. Opening it clears
+ * transportState.micProblem through voice.ts's mic-available; still failing,
+ * the problem is updated to say why now - unplugged since, blocked since.
+ */
+export async function retryMicrophone(): Promise<void> {
+  try {
+    await setVoiceInputDevice(getVoiceActiveInputDevice() ?? "");
+  } catch (err) {
+    transportState.micProblem = micProblemOf(err);
+  }
 }
 
 export function getVoiceInputDevices(): Promise<MediaDeviceInfo[]> {

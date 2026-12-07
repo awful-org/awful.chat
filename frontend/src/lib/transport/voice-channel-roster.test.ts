@@ -339,9 +339,9 @@ describe("what a peer says they are doing in a call", () => {
   it("is kept for somebody in a call of the room, in any channel, and goes with it", () => {
     receive("12D3-alice", presence(ROOM, GAMING));
     receive("12D3-alice", state({ status: { sharing: true, activities: [app] } }));
-    expect(status()).toEqual({ sharing: true, activities: [app] });
+    expect(status()).toEqual({ sharing: true, camera: false, activities: [app] });
     receive("12D3-alice", state({ status: {} }));
-    expect(status()).toEqual({ sharing: false, activities: [] });
+    expect(status()).toEqual({ sharing: false, camera: false, activities: [] });
     receive("12D3-alice", presence(null));
     expect(transportState.callPeerStates.has("12D3-alice")).toBe(false);
   });
@@ -370,7 +370,7 @@ describe("what a peer says they are doing in a call", () => {
     expect(peerCallStatus("12D3-alice", "did:key:zAlice", ROOM).sharing).toBe(true);
     // They turned it off: nothing is shown, whatever we could tell.
     receive("12D3-alice", state({ status: {} }));
-    expect(peerCallStatus("12D3-alice", "did:key:zAlice", ROOM)).toEqual({ sharing: false, activities: [] });
+    expect(peerCallStatus("12D3-alice", "did:key:zAlice", ROOM)).toEqual({ sharing: false, camera: false, activities: [] });
   });
 });
 
@@ -383,15 +383,17 @@ describe("our own call status", () => {
     transportState.screenSharing = true;
     const close = openTile("app", ROOM);
     setSelfActivity("app", ROOM, "In an app");
-    const told = { sharing: true, activities: [{ plugin: "app", label: "In an app" }] };
+    transportState.cameraOff = false;
+    const told = { sharing: true, camera: true, activities: [{ plugin: "app", label: "In an app" }] };
     expect(ownCallStatus()).toEqual(told);
     setShareCallStatus(false);
-    expect(ownCallStatus()).toEqual({ sharing: false, activities: [] });
+    expect(ownCallStatus()).toEqual({ sharing: false, camera: false, activities: [] });
     setShareCallStatus(true);
     expect(ownCallStatus()).toEqual(told);
     transportState.inCall = false;
-    expect(ownCallStatus()).toEqual({ sharing: false, activities: [] });
+    expect(ownCallStatus()).toEqual({ sharing: false, camera: false, activities: [] });
     transportState.screenSharing = false;
+    transportState.cameraOff = true;
     close();
   });
 });

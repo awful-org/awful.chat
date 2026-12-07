@@ -5,6 +5,7 @@
   import type { Snippet } from "svelte";
   import * as Dialog from "./index.js";
   import { cn, type WithoutChildrenOrChild } from "$lib/utils.js";
+  import Tip from "../tooltip/tip.svelte";
   import type { ComponentProps } from "svelte";
 
   let {
@@ -24,7 +25,8 @@
     /**
      * Where the close button is, level with the title: 25px for the plain
      * p-6 dialog and its text-lg title. A dialog with a padding or a title
-     * size of its own says where.
+     * size of its own says where. The value places the 16px icon; the 32px
+     * hit area around it is pulled back by its negative margins.
      */
     closeClass?: string;
   } = $props();
@@ -43,15 +45,20 @@
   >
     {@render children?.()}
     {#if showCloseButton}
-      <DialogPrimitive.Close
-        class={cn(
-          "ring-offset-background focus:ring-ring absolute inset-e-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-          closeClass
-        )}
-      >
-        <XIcon />
-        <span class="sr-only">Close</span>
-      </DialogPrimitive.Close>
+      <Tip text="Close" ignoreNonKeyboardFocus>
+        {#snippet children(tipProps)}
+          <DialogPrimitive.Close
+            {...tipProps}
+            class={cn(
+              "absolute inset-e-4 -mt-2 -me-2 size-8 grid place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+              closeClass
+            )}
+          >
+            <XIcon />
+            <span class="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        {/snippet}
+      </Tip>
     {/if}
   </DialogPrimitive.Content>
 </DialogPortal>

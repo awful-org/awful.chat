@@ -7,12 +7,16 @@ const app = { plugin: "app", label: "Playing Jeopardy" };
 describe("a call status on the wire", () => {
   it("says what is so and leaves out what is not", () => {
     expect(wireCallStatus(NO_CALL_STATUS)).toEqual({});
-    expect(wireCallStatus({ sharing: true, activities: [] })).toEqual({ sharing: true });
-    expect(wireCallStatus({ sharing: false, activities: [waffle] })).toEqual({ activities: [waffle] });
+    expect(wireCallStatus({ sharing: true, camera: false, activities: [] })).toEqual({ sharing: true });
+    expect(wireCallStatus({ sharing: false, camera: true, activities: [] })).toEqual({ camera: true });
+    expect(wireCallStatus({ sharing: false, camera: false, activities: [waffle] })).toEqual({ activities: [waffle] });
   });
 
   it("comes back as it went", () => {
-    for (const status of [NO_CALL_STATUS, { sharing: true, activities: [waffle, app] }]) {
+    for (const status of [
+      NO_CALL_STATUS,
+      { sharing: true, camera: true, activities: [waffle, app] },
+    ]) {
       expect(parseCallStatus(JSON.parse(JSON.stringify(wireCallStatus(status))))).toEqual(status);
     }
   });
@@ -25,6 +29,7 @@ describe("a call status on the wire", () => {
   it("takes nothing a peer sends on faith", () => {
     const status = parseCallStatus({
       sharing: "yes",
+      camera: 1,
       activities: [
         null,
         "x",
@@ -34,6 +39,7 @@ describe("a call status on the wire", () => {
       ],
     })!;
     expect(status.sharing).toBe(false);
+    expect(status.camera).toBe(false);
     expect(parseCallStatus({ activities: [{ plugin: "app", label: " a\n‮b " }] })!.activities).toEqual([
       { plugin: "app", label: "a b" },
     ]);

@@ -53,6 +53,11 @@
           what: "the SFU's websocket signalling",
           url: "https://github.com/websockets/ws",
         },
+        {
+          name: "multiformats",
+          what: "the addresses and ids peers are written in: multiaddr and base58",
+          url: "https://github.com/multiformats/multiformats",
+        },
       ],
     },
     {
@@ -67,6 +72,21 @@
           name: "scure-bip39 / scure-base",
           what: "your 12 word recovery phrase and did:key encoding",
           url: "https://github.com/paulmillr/scure-bip39",
+        },
+        {
+          name: "noble-post-quantum",
+          what: "ML-KEM, the post-quantum half of direct message and mailbox encryption",
+          url: "https://github.com/paulmillr/noble-post-quantum",
+        },
+        {
+          name: "OPAQUE",
+          what: "short invite codes: a six character code nobody can test guesses against offline",
+          url: "https://github.com/serenity-kit/opaque",
+        },
+        {
+          name: "edwards25519",
+          what: "the relay's checks on ed25519 keys",
+          url: "https://github.com/FiloSottile/edwards25519",
         },
       ],
     },
@@ -84,6 +104,11 @@
           url: "https://vite.dev",
         },
         {
+          name: "Vitest",
+          what: "runs the test suite",
+          url: "https://vitest.dev",
+        },
+        {
           name: "vite-plugin-pwa + Workbox",
           what: "the installable PWA and its offline cache",
           url: "https://vite-pwa-org.netlify.app",
@@ -92,6 +117,16 @@
           name: "Tailwind CSS",
           what: "styling",
           url: "https://tailwindcss.com",
+        },
+        {
+          name: "tailwind-merge / tailwind-variants / clsx",
+          what: "the class helpers under the styling",
+          url: "https://github.com/dcastil/tailwind-merge",
+        },
+        {
+          name: "Space Grotesk / JetBrains Mono / Instrument Serif",
+          what: "the typefaces on the landing page, served from this server",
+          url: "https://github.com/floriankarsten/space-grotesk",
         },
         {
           name: "shadcn-svelte",
@@ -128,6 +163,16 @@
           what: "the emoji picker",
           url: "https://github.com/nolanlawson/emoji-picker-element",
         },
+        {
+          name: "marked + DOMPurify",
+          what: "markdown file previews, cleaned before they are shown",
+          url: "https://github.com/markedjs/marked",
+        },
+        {
+          name: "gifenc / gifuct-js",
+          what: "cropping animated GIF avatars",
+          url: "https://github.com/mattdesl/gifenc",
+        },
       ],
     },
     {
@@ -157,6 +202,21 @@
           name: "Traefik",
           what: "routes a self-hosted instance's traffic",
           url: "https://traefik.io/traefik",
+        },
+        {
+          name: "webpush-go",
+          what: "push notifications sent by the relay",
+          url: "https://github.com/SherClockHolmes/webpush-go",
+        },
+        {
+          name: "Caddy",
+          what: "HTTPS in front of a satellite SFU",
+          url: "https://caddyserver.com",
+        },
+        {
+          name: "Alpine Linux",
+          what: "the base of the container images",
+          url: "https://alpinelinux.org",
         },
       ],
     },
@@ -202,6 +262,16 @@
           name: "jsQR / node-qrcode",
           what: "reading and drawing QR codes: room invites and device sync",
           url: "https://github.com/cozmo/jsQR",
+        },
+      ],
+    },
+    {
+      label: "Art",
+      items: [
+        {
+          name: "The Creation of Adam",
+          what: "Michelangelo's fresco in the Sistine Chapel (public domain), drawn in characters on the landing page",
+          url: "https://en.wikipedia.org/wiki/The_Creation_of_Adam",
         },
       ],
     },

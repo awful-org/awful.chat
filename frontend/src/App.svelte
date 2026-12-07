@@ -9,6 +9,9 @@
   import { applyRouteMeta } from "$lib/page-meta";
   import { setPageTranslatable } from "$lib/page-translation";
   import { playBootSound } from "$lib/boot-sound";
+  import { releaseFlash } from "./landing/handoff";
+  import { doorway } from "$lib/doorway.svelte";
+  import { releasePrerendered } from "./landing/prerendered";
   // The app, its setup and unlock screens, /qs and /qc are chunks of their
   // own, so the landing page paints from a small entry; and the routes are
   // pages.ts's, which main.ts preloads from before this mounts.
@@ -20,7 +23,12 @@
     type Route,
   } from "./pages";
 
-  let currentRoute = $state<Route>("landing");
+  // From the address, not "landing" until the first effect corrects it: the
+  // landing page would mount for a moment on every app address (and start
+  // loading its artwork), and the flash from the landing page would be let go
+  // before the screen it is covering for had loaded. The config is read and a
+  // room link is already out of the address before this component mounts.
+  let currentRoute = $state<Route>(routeFor(window.location.pathname));
 
   /**
    * Whether the app keeps the screen while locked. Until the first unlock of
@@ -32,13 +40,21 @@
    * did: the unlock comes back to the room that was open.
    */
   let appOpened = $state(false);
+
+  // The first identity check has finished. /qc asks once, as it mounts,
+  // whether this device has an account, so it must not mount before then.
+  let booted = $state(false);
   $effect(() => {
-    if (currentRoute === "app" && identityStore.isUnlocked) appOpened = true;
+    if (!identityStore.initializing) booted = true;
+  });
+  $effect(() => {
+    // Not while the unlock screen's flash plays (doorway.svelte.ts).
+    if (currentRoute === "app" && identityStore.isUnlocked && !doorway.closing) appOpened = true;
   });
   const gateShown = $derived(
     currentRoute === "app" &&
       !identityStore.initializing &&
-      !identityStore.isUnlocked &&
+      (!identityStore.isUnlocked || doorway.closing) &&
       !appOpened
   );
 
@@ -54,6 +70,20 @@
 
   $effect(() => {
     init();
+  });
+
+  // Arrived from the landing page under its flash (main.ts): fade the white
+  // once the first screen is in, or once it could not load, so the white
+  // never stays up on its own.
+  $effect(() => {
+    if (identityStore.initializing) return;
+    if (currentRoute === "landing") return releaseFlash();
+    // Only / is ever pre-rendered, and it is the landing page, which swaps
+    // itself in. Any other screen still must not sit behind the copy.
+    releasePrerendered();
+    const page: LazyPage =
+      currentRoute === "app" ? (gateShown ? "gate" : "app") : currentRoute;
+    loadPage(page).then(releaseFlash, releaseFlash);
   });
 
   // Once for each load of the app, locked or not; not on the landing page or
@@ -149,17 +179,22 @@
   /qc before the spinner: its "use my account" unlock can auto-login with a
   remembered password, and that raises `initializing` too. Swapping the page
   for the spinner destroyed it mid-unlock; the remount then read the tab's
-  session as a guest's and called under a throwaway identity instead. The
-  route is only ever "qc" once boot has finished, so this skips nothing.
+  session as a guest's and called under a throwaway identity instead. Only
+  once boot has finished, though: before it, the page would find no account.
+
+  The landing page before the spinner too. It needs no identity, and on a
+  first visit the server sent it already rendered: waiting for the identity
+  check left that copy up, with a blank picture and a Start link that did
+  nothing special, for as long as the check took.
 -->
-{#if currentRoute === "qc"}
+{#if currentRoute === "qc" && booted}
   {@render lazyPage("qc")}
+{:else if currentRoute === "landing"}
+  <Landing />
 {:else if identityStore.initializing}
   {@render waiting()}
 {:else if currentRoute === "qs"}
   {@render lazyPage("qs")}
-{:else if currentRoute === "landing"}
-  <Landing />
 {:else if gateShown}
   {@render lazyPage("gate")}
 {:else}

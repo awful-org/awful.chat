@@ -2,6 +2,7 @@
   import { Plus, X } from "@lucide/svelte";
   import PluginIcon from "$lib/plugins/PluginIcon.svelte";
   import PluginWidgetBox from "./PluginWidgetBox.svelte";
+  import { Tip } from "$lib/components/ui/tooltip";
   import { getRegistry, getManifest, getPlugin } from "$lib/plugins/registry";
   import {
     MAX_PINNED_WIDGETS,
@@ -57,6 +58,8 @@
   <!-- A wallet-style stack: collapsed, the pinned widgets overlap with only
        their top edges peeking; hovering the stack fans them out to full
        strips and reveals the empty dotted slots. -->
+  <!-- With nothing pinned one slot always shows: without it the corner
+       above the user bar is bare and nothing says widgets can go there. -->
   <div class="group/stack shrink-0 border-t border-sidebar-border pt-2">
     <!-- Slots ABOVE the pins, pins at the bottom: this block sits at the
          sidebar's bottom, so anything that grows BELOW a pin shoves the pin
@@ -68,17 +71,21 @@
       <!-- Height-animated, not display-swapped: a display swap cannot
            transition, and with a single pinned card the slot reveal IS the
            stack animation. -->
-      <button
-        type="button"
-        onclick={openPicker}
-        aria-label="Pin a plugin to this slot"
-        class="mx-2 flex w-[calc(100%-1rem)] cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed font-mono text-[11px] text-muted-foreground/60 transition-all duration-200 hover:border-primary/50 hover:text-primary {alwaysOpen
-          ? 'mb-1 h-8 border-border/70'
-          : 'mb-0 h-0 border-transparent opacity-0 group-hover/stack:mb-1 group-hover/stack:h-8 group-hover/stack:border-border/70 group-hover/stack:opacity-100'}"
-      >
-        <Plus class="size-3" />
-        pin
-      </button>
+      <Tip text="Pin a plugin's widget above your user bar">
+        {#snippet children(props)}
+          <button
+            {...props}
+            type="button"
+            onclick={openPicker}
+            class="mx-2 flex w-[calc(100%-1rem)] cursor-pointer items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed font-mono text-[11px] text-muted-foreground/60 transition-all duration-200 hover:border-primary/50 hover:text-primary {alwaysOpen
+              ? 'mb-1 h-8 border-border/70'
+              : 'mb-0 h-0 border-transparent opacity-0 group-hover/stack:mb-1 group-hover/stack:h-8 group-hover/stack:border-border/70 group-hover/stack:opacity-100 group-focus-within/stack:mb-1 group-focus-within/stack:h-8 group-focus-within/stack:border-border/70 group-focus-within/stack:opacity-100'}"
+          >
+            <Plus class="size-3" />
+            Pin a plugin
+          </button>
+        {/snippet}
+      </Tip>
     {/each}
 
     {#if pickerOpen}

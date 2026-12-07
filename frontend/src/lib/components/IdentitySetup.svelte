@@ -19,7 +19,7 @@
   import { profileStore, loadProfile, saveName } from "$lib/profile.svelte";
   import type { KeypairRecord } from "$lib/identity/identity";
   import { enroll } from "$lib/identity/identity.svelte";
-  import { ArrowLeft, Smartphone, Info, Upload } from "@lucide/svelte";
+  import { ArrowLeft, Smartphone, Info, Upload, UserPlus, KeyRound } from "@lucide/svelte";
   // From the backup's own modules: sync.svelte.ts re-exports them, but brings
   // the whole transport with it, and this screen is the first an invite link
   // shows - before the app is even downloaded (IdentityGate.svelte).
@@ -31,10 +31,11 @@
     type BackupSummary,
     type EncryptedBackupFile,
   } from "$lib/transport/backup";
-  import { saveRememberedPassword } from "$lib/identity/remembered-password";
+  import { saveRememberedPassword, rememberPasswordLabel } from "$lib/identity/remembered-password";
   import { requestPersistentStorage } from "$lib/storage";
   import type DeviceSyncDialog from "$lib/components/DeviceSyncDialog.svelte";
   import QuirksNotice from "$lib/components/QuirksNotice.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
   import { untrack } from "svelte";
   import {
     Dialog,
@@ -228,35 +229,20 @@
     }
   }
 
-  // First-run "how this app behaves" notice. Shown before any credential step,
-  // once per browser; always reachable again from Settings > Quirks.
-  const QUIRKS_SEEN_KEY = "awful:quirks-seen:v1";
+  // "How this app works": the whole list, on request. The four lines that
+  // matter first are on the first screen itself.
   let quirksOpen = $state(false);
-  // Only a real open -> close counts as "seen". The dialog primitive can emit
-  // onOpenChange(false) while mounting, and persisting on that would silently
-  // burn the notice for someone who merely reloaded the page.
-  let quirksWasOpened = false;
+  let quirksCloseEl = $state<HTMLElement | null>(null);
 
   function openQuirks(): void {
-    quirksWasOpened = true;
     quirksOpen = true;
   }
 
-  function markQuirksSeen(): void {
-    if (!quirksWasOpened) return;
-    try {
-      localStorage.setItem(QUIRKS_SEEN_KEY, "1");
-    } catch {}
-  }
-
-  $effect(() => {
-    if (step !== "entry") return;
-    let seen = false;
-    try {
-      seen = localStorage.getItem(QUIRKS_SEEN_KEY) === "1";
-    } catch {}
-    if (!seen) openQuirks();
-  });
+  // The first screen's backdrop: the landing page's fresco, the fingers
+  // touching. Start Chatting ends in a flash of white from that touch, and the
+  // white fades out onto this. Only on a first run: someone who forgot their
+  // password is sent here at "restore", and gets the plain screen.
+  const firstRun = untrack(() => initialStep === "entry");
 
   let createdPassword = $state(""); // hold password through steps for enrollment
   let biometricLoading = $state(false);
@@ -270,6 +256,8 @@
     if (stored) return parseInt(stored, 10);
     return 15;
   }
+  // Same option, same words on create, restore and unlock.
+  const rememberLabel = rememberPasswordLabel(getRememberDuration());
 
   const passwordMismatch = $derived(
     passwordConfirm.length > 0 && password !== passwordConfirm
@@ -404,63 +392,77 @@
      height and a tall card has to be able to scroll inside it. -->
 <div
   use:viewportHeight
-  class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+  class="relative min-h-dvh overflow-y-auto bg-background text-foreground flex justify-center p-4 font-mono {firstRun
+    ? 'items-start fresco-page'
+    : 'items-center'}"
 >
+  {#if firstRun}
+    <FrescoBackdrop />
+  {/if}
   {#if step === "entry"}
-    <Card class="w-full max-w-sm bg-card border-border text-card-foreground">
-      <CardHeader class="pb-4">
-        <div class="flex items-center gap-2 mb-1">
-          <div class="w-2 h-2 rounded-full bg-muted-foreground"></div>
-          <span class="text-xs text-muted-foreground tracking-widest"
-            >Awful.chat</span
-          >
-        </div>
-        <CardTitle class="text-lg font-mono font-semibold">
-          No identity found
-        </CardTitle>
-        <CardDescription class="text-muted-foreground text-xs font-mono">
-          Create a new identity, restore from a recovery phrase or a backup
-          file, or sync from another device
+    <Card class="relative w-full max-w-md sm:max-w-xl bg-card border-border text-card-foreground gap-5">
+      <CardHeader class="gap-2">
+        <CardTitle class="display-title">You don't exist here yet.</CardTitle>
+        <CardDescription class="text-muted-foreground text-xs font-mono leading-relaxed">
+          Your identity is made on this device. No email, no phone number.
         </CardDescription>
       </CardHeader>
-      <CardFooter class="flex flex-col gap-2 pt-0">
+      <CardContent>
+        <!-- The one trust decision, before anything is made. -->
+        <QuirksNotice brief to={1} />
+      </CardContent>
+      <CardFooter class="flex flex-col gap-2">
         <Button
           onclick={() => (step = "create-password")}
           class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
         >
+          <UserPlus class="size-4" />
           Create new identity
         </Button>
-        <Button
-          onclick={() => (step = "restore")}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          Restore from phrase
-        </Button>
-        <Button
-          onclick={() => {
-            backupError = null;
-            backupFile = null;
-            backupSummary = null;
-            step = "restore-backup";
-          }}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          <Upload class="w-4 h-4 mr-2" />
-          Restore from backup file
-        </Button>
-        <Button
-          onclick={() => {
-            syncDialogOpen = true;
-          }}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          <Smartphone class="w-4 h-4 mr-2" />
-          Sync from another device
-        </Button>
+        <p class="mt-2 self-start text-xs text-muted-foreground">Already have one?</p>
+        <div class="grid w-full grid-cols-3 gap-2">
+          <Button
+            onclick={() => (step = "restore")}
+            variant="outline"
+            size="sm"
+            aria-label="Restore from recovery phrase"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <KeyRound class="size-4" />
+            Phrase
+          </Button>
+          <Button
+            onclick={() => {
+              backupError = null;
+              backupFile = null;
+              backupSummary = null;
+              step = "restore-backup";
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Restore from backup file"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <Upload class="size-4" />
+            Backup file
+          </Button>
+          <Button
+            onclick={() => {
+              syncDialogOpen = true;
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Sync from another device"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <Smartphone class="size-4" />
+            Other device
+          </Button>
+        </div>
         {@render syncLoadError()}
+        <div class="mt-3 w-full">
+          <QuirksNotice brief from={1} />
+        </div>
         <button
           type="button"
           onclick={openQuirks}
@@ -488,7 +490,7 @@
           Choose a password
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          Encrypts your recovery phrase on this device - min 8 characters
+          It encrypts your recovery phrase on this device.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col gap-3">
@@ -501,7 +503,7 @@
           onkeydown={(e) => {
             if (e.key === "Enter" && canCreate) handleCreate();
           }}
-          class="bg-background border-input font-mono focus-visible:ring-ring"
+          class="border-input font-mono focus-visible:ring-ring"
         />
         <div class="flex flex-col gap-1">
           <label for="create-password-confirm" class="text-xs font-medium">Confirm password</label>
@@ -513,7 +515,7 @@
             onkeydown={(e) => {
               if (e.key === "Enter" && canCreate) handleCreate();
             }}
-            class="bg-background border-input font-mono focus-visible:ring-ring
+            class="border-input font-mono focus-visible:ring-ring
 						{passwordMismatch ? 'border-destructive focus-visible:ring-destructive' : ''}"
           />
           {#if passwordMismatch}
@@ -522,7 +524,7 @@
             </p>
           {/if}
         </div>
-        <p id="create-password-help" class="text-xs text-muted-foreground">At least 8 characters. This password protects data on this device.</p>
+        <p id="create-password-help" class="text-xs text-muted-foreground">At least 8 characters.</p>
         {#if error}
           <p role="alert" class="text-xs text-destructive font-mono">{error}</p>
         {/if}
@@ -535,7 +537,7 @@
             bind:checked={remember}
             class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer"
           />
-          Keep this browser signed in for {getRememberDuration() < 0 ? "until logout" : `${getRememberDuration()} days`}
+          {rememberLabel}
         </label>
       </CardContent>
       <CardFooter>
@@ -555,15 +557,17 @@
           Write down your recovery phrase
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          These 12 words are the only way to recover your identity · store them
-          somewhere safe · they will not be shown again
+          These 12 words are the only way to recover your identity. Store them
+          somewhere safe: they will not be shown again.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col gap-4">
-        <div class="grid grid-cols-3 gap-2">
+        <!-- Two columns on a phone: the longest words ("dinosaur") overflow a
+             third of a narrow card. -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {#each mnemonicWords as word, i}
             <div
-              class="flex items-center gap-1.5 bg-background border border-border rounded px-2 py-1.5"
+              class="flex min-w-0 items-center gap-1.5 bg-background border border-border rounded px-2 py-1.5"
             >
               <span
                 class="text-muted-foreground text-xs w-4 text-right shrink-0"
@@ -613,7 +617,7 @@
           Set your profile
         </CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono">
-          Optional · you can change this any time from the sidebar
+          Optional. You can change it any time from the sidebar.
         </CardDescription>
       </CardHeader>
       <CardContent class="flex flex-col items-center gap-4">
@@ -660,7 +664,7 @@
             if (e.key === "Enter") handleFinish();
           }}
           placeholder="Your display name"
-          class="bg-background border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
+          class="border-input text-foreground placeholder:text-muted-foreground font-mono text-center focus-visible:ring-ring"
         />
       </CardContent>
       <CardFooter>
@@ -764,7 +768,7 @@
             type="password"
             bind:value={backupPassphrase}
             placeholder="Backup file passphrase"
-            class="bg-background border-input font-mono"
+            class="border-input font-mono"
           />
         {:else if !backupSummary}
           <label
@@ -810,7 +814,7 @@
             type="password"
             bind:value={backupPassword}
             placeholder="Account password from this backup"
-            class="bg-background border-input font-mono"
+            class="border-input font-mono"
           />
         {/if}
         {#if backupError}
@@ -887,7 +891,7 @@
           bind:value={restoreMnemonic}
           placeholder="word1 word2 word3 ..."
           rows={3}
-          class="w-full bg-background border border-input rounded-md px-3 py-2 text-foreground placeholder:text-muted-foreground font-mono text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+          class="w-full bg-transparent dark:bg-input/30 border border-input rounded-md px-3 py-2 text-foreground placeholder:text-muted-foreground font-mono text-sm resize-none shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         ></textarea>
         <label for="restore-password" class="text-xs font-medium">New password</label>
         <Input
@@ -898,7 +902,7 @@
           onkeydown={(e) => {
             if (e.key === "Enter" && canRestore) handleRestore();
           }}
-          class="bg-background border-input font-mono focus-visible:ring-ring"
+          class="border-input font-mono focus-visible:ring-ring"
         />
         <div class="flex flex-col gap-1">
           <label for="restore-password-confirm" class="text-xs font-medium">Confirm new password</label>
@@ -910,7 +914,7 @@
             onkeydown={(e) => {
               if (e.key === "Enter" && canRestore) handleRestore();
             }}
-            class="bg-background border-input font-mono focus-visible:ring-ring
+            class="border-input font-mono focus-visible:ring-ring
 						{restorePasswordMismatch
               ? 'border-destructive focus-visible:ring-destructive'
               : ''}"
@@ -935,7 +939,7 @@
             bind:checked={remember}
             class="mt-0.5 w-4 h-4 rounded border-input bg-background accent-primary cursor-pointer"
           />
-          Remember my password
+          {rememberLabel}
         </label>
       </CardContent>
       <CardFooter>
@@ -950,19 +954,21 @@
     </Card>
   {/if}
 
-  <Dialog
-    bind:open={quirksOpen}
-    onOpenChange={(v: boolean) => {
-      if (!v) markQuirksSeen();
-    }}
-  >
+  <Dialog bind:open={quirksOpen}>
     <DialogContent
       class="bg-card border-border text-card-foreground font-mono w-full sm:max-w-lg flex flex-col max-h-[85vh] p-0"
       closeClass="top-6"
+      onOpenAutoFocus={(e) => {
+        // The first focusable node is a link at the end of the notes, and
+        // focusing it scrolls a phone's short list to the bottom. Start on
+        // the answer instead; the notes stay at their top.
+        e.preventDefault();
+        quirksCloseEl?.focus({ preventScroll: true });
+      }}
     >
       <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
         <DialogTitle class="font-mono text-base font-semibold">
-          Read this first
+          How this app works
         </DialogTitle>
         <DialogDescription
           class="text-muted-foreground text-xs font-mono leading-relaxed"
@@ -974,12 +980,12 @@
         </DialogDescription>
       </DialogHeader>
       <div class="overflow-y-auto px-5 py-4 min-h-0">
-        <QuirksNotice compact />
+        <QuirksNotice />
       </div>
       <DialogFooter class="px-5 pb-5 pt-3 border-t border-border shrink-0">
         <Button
+          bind:ref={quirksCloseEl}
           onclick={() => {
-            markQuirksSeen();
             quirksOpen = false;
           }}
           class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
@@ -1004,3 +1010,4 @@
     />
   {/if}
 </div>
+

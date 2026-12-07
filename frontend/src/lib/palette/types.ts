@@ -138,7 +138,7 @@ export interface RankedGroup {
  * it, so deleting the character returns to the root scope with no extra state.
  */
 export const SIGILS = {
-  "#": "Rooms",
+  "#": "Rooms and channels",
   "@": "People",
   ">": "Settings",
   "?": "Help",

@@ -30,7 +30,7 @@ try {
   const inRoom = (p) => p.eval(`!!document.querySelector('form textarea') || null`);
 
   // Alice creates a room through the UI only.
-  await alice.waitFor("create form", () => alice.fill("Room name (optional)", "probe"));
+  await alice.waitFor("create form", () => alice.fill("e.g. Book club", "probe"));
   await alice.waitFor("room created", async () => {
     await alice.clickText("Create room");
     return alice.eval(`/Room created/.test(document.body.innerText) || null`);
