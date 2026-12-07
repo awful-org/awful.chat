@@ -2994,7 +2994,7 @@ import {
                 type="button"
                 onclick={stopCurrentWatch}
                 aria-label={stopWatchingLabel}
-                class="flex {ctrlSize} shrink-0 items-center justify-center rounded-lg bg-red-500/20 text-red-400 transition-all duration-200 hover:bg-red-500/30 ring-1 ring-red-500/50"
+                class="flex h-8 w-8 md:h-10 md:w-10 items-center justify-center rounded-lg bg-red-500/20 text-red-400 transition-all duration-200 hover:bg-red-500/30 ring-1 ring-red-500/50"
               >
                 <Radio class="size-4" />
               </button>
