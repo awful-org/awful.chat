@@ -26,6 +26,7 @@
   import UnlockIdentity from "$lib/components/UnlockIdentity.svelte";
   import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
   import { releaseFlash } from "../../landing/handoff";
+  import { doorway } from "$lib/doorway.svelte";
   import { identityStore } from "$lib/identity/identity.svelte";
   import { transportState } from "$lib/transport/transport.svelte";
   import { warnBeforeLeavingCall } from "$lib/call-beforeunload";
@@ -147,7 +148,7 @@
   // so the only thing left here is to notice that it landed.
   $effect(() => {
     if (quickCall.stage !== "unlocking") return;
-    if (!identityStore.isUnlocked) return;
+    if (!identityStore.isUnlocked || doorway.closing) return;
     void adoptAccount().then(() => {
       // A refresh of a call this account was already in walks straight back
       // in, rather than stopping to ask the questions it already answered.

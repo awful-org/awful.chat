@@ -47,6 +47,8 @@ interface RoomsStore {
   blockedDmRooms: DMRoom[];
   phonebook: PhonebookEntry[];
   loading: boolean;
+  /** The first loadRooms() has finished: rooms says what this device has. */
+  loaded: boolean;
   unreadCounts: Map<string, number>;
   /**
    * roomCode -> channel id -> unread, for rooms counted since load: "" is
@@ -64,6 +66,7 @@ export const roomsStore = $state<RoomsStore>({
   blockedDmRooms: [],
   phonebook: [],
   loading: false,
+  loaded: false,
   unreadCounts: new Map(),
   channelUnread: new Map(),
   lastActivity: new Map(),
@@ -110,6 +113,7 @@ export async function loadRooms(): Promise<void> {
     await _refreshAllActivity();
   } finally {
     roomsStore.loading = false;
+    roomsStore.loaded = true;
   }
 }
 
