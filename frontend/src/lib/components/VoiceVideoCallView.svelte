@@ -29,6 +29,7 @@
     setVoiceWithheld,
     voiceWithheldReason,
     voiceProcessing,
+    retryMicrophone,
   } from "$lib/transport/voice.svelte";
   import { looksLikeDid } from "$lib/identity/identity-utils";
   import {
@@ -263,6 +264,7 @@ import {
     localScreenStream,
     inCall,
     muted,
+    micProblem,
     deafened,
     cameraOff,
     screenSharing,
@@ -270,6 +272,33 @@ import {
     watchingTransmissions = new Map<string, string>(),
     callPeerStates = new Map<string, { muted: boolean; deafened: boolean }>(),
   } = $derived(transportState);
+
+  // With no microphone the mic button does not mute: it says so, in the
+  // amber of the bar above the call (AppNotices), and a press tries the
+  // microphone again.
+  let micRetrying = $state(false);
+  const micTip = $derived(
+    micProblem
+      ? micRetrying
+        ? "Trying the microphone..."
+        : "Nobody can hear you: try the microphone again"
+      : muted
+        ? "Unmute microphone"
+        : "Mute microphone"
+  );
+  const micLabel = $derived(
+    micProblem ? "Microphone unavailable, try again" : muted ? "Unmute microphone" : "Mute microphone"
+  );
+  async function onMicButton() {
+    if (!micProblem) return toggleMute();
+    if (micRetrying) return;
+    micRetrying = true;
+    try {
+      await retryMicrophone();
+    } finally {
+      micRetrying = false;
+    }
+  }
 
   // Only the call this stage is for (channel-ui.ts stageCall): ours when it
   // is in the room on screen - our room AND our voice channel, so people in
@@ -490,7 +519,8 @@ import {
       kind: "camera",
       videoTrack: localVideoTrack,
       peerId: selfId(),
-      muted,
+      // No microphone: as silent as muted, and shown the same way.
+      muted: muted || micProblem !== null,
       deafened,
     });
     for (const peerId of callPeerIds) {
@@ -980,7 +1010,7 @@ import {
       canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && looksLikeDid(peerIdToDid(tile.peerId)),
       cameraOff,
       hasPicture: tile.kind === "camera" && tile.isLocal && cameraHasPicture(),
-      micMuted: muted,
+      micMuted: muted || micProblem !== null,
       // Screen-share audio, not the sharer's voice: it arrives as its own
       // track and plays through the audio[data-remote] elements.
       shareAudio:
@@ -2634,20 +2664,22 @@ import {
                 !dockedControls && "rounded-xl border border-white/10 bg-zinc-900/95 p-2"
               )}
             >
-              <Tip text={muted ? "Unmute microphone" : "Mute microphone"}>
+              <Tip text={micTip}>
                 {#snippet children(props)}
               <button
                 {...props}
                 type="button"
-                onclick={toggleMute}
-                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-                aria-pressed={muted}
+                onclick={onMicButton}
+                aria-label={micLabel}
+                aria-pressed={micProblem ? undefined : muted}
                 class="group relative flex h-10 w-10 items-center justify-center rounded-lg transition-all duration-200 shrink-0
-                {muted
+                {micProblem
+                  ? 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 ring-1 ring-amber-500/50'
+                  : muted
                   ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                   : 'bg-white/10 text-zinc-100 hover:bg-white/20'}"
               >
-                {#if muted}
+                {#if muted || micProblem}
                   <MicOff class="size-3.5" />
                 {:else}
                   <Mic class="size-3.5" />
@@ -2834,20 +2866,22 @@ import {
                 "bg-zinc-900/95 border border-white/10 rounded-xl p-3 py-2"
             )}
           >
-            <Tip text={muted ? "Unmute microphone" : "Mute microphone"}>
+            <Tip text={micTip}>
               {#snippet children(props)}
             <button
               {...props}
               type="button"
-              onclick={toggleMute}
-              aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-              aria-pressed={muted}
+              onclick={onMicButton}
+              aria-label={micLabel}
+              aria-pressed={micProblem ? undefined : muted}
               class="group relative flex {ctrlSize} items-center justify-center rounded-lg transition-all duration-200 shrink-0
-              {muted
+              {micProblem
+                ? 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 ring-1 ring-amber-500/50'
+                : muted
                 ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 ring-1 ring-red-500/50'
                 : 'bg-white/10 text-zinc-100 hover:bg-white/20 hover:scale-105'}"
             >
-              {#if muted}
+              {#if muted || micProblem}
                 <MicOff class="size-4" />
               {:else}
                 <Mic class="size-4" />

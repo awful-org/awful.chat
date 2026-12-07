@@ -4,7 +4,7 @@ import type { AppServices, LibP2PTransport } from "./transport";
 import type { MicDenoiser } from "$lib/audio/dtln-processor";
 import { dfnUnsupportedReason } from "$lib/audio/dfn-processor";
 import { NOISE_ENGINE_LABELS, noiseEngineOrder, type NoiseEngine } from "../audio-prefs";
-import { describeMediaError } from "../call-error";
+import { describeMediaError, micProblemOf } from "../call-error";
 import { getIceServers, onIceServersChanged } from "../ice-server-list";
 import { succeededPair } from "../ice-stats";
 import { MessageType } from "$lib/types/message";
@@ -385,6 +385,7 @@ export class LibP2PVoice implements VoiceTransport {
       this.emit("status", {
         type: "mic-unavailable",
         message: describeMediaError(err),
+        problem: micProblemOf(err),
       });
     }
 

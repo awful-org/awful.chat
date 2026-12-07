@@ -30,7 +30,7 @@ import {
   releaseWatermarks,
   senderMaxLamports,
 } from "../storage";
-import { setErrorWithAutoClear } from "./call-error";
+import { setErrorWithAutoClear, type MicProblem } from "./call-error";
 import { blindValue } from "../storage-crypto";
 import {
   getOwnProfile,
@@ -570,11 +570,12 @@ interface TransportState {
    */
   callVoiceChannel: string;
   /**
-   * getUserMedia failed, so this call is listen-only. Fed by voice.ts's
-   * mic-unavailable/mic-available statuses; withdrawn as soon as a later mic
-   * start succeeds, so it is safe to render as a persistent badge.
+   * getUserMedia failed, so this call is listen-only, and why (call-error.ts
+   * micProblemOf). Fed by voice.ts's mic-unavailable/mic-available statuses;
+   * withdrawn as soon as a later mic start succeeds, so it is safe to render
+   * as a persistent badge.
    */
-  micUnavailable: boolean;
+  micProblem: MicProblem | null;
   /**
    * Ids of queued DMs too large for the offline mailbox: they will only ever
    * be delivered peer to peer, so the recipient has to be online at the same
@@ -634,7 +635,7 @@ export const transportState = $state<TransportState>({
   dmVersion: 0,
   callRoomCode: null,
   callVoiceChannel: DEFAULT_VOICE_CHANNEL,
-  micUnavailable: false,
+  micProblem: null,
   dmQueuedP2POnly: new Set(),
 });
 
@@ -4119,11 +4120,15 @@ _transport.on("status", (status) => {
       connect().catch(() => {});
       break;
     case "mic-unavailable":
-      transportState.micUnavailable = true;
-      setErrorWithAutoClear(transportState, status.message);
+      // The bar in the call says it (AppNotices), with what to do: no toast
+      // on top repeating the browser's own wording.
+      transportState.micProblem = status.problem;
+      // The others see this side as muted while it lasts (_sendCallState).
+      if (transportState.inCall) _sendCallState();
       break;
     case "mic-available":
-      transportState.micUnavailable = false;
+      transportState.micProblem = null;
+      if (transportState.inCall) _sendCallState();
       break;
   }
 });
@@ -5702,7 +5707,7 @@ function _disconnectWithoutBroadcasting(): void {
   transportState.callPeerStates = new Map();
   transportState.chatMode = "room";
   transportState.activeDmPeerId = null;
-  transportState.micUnavailable = false;
+  transportState.micProblem = null;
   // Both belong to the session that just ended: a new identity must not
   // inherit the previous one's undelivered-message notes.
   transportState.dmQueuedP2POnly = new Set();

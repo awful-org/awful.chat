@@ -60,11 +60,14 @@ let _voiceOutputBeforeDeafen = 1;
 let _videoOutputBeforeDeafen = 1;
 let _mutedBeforeDeafen = false;
 export function _sendCallState(peerId?: string): void {
+  // No microphone reads as muted to everyone else: they hear nothing, and
+  // their view should say so (AppNotices tells this side).
+  const muted = transportState.muted || transportState.micProblem !== null;
   const secureCallRoom = transportState.callRoomCode ?? transportState.roomCode;
   if (secureCallRoom && _transport.isSecureRoom(secureCallRoom)) {
     const payload = encode({
       type: MessageType.CallState,
-      muted: transportState.muted,
+      muted,
       deafened: transportState.deafened,
       status: wireCallStatus(ownCallStatus()),
     });
@@ -74,7 +77,7 @@ export function _sendCallState(peerId?: string): void {
   }
   const payload = encode({
     type: MessageType.CallState,
-    muted: transportState.muted,
+    muted,
     deafened: transportState.deafened,
   });
   if (peerId) {

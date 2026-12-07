@@ -5,10 +5,8 @@
   import { showHeldElsewhereIcon } from "$lib/tab-icon";
   import { isConfigured } from "$lib/runtime-config";
   import { AppWindow, CircleAlert, MicOff, ServerOff, WifiOff, X } from "@lucide/svelte";
-  import {
-    getVoiceActiveInputDevice,
-    setVoiceInputDevice,
-  } from "$lib/transport/voice.svelte";
+  import { retryMicrophone } from "$lib/transport/voice.svelte";
+  import { MIC_PROBLEM_TEXT } from "$lib/transport/call-error";
   import { onDestroy, onMount, untrack } from "svelte";
   import { clockJumped } from "$lib/clock-health";
   import {
@@ -221,17 +219,13 @@
    * Stays until a mic start succeeds - the transport withdraws the flag -
    * because a call you cannot speak in, untold, is the worst version.
    */
-  const micUnavailable = $derived(transportState.inCall && transportState.micUnavailable);
+  const micProblem = $derived(transportState.inCall ? transportState.micProblem : null);
   let micRetrying = $state(false);
 
   async function retryMic(): Promise<void> {
     micRetrying = true;
     try {
-      // The join's own start path, with the remembered device (or the
-      // system default when there is none).
-      await setVoiceInputDevice(getVoiceActiveInputDevice() ?? "");
-    } catch {
-      // Still no microphone. The row stays, which is the honest answer.
+      await retryMicrophone();
     } finally {
       micRetrying = false;
     }
@@ -303,18 +297,22 @@
     </div>
   {/each}
 
-  {#if micUnavailable}
+  {#if micProblem}
+    <!-- What it means for the call first, then why and what to do. -->
     <div
       role="status"
-      class="pointer-events-auto flex w-full max-w-md items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-background/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur"
+      class="pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-lg border border-amber-500/40 bg-background/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
     >
-      <MicOff class="size-3.5 shrink-0 text-amber-500" />
-      <span class="text-foreground">Listen only, no microphone</span>
+      <MicOff class="size-4 shrink-0 text-amber-500" />
+      <div class="min-w-0 flex-1">
+        <p class="font-medium text-foreground">Nobody can hear you</p>
+        <p class="leading-relaxed text-muted-foreground">{MIC_PROBLEM_TEXT[micProblem]}</p>
+      </div>
       <button
         type="button"
         onclick={retryMic}
         disabled={micRetrying}
-        class="ml-1 rounded border border-border px-2 py-0.5 font-medium text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+        class="shrink-0 rounded border border-border px-2 py-0.5 font-medium text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
       >
         {micRetrying ? "Trying..." : "Retry"}
       </button>

@@ -6,6 +6,33 @@
  * while the real implementation regresses.
  */
 
+/**
+ * Why a call has no microphone, from the error getUserMedia threw. Each has
+ * its own fix, so the bar in a call says which one it is (AppNotices).
+ *  - blocked: the person or the browser refused permission.
+ *  - missing: no input device, or the remembered one is gone.
+ *  - busy: the device is there but would not open - another app holds it,
+ *    or the OS refused (Chrome and Firefox both say NotReadableError).
+ *  - other: anything else.
+ */
+export type MicProblem = "blocked" | "missing" | "busy" | "other";
+
+export function micProblemOf(err: unknown): MicProblem {
+  const name = err instanceof Error ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "blocked";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "missing";
+  if (name === "NotReadableError") return "busy";
+  return "other";
+}
+
+/** What the bar says under "Nobody can hear you": what happened, and what to do. */
+export const MIC_PROBLEM_TEXT: Record<MicProblem, string> = {
+  blocked: "Your browser is blocking the microphone. Allow it in the site settings, then retry.",
+  missing: "No microphone found. Plug one in, then retry.",
+  busy: "Another app is using your microphone. Close it, then retry.",
+  other: "Your microphone did not start.",
+};
+
 /** How long an error stays on screen. Matches TransportStatus's own budget. */
 export const ERROR_CLEAR_MS = 10_000;
 

@@ -1,4 +1,5 @@
 import type { NoiseEngine } from "./audio-prefs";
+import type { MicProblem } from "./call-error";
 
 export interface TransportEvents {
   connect: (peerId: string) => void;
@@ -63,7 +64,7 @@ export type TransportStatus =
    * "mic-available", which fires whenever a later mic start succeeds - the
    * flag has to be withdrawn as well as raised.
    */
-  | { type: "mic-unavailable"; message: string }
+  | { type: "mic-unavailable"; message: string; problem: MicProblem }
   | { type: "mic-available"; message: string }
   | { type: "voice-dial-failed"; peerId: string; message: string }
   | { type: "voice-peer-left"; peerId: string; message: string }

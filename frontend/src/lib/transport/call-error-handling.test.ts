@@ -4,6 +4,7 @@ import {
   cancelErrorClear,
   describeMediaError,
   describeShareError,
+  micProblemOf,
   setErrorWithAutoClear,
   type ErrorSlot,
 } from "./call-error";
@@ -11,6 +12,25 @@ import {
 afterEach(() => {
   cancelErrorClear();
   vi.useRealTimers();
+});
+
+describe("micProblemOf", () => {
+  // What browsers actually throw from getUserMedia, by name: the bar in a
+  // call says which fix applies.
+  it("tells a refusal, a missing device and a busy one apart", () => {
+    const cases: [string, string][] = [
+      ["NotAllowedError", "blocked"],
+      ["SecurityError", "blocked"],
+      ["NotFoundError", "missing"],
+      ["OverconstrainedError", "missing"],
+      ["NotReadableError", "busy"],
+      ["AbortError", "other"],
+    ];
+    for (const [name, problem] of cases) {
+      expect(micProblemOf(new DOMException("x", name))).toBe(problem);
+    }
+    expect(micProblemOf("no microphone")).toBe("other");
+  });
 });
 
 describe("describeMediaError", () => {
