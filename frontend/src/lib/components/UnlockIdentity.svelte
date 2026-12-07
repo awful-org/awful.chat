@@ -76,7 +76,11 @@
   }
   let { onRecover, onBack }: Props = $props();
 
-  const canUnlock = $derived(password.length > 0 && !identityStore.loading);
+  // Not while an unlock's flash plays: the identity has already opened, and a
+  // second unlock would flash the app again (doorway.svelte.ts).
+  const canUnlock = $derived(
+    password.length > 0 && !identityStore.loading && !doorway.closing
+  );
   const canUseBiometrics = $derived(
     identityStore.hasWebAuthn && !identityStore.loading
   );
@@ -133,6 +137,7 @@
   }
 
   async function handleUnlock() {
+    if (doorway.closing) return;
     try {
       identityStore.justLoggedOut = false;
       await withTouch(unlock(password));
@@ -149,6 +154,7 @@
   }
 
   async function handleBiometrics() {
+    if (doorway.closing) return;
     try {
       identityStore.justLoggedOut = false;
       await withTouch(unlockWithBiometrics());
@@ -191,7 +197,7 @@
       {#if canUseBiometrics}
         <Button
           onclick={handleBiometrics}
-          disabled={identityStore.loading}
+          disabled={identityStore.loading || doorway.closing}
           variant="outline"
           class="w-full font-mono border-dashed"
         >
