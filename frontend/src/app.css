@@ -155,12 +155,25 @@ body {
 
 /* Emoji a size above the text they sit in. They are drawn by the system emoji
    font at the surrounding font-size, which reads small next to a word; the
-   message body wraps each one (markdown.ts, via mentions.ts wrapEmoji), and the reaction chips
-   use the same class. line-height 1 so a line holding one is not taller than
-   the lines around it. */
+   message body wraps each one (markdown.ts, via mentions.ts wrapEmoji).
+   Reaction chips use .chip-emoji instead. line-height 1 so a line holding one
+   is not taller than the lines around it. */
 .emoji {
   font-size: 1.3em;
   line-height: 1;
+}
+
+/* The emoji in a reaction chip, centered in it. Its line box would otherwise
+   come from the surrounding monospace font, whose baseline sits lower than the
+   emoji font's, leaving the picture near the top of the chip; and Noto's
+   glyphs sit about half a pixel high in their own box. Measured in Chromium
+   with Noto Color Emoji: gaps of 1px above and 4px below before, 3px each at
+   2x after. */
+.chip-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 16px;
+  line-height: 1;
+  transform: translateY(0.5px);
 }
 
 /* The letter standing in for a picture. Centering a line of text leaves a

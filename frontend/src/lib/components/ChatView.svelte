@@ -3720,7 +3720,7 @@
                               <button
                                 {...props}
                                 type="button"
-                                class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs cursor-pointer transition-colors {reacted
+                                class="inline-flex h-6 items-center gap-1 rounded-lg border px-1.5 text-xs cursor-pointer transition-colors {reacted
                                   ? 'border-primary/60 bg-primary/15 text-primary'
                                   : 'border-border/80 bg-muted/40 text-muted-foreground hover:text-foreground'}"
                                 onclick={(e) => {
@@ -3729,8 +3729,8 @@
                                   activeMessageId = null;
                                 }}
                               >
-                                <span class="emoji">{emoji}</span>
-                                <span>{users.size}</span>
+                                <span class="chip-emoji">{emoji}</span>
+                                <span class="tabular-nums">{users.size}</span>
                               </button>
                             {/snippet}
                           </LazyTip>
