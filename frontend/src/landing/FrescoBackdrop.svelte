@@ -2,8 +2,8 @@
   /**
    * The landing page's fresco as the backdrop of a first screen: the first
    * run, Quick send, a quick call's lobby. Across the top of the screen,
-   * fading out below the hands; the page puts its card under it with the
-   * .fresco-page class (app.css).
+   * fading out below the hands, behind everything else on the page; the page
+   * puts its card under it with the .fresco-page class (app.css).
    *
    * The picture and its code are chunks of their own, loaded after the screen
    * is up: an invite or call link shows one of these screens first, and the
@@ -93,6 +93,9 @@
 <style>
   .fresco-backdrop {
     position: fixed;
+    /* Behind the page's content; .fresco-page isolates, so not behind its
+       background. */
+    z-index: -1;
     inset: 0 0 auto;
     height: var(--art-h, clamp(220px, 42vh, 460px));
     pointer-events: none;

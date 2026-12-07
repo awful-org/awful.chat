@@ -177,10 +177,13 @@ body {
 }
 
 /* A first screen under the landing page's fresco (FrescoBackdrop): the card
-   starts below the hands. */
+   starts below the hands. isolate: the fresco sits at z-index -1, behind
+   everything on the page but in front of the page's own background, so no
+   card has to remember to lift itself over it. */
 .fresco-page {
   --art-h: clamp(220px, 42vh, 460px);
   padding-top: calc(var(--art-h) * 0.74);
+  isolation: isolate;
 }
 
 /* The landing page's display face, once on a first screen: the line that

@@ -36,7 +36,7 @@ async function actor(name){
   const c=await b.newContext({viewport:{width:1440,height:1100},permissions:['clipboard-read','clipboard-write'],acceptDownloads:true});c.setDefaultTimeout(60000);
   const p=await c.newPage();p.on('pageerror',e=>errors.push(String(e)));p.on('console',m=>{if(m.text().includes('dropped undecryptable'))errors.push(m.text());if(process.env.TRACE_APP)console.log(name,m.text());});
   p.on('websocket',ws=>{ws.on('framesent',f=>traffic.push(Buffer.from(f.payload).toString()));ws.on('framereceived',f=>traffic.push(Buffer.from(f.payload).toString()));});
-  await p.goto(origin+'/app');await p.getByRole('button',{name:'Got it',exact:true}).click();await p.getByRole('button',{name:'Create new identity',exact:true}).click();
+  await p.goto(origin+'/app');await p.getByRole('button',{name:'Create new identity',exact:true}).click();
   await p.locator('#create-password').fill(password);await p.locator('#create-password-confirm').fill(password);await p.getByRole('button',{name:'Create identity',exact:true}).click();
   await p.getByRole('checkbox',{name:/written down my recovery/}).check();await p.getByRole('button',{name:"I'm ready",exact:true}).click();await p.getByPlaceholder('Your display name').fill(name);await p.getByRole('button',{name:'Done',exact:true}).click();
   if(await p.getByRole('button',{name:'Skip for now',exact:true}).isVisible())await p.getByRole('button',{name:'Skip for now',exact:true}).click();return p;

@@ -133,7 +133,6 @@ try {
   await launch();
   let a = await context.newPage();
   await a.goto(origin + "/app"); await ready(a);
-  await a.getByRole("button", { name: "Got it", exact: true }).click();
   await a.getByRole("button", { name: "Create new identity", exact: true }).click();
   await a.locator("#create-password").fill("bundled-cutover-password");
   await a.locator("#create-password-confirm").fill("bundled-cutover-password");
