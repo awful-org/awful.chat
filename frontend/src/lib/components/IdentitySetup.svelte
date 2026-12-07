@@ -35,6 +35,7 @@
   import { requestPersistentStorage } from "$lib/storage";
   import type DeviceSyncDialog from "$lib/components/DeviceSyncDialog.svelte";
   import QuirksNotice from "$lib/components/QuirksNotice.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
   import { untrack } from "svelte";
   import {
     Dialog,
@@ -228,36 +229,20 @@
     }
   }
 
-  // First-run "how this app behaves" notice. Shown before any credential step,
-  // once per browser; always reachable again from Settings > Quirks.
-  const QUIRKS_SEEN_KEY = "awful:quirks-seen:v1";
+  // "How this app works": the whole list, on request. The four lines that
+  // matter first are on the first screen itself.
   let quirksOpen = $state(false);
-  let quirksGotItEl = $state<HTMLElement | null>(null);
-  // Only a real open -> close counts as "seen". The dialog primitive can emit
-  // onOpenChange(false) while mounting, and persisting on that would silently
-  // burn the notice for someone who merely reloaded the page.
-  let quirksWasOpened = false;
+  let quirksCloseEl = $state<HTMLElement | null>(null);
 
   function openQuirks(): void {
-    quirksWasOpened = true;
     quirksOpen = true;
   }
 
-  function markQuirksSeen(): void {
-    if (!quirksWasOpened) return;
-    try {
-      localStorage.setItem(QUIRKS_SEEN_KEY, "1");
-    } catch {}
-  }
-
-  $effect(() => {
-    if (step !== "entry") return;
-    let seen = false;
-    try {
-      seen = localStorage.getItem(QUIRKS_SEEN_KEY) === "1";
-    } catch {}
-    if (!seen) openQuirks();
-  });
+  // The first screen's backdrop: the landing page's fresco, the fingers
+  // touching. Start Chatting ends in a flash of white from that touch, and the
+  // white fades out onto this. Only on a first run: someone who forgot their
+  // password is sent here at "restore", and gets the plain screen.
+  const firstRun = untrack(() => initialStep === "entry");
 
   let createdPassword = $state(""); // hold password through steps for enrollment
   let biometricLoading = $state(false);
@@ -407,26 +392,26 @@
      height and a tall card has to be able to scroll inside it. -->
 <div
   use:viewportHeight
-  class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+  class="relative min-h-dvh overflow-y-auto bg-background text-foreground flex justify-center p-4 font-mono {firstRun
+    ? 'items-start fresco-page'
+    : 'items-center'}"
 >
+  {#if firstRun}
+    <FrescoBackdrop />
+  {/if}
   {#if step === "entry"}
-    <Card class="w-full max-w-sm bg-card border-border text-card-foreground">
-      <CardHeader class="pb-4">
-        <div class="flex items-center gap-2 mb-1">
-          <div class="w-2 h-2 rounded-full bg-muted-foreground"></div>
-          <span class="text-xs text-muted-foreground tracking-widest"
-            >Awful.chat</span
-          >
-        </div>
-        <CardTitle class="text-lg font-mono font-semibold">
-          No identity found
-        </CardTitle>
-        <CardDescription class="text-muted-foreground text-xs font-mono">
-          Create a new identity, restore from a recovery phrase or a backup
-          file, or sync from another device
+    <Card class="relative w-full max-w-md sm:max-w-xl bg-card border-border text-card-foreground gap-5">
+      <CardHeader class="gap-2">
+        <CardTitle class="display-title">You don't exist here yet.</CardTitle>
+        <CardDescription class="text-muted-foreground text-xs font-mono leading-relaxed">
+          Your identity is made on this device. No email, no phone number.
         </CardDescription>
       </CardHeader>
-      <CardFooter class="flex flex-col gap-2 pt-0">
+      <CardContent>
+        <!-- The one trust decision, before anything is made. -->
+        <QuirksNotice brief to={1} />
+      </CardContent>
+      <CardFooter class="flex flex-col gap-2">
         <Button
           onclick={() => (step = "create-password")}
           class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
@@ -434,38 +419,50 @@
           <UserPlus class="size-4" />
           Create new identity
         </Button>
-        <Button
-          onclick={() => (step = "restore")}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          <KeyRound class="size-4" />
-          Restore from phrase
-        </Button>
-        <Button
-          onclick={() => {
-            backupError = null;
-            backupFile = null;
-            backupSummary = null;
-            step = "restore-backup";
-          }}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          <Upload class="size-4" />
-          Restore from backup file
-        </Button>
-        <Button
-          onclick={() => {
-            syncDialogOpen = true;
-          }}
-          variant="outline"
-          class="w-full font-mono"
-        >
-          <Smartphone class="size-4" />
-          Sync from another device
-        </Button>
+        <p class="mt-2 self-start text-xs text-muted-foreground">Already have one?</p>
+        <div class="grid w-full grid-cols-3 gap-2">
+          <Button
+            onclick={() => (step = "restore")}
+            variant="outline"
+            size="sm"
+            aria-label="Restore from recovery phrase"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <KeyRound class="size-4" />
+            Phrase
+          </Button>
+          <Button
+            onclick={() => {
+              backupError = null;
+              backupFile = null;
+              backupSummary = null;
+              step = "restore-backup";
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Restore from backup file"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <Upload class="size-4" />
+            Backup file
+          </Button>
+          <Button
+            onclick={() => {
+              syncDialogOpen = true;
+            }}
+            variant="outline"
+            size="sm"
+            aria-label="Sync from another device"
+            class="h-auto flex-col gap-1 py-2 font-mono text-xs"
+          >
+            <Smartphone class="size-4" />
+            Other device
+          </Button>
+        </div>
         {@render syncLoadError()}
+        <div class="mt-3 w-full">
+          <QuirksNotice brief from={1} />
+        </div>
         <button
           type="button"
           onclick={openQuirks}
@@ -957,12 +954,7 @@
     </Card>
   {/if}
 
-  <Dialog
-    bind:open={quirksOpen}
-    onOpenChange={(v: boolean) => {
-      if (!v) markQuirksSeen();
-    }}
-  >
+  <Dialog bind:open={quirksOpen}>
     <DialogContent
       class="bg-card border-border text-card-foreground font-mono w-full sm:max-w-lg flex flex-col max-h-[85vh] p-0"
       closeClass="top-6"
@@ -971,12 +963,12 @@
         // focusing it scrolls a phone's short list to the bottom. Start on
         // the answer instead; the notes stay at their top.
         e.preventDefault();
-        quirksGotItEl?.focus({ preventScroll: true });
+        quirksCloseEl?.focus({ preventScroll: true });
       }}
     >
       <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
         <DialogTitle class="font-mono text-base font-semibold">
-          Read this first
+          How this app works
         </DialogTitle>
         <DialogDescription
           class="text-muted-foreground text-xs font-mono leading-relaxed"
@@ -988,13 +980,12 @@
         </DialogDescription>
       </DialogHeader>
       <div class="overflow-y-auto px-5 py-4 min-h-0">
-        <QuirksNotice compact />
+        <QuirksNotice />
       </div>
       <DialogFooter class="px-5 pb-5 pt-3 border-t border-border shrink-0">
         <Button
-          bind:ref={quirksGotItEl}
+          bind:ref={quirksCloseEl}
           onclick={() => {
-            markQuirksSeen();
             quirksOpen = false;
           }}
           class="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-mono"
@@ -1019,3 +1010,4 @@
     />
   {/if}
 </div>
+

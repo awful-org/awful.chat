@@ -270,7 +270,6 @@ export class Peer {
   /** Create the identity and land in the app. */
   async signUp(displayName) {
     await this.waitFor("app shell", () => this.eval(`!!document.querySelector('button')`));
-    await this.clickText("Got it");
     await this.waitFor("identity screen", async () => this.clickText("Create new identity"));
     await this.waitFor("password field", () => this.fill("password", "e2e-password"));
     await this.fill("confirm password", "e2e-password");

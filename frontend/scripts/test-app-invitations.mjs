@@ -51,7 +51,6 @@ async function page() {
   p.on('websocket',ws=>{traffic.push(ws.url());ws.on('framesent',f=>traffic.push(Buffer.from(f.payload).toString()));ws.on('framereceived',f=>traffic.push(Buffer.from(f.payload).toString()));});
   if(process.env.TRACE_APP) p.on('console',m=>console.log('BROWSER',m.text()));
   await p.goto(origin+'/app');
-  await p.getByRole('button',{name:'Got it',exact:true}).click();
   await p.getByRole('button',{name:'Create new identity',exact:true}).click();
   await p.locator('#create-password').fill(password);await p.locator('#create-password-confirm').fill(password);
   await p.getByRole('button',{name:'Create identity',exact:true}).click();
