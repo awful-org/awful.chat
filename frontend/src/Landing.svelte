@@ -259,7 +259,7 @@
           <ul class="gets">
             <li><b>Rooms</b> with text and voice channels, and direct messages.</li>
             <li>
-              <b>Voice calls</b> with noise suppression, plus camera and screen share at 30 fps.
+              <b>Voice calls</b> with noise suppression, plus camera at 30 fps and screen share at up to 60 fps.
             </li>
             <li><b>Files</b> of any size, sent from device to device.</li>
             <li><b>Plugins</b>: polls, watch-together, or any website as a tile in a call.</li>

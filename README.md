@@ -42,7 +42,8 @@ group video, which is end-to-end encrypted too.
   person gets a highlighted message and a notification.
 - **Voice calls**, fully peer-to-peer, with optional neural noise
   suppression (DeepFilterNet3 by default, or DTLN) and per-peer volume.
-- **Camera and screen share** at 30 fps through a self-hosted SFU, end-to-end
+- **Camera and screen share** (camera at 30 fps, screen share at up to 60 fps)
+  through a self-hosted SFU, end-to-end
   encrypted so the SFU cannot see them: sharing is opt-in to watch, the sharer sees who is watching, and a streamers-only
   view hides everyone without video. Screen-share audio is scoped to the
   shared window where the OS/browser allow it (Windows 11 / macOS 14.2+ on
