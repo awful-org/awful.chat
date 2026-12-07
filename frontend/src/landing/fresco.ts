@@ -42,6 +42,8 @@ export interface Fresco {
   touch(): Promise<{ x: number; y: number }>;
   /** The light at the fingertips, 0 to 1. */
   setGlow(glow: number): void;
+  /** After touch(): let go, and spring back to where they were posed. */
+  part(): void;
   /** Back to rest: apart, unlit, ready again. */
   reset(): void;
   destroy(): void;
@@ -557,6 +559,12 @@ export function createFresco(opts: {
     },
     setGlow(g) {
       glow = g;
+      kick();
+    },
+    part() {
+      touching = 0;
+      glow = 0;
+      busy = false;
       kick();
     },
     reset() {

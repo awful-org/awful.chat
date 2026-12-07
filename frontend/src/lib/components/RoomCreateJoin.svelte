@@ -32,6 +32,7 @@
   import { profileStore, loadProfile, saveName } from "$lib/profile.svelte";
   import AvatarPickerDialog from "$lib/components/AvatarPickerDialog.svelte";
   import { displayPrefs } from "$lib/display-prefs.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
 
   interface Props {
     onJoin: (roomCode: string, displayName: string, roomName?: string) => void | Promise<void>;
@@ -39,9 +40,15 @@
     toggleSidebar?: () => void;
     /** Inside AppView's modal: no full-page wrapper, the modal scrolls. */
     inDialog?: boolean;
+    /**
+     * No rooms yet: the screen right after "You don't exist here yet", under
+     * the same fresco, the hands touching. Someone with rooms who has none
+     * open gets the plain screen.
+     */
+    welcome?: boolean;
   }
 
-  let { onJoin, error = null, toggleSidebar, inDialog = false }: Props = $props();
+  let { onJoin, error = null, toggleSidebar, inDialog = false, welcome = false }: Props = $props();
 
   let roomName = $state("");
   let joinCode = $state("");
@@ -183,16 +190,27 @@
 
 {#snippet card()}
   {#if !createdCode}
-    <Card class="m-auto w-full max-w-sm bg-card border-border text-card-foreground">
+    <Card
+      class="{welcome && !inDialog
+        ? 'relative mx-auto mb-auto'
+        : 'm-auto'} w-full max-w-sm bg-card border-border text-card-foreground"
+    >
       <!-- No connection pill: the user bar under the sidebar already says
            whether the app is connected. -->
       <CardHeader>
-        <CardTitle class="text-xl font-mono text-foreground"
-          >Awful.chat</CardTitle
-        >
-        <CardDescription class="text-xs mt-1 text-muted-foreground">
-          Private rooms, peer-to-peer
-        </CardDescription>
+        {#if welcome && !inDialog}
+          <CardTitle class="display-title">Now, someone to talk to.</CardTitle>
+          <CardDescription class="text-xs mt-1 text-muted-foreground">
+            Make a room and invite them, or join one with a link or code
+          </CardDescription>
+        {:else}
+          <CardTitle class="text-xl font-mono text-foreground"
+            >Awful.chat</CardTitle
+          >
+          <CardDescription class="text-xs mt-1 text-muted-foreground">
+            Private rooms, peer-to-peer
+          </CardDescription>
+        {/if}
       </CardHeader>
 
       <CardContent class="grid gap-6">
@@ -415,8 +433,13 @@
        when it is taller than the box, so its top stays reachable. -->
   <div
     use:viewportHeight
-    class="flex min-h-dvh h-full overflow-y-auto p-4 bg-background"
+    class="relative flex min-h-dvh h-full overflow-y-auto p-4 bg-background {welcome
+      ? 'fresco-page'
+      : ''}"
   >
+    {#if welcome}
+      <FrescoBackdrop contained />
+    {/if}
     <!-- Solid: the card scrolls under it on a short screen. -->
     {#if toggleSidebar != null && !createdCode}
       <Button

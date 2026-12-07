@@ -25,6 +25,9 @@
     rememberPasswordLabel,
   } from "$lib/identity/remembered-password";
   import { wipeLocalDatabase, deleteWebAuthnRecord } from "$lib/storage";
+  import { doorway } from "$lib/doorway.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
+  import { releaseFlash } from "../../landing/handoff";
 
   let password = $state("");
   let remember = $state(false);
@@ -111,10 +114,28 @@
     }
   });
 
+  // Unlocking is the landing page's touch: the hands close while the
+  // password is checked, and the screen flashes white into the app if it
+  // was right. Wrong, they let go and spring apart again. doorway holds this
+  // screen up while that plays (doorway.svelte.ts).
+  let backdrop = $state<FrescoBackdrop | null>(null);
+
+  async function withTouch(opening: Promise<unknown>): Promise<void> {
+    doorway.closing = true;
+    const flashed = backdrop?.touchAndFlash(opening) ?? Promise.resolve(false);
+    try {
+      await opening;
+    } finally {
+      const white = await flashed.catch(() => false);
+      doorway.closing = false;
+      if (white) releaseFlash();
+    }
+  }
+
   async function handleUnlock() {
     try {
       identityStore.justLoggedOut = false;
-      await unlock(password);
+      await withTouch(unlock(password));
       if (remember && !identityStore.hasWebAuthn) {
         // getRememberDuration() may be -1 ("until logout") - a valid choice
         // that saveRememberedPassword now handles, not a reason to clear.
@@ -130,7 +151,7 @@
   async function handleBiometrics() {
     try {
       identityStore.justLoggedOut = false;
-      await unlockWithBiometrics();
+      await withTouch(unlockWithBiometrics());
       await clearRememberedPassword();
     } catch {
       // error already in identityStore.error
@@ -149,18 +170,13 @@
      height and a tall card has to be able to scroll inside it. -->
 <div
   use:viewportHeight
-  class="min-h-dvh overflow-y-auto bg-background text-foreground flex items-center justify-center p-4 font-mono"
+  class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground flex items-start justify-center p-4 font-mono"
 >
-  <Card class="w-full max-w-sm bg-card border-border text-card-foreground">
+  <!-- Close, not touching: unlocking brings them together. -->
+  <FrescoBackdrop pose="near" bind:this={backdrop} />
+  <Card class="relative w-full max-w-sm bg-card border-border text-card-foreground">
     <CardHeader class="pb-4">
-      <div class="flex items-center gap-2 mb-1">
-        <div class="w-2 h-2 rounded-full bg-muted-foreground"></div>
-        <span class="text-xs text-muted-foreground tracking-widest"
-          >Awful.chat</span
-        >
-      </div>
-      <CardTitle class="text-lg font-mono font-semibold">Welcome back</CardTitle
-      >
+      <CardTitle class="display-title">Welcome back.</CardTitle>
       <CardDescription class="text-muted-foreground text-xs font-mono">
         Enter your password to unlock your identity
         {#if identityStore.keypair?.did}

@@ -29,6 +29,7 @@
   import IdentitySetup from "$lib/components/IdentitySetup.svelte";
   import UnlockIdentity from "$lib/components/UnlockIdentity.svelte";
   import RoomCreateJoin from "$lib/components/RoomCreateJoin.svelte";
+  import { doorway } from "$lib/doorway.svelte";
   import ChatView from "$lib/components/ChatView.svelte";
   import RoomSidebar from "$lib/components/RoomSidebar.svelte";
   import { sidebarColumn } from "$lib/sidebar-rail";
@@ -1946,7 +1947,7 @@
     </div>
   {:else if !identityStore.keypair}
     <IdentitySetup />
-  {:else if !identityStore.isUnlocked}
+  {:else if !identityStore.isUnlocked || doorway.closing}
     {#if lockedView === "restore"}
       <IdentitySetup
         initialStep="restore"
@@ -2101,6 +2102,7 @@
             </Dialog.Root>
           {/if}
           <RoomCreateJoin
+            welcome={roomsStore.loaded && roomsStore.rooms.length === 0}
             toggleSidebar={() => {
               sidebarOpen = !sidebarOpen;
             }}

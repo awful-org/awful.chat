@@ -10,6 +10,7 @@
   import { setPageTranslatable } from "$lib/page-translation";
   import { playBootSound } from "$lib/boot-sound";
   import { releaseFlash } from "./landing/handoff";
+  import { doorway } from "$lib/doorway.svelte";
   import { releasePrerendered } from "./landing/prerendered";
   // The app, its setup and unlock screens, /qs and /qc are chunks of their
   // own, so the landing page paints from a small entry; and the routes are
@@ -47,12 +48,13 @@
     if (!identityStore.initializing) booted = true;
   });
   $effect(() => {
-    if (currentRoute === "app" && identityStore.isUnlocked) appOpened = true;
+    // Not while the unlock screen's flash plays (doorway.svelte.ts).
+    if (currentRoute === "app" && identityStore.isUnlocked && !doorway.closing) appOpened = true;
   });
   const gateShown = $derived(
     currentRoute === "app" &&
       !identityStore.initializing &&
-      !identityStore.isUnlocked &&
+      (!identityStore.isUnlocked || doorway.closing) &&
       !appOpened
   );
 

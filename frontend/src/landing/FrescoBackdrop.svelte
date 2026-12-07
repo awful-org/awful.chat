@@ -13,7 +13,12 @@
   import { onMount } from "svelte";
   import type { Fresco, FrescoArt } from "./fresco";
 
-  let { pose = "touching" }: { pose?: "touching" | "near" | "apart" } = $props();
+  // contained: the backdrop of one column (the rooms screen, beside the
+  // sidebar), not of the whole window.
+  let {
+    pose = "touching",
+    contained = false,
+  }: { pose?: "touching" | "near" | "apart"; contained?: boolean } = $props();
 
   let box = $state<HTMLDivElement | null>(null);
   let cv = $state<HTMLCanvasElement | null>(null);
@@ -56,20 +61,31 @@
 
   /**
    * Close the fingers and flash the screen white from where they meet, and
-   * keep it white until releaseFlash (handoff.ts). False, and nothing done,
-   * when the picture is not up or motion is reduced: the caller just goes on.
+   * keep it white until releaseFlash (handoff.ts). With until, the fingers
+   * touch and wait for it: the flash only if it resolves, and if it rejects
+   * they let go and spring apart, with nothing to release. False, and
+   * nothing done, when the picture is not up or motion is reduced: the
+   * caller just goes on.
    */
-  export async function touchAndFlash(): Promise<boolean> {
+  export async function touchAndFlash(until?: Promise<unknown>): Promise<boolean> {
     const f = fresco,
       h = handoff;
     if (!f || !h || reduced) return false;
     const at = await f.touch();
+    if (until) {
+      try {
+        await until;
+      } catch {
+        f.part();
+        return false;
+      }
+    }
     h.holdWhite(await h.burst(at, (g) => f.setGlow(g)));
     return true;
   }
 </script>
 
-<div class="fresco-backdrop" class:ready bind:this={box} aria-hidden="true">
+<div class="fresco-backdrop" class:ready class:contained bind:this={box} aria-hidden="true">
   <canvas bind:this={cv}></canvas>
   <canvas bind:this={ov}></canvas>
 </div>
@@ -83,6 +99,9 @@
     opacity: 0;
     transition: opacity 0.9s ease;
     mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  }
+  .fresco-backdrop.contained {
+    position: absolute;
   }
   .fresco-backdrop.ready {
     opacity: 1;
