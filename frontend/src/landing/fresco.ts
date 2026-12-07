@@ -3,9 +3,10 @@
  * on a canvas. Three layers (the plaster, Adam, God and his group), the two
  * figures on springs that close in as the pointer nears the button, the eyes
  * under a shifting mosaic on a second canvas, and, on the way into the app,
- * the fingers meeting. Still, it is the backdrop of the first screen in the
- * app: the fingers already touching, the light between them, nothing that
- * follows the pointer.
+ * the fingers meeting. Still, it is a backdrop elsewhere (FrescoBackdrop):
+ * posed, deaf to the pointer and the scroll - touching on the first screen
+ * and Quick send, close in a quick call's lobby (Join call closes them),
+ * apart and dim when you have left one.
  *
  * The picture is art.json, loaded on its own (Landing.svelte) so that nobody
  * who goes straight to a room downloads it.
@@ -76,10 +77,13 @@ export function createFresco(opts: {
   btn?: HTMLElement;
   art: FrescoArt;
   reduced: boolean;
-  /** Touching from the start, revealed, and deaf to the pointer and the scroll. */
-  still?: boolean;
+  /** Posed from the start, and deaf to the pointer and the scroll. */
+  still?: "touching" | "near" | "apart";
 }): Fresco {
-  const { box, cv, ov, btn, art: A, reduced, still = false } = opts;
+  const { box, cv, ov, btn, art: A, reduced, still } = opts;
+  // Touching, the figures are fixed in place; the other poses keep their
+  // springs, so that touch() can still close them.
+  const fixed = still === "touching";
   const W = A.w,
     H = A.h;
   const [GAP, TIPY, AX, GX] = A.tip;
@@ -122,11 +126,15 @@ export function createFresco(opts: {
     adam.k = god.k = 400;
     adam.c = god.c = 40;
   }
-  if (still) {
+  if (still === "touching") {
     target = p = 1;
     touching = 1;
     adam.x = TOUCH_A;
     god.x = TOUCH_A - GAP;
+  } else if (still === "near") {
+    target = p = 1;
+    adam.x = NEAR;
+    god.x = -NEAR;
   }
   // At rest, single characters of the fresco light up and fade, most of them
   // around the two hands: a hint that something is there, above the button.
@@ -418,7 +426,7 @@ export function createFresco(opts: {
     const goalA = -sa + (sa + NEAR) * e,
       goalG = sg - (sg + NEAR) * e;
     // Still, the figures stay where they were put: touching.
-    for (let i = 0; i < (still ? 0 : 2); i++) {
+    for (let i = 0; i < (fixed ? 0 : 2); i++) {
       const h = dt / 2;
       if (touching) {
         step(adam, TOUCH_A + 1, h, 120, 16);
@@ -450,7 +458,7 @@ export function createFresco(opts: {
     if (seen) draw();
     const moving =
       Math.abs(adam.v) + Math.abs(god.v) + Math.abs(god.vy) > 0.02 ||
-      (!still && Math.abs(adam.x - goalA) + Math.abs(god.x - goalG) > 0.02);
+      (!fixed && Math.abs(adam.x - goalA) + Math.abs(god.x - goalG) > 0.02);
     // Revealed, the picture keeps moving (the swell, the blocks over the
     // eyes), so the loop keeps going; with reduced motion neither moves, and
     // it stops as soon as the figures are in place.

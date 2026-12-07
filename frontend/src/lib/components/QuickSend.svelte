@@ -12,6 +12,7 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import ShortCodeLimits from "./ShortCodeLimits.svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
   import { formatSize } from "$lib/utils";
   import type { FileDescriptor } from "$lib/transport/types";
   import type { RoomSecret } from "$lib/room-security/keys";
@@ -349,8 +350,10 @@
 />
 
 <div
-  class="min-h-dvh overflow-y-auto bg-background text-foreground font-mono text-[13px] px-4 py-8 sm:py-12"
+  class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground font-mono text-[13px] px-4 pb-8 sm:pb-12"
 >
+  <!-- A file handed from one person to another: the fingers touching. -->
+  <FrescoBackdrop />
   <input
     bind:this={input}
     type="file"
@@ -360,13 +363,13 @@
   />
 
   <main
-    class="mx-auto max-w-[860px] rounded-xl border bg-card text-card-foreground overflow-hidden transition-colors {dragging
+    class="relative mx-auto max-w-[860px] rounded-xl border bg-card text-card-foreground overflow-hidden transition-colors {dragging
       ? 'border-primary'
       : 'border-border'}"
   >
     <header class="px-6 py-5 flex flex-col gap-3.5 border-b border-border">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 class="text-lg font-bold flex items-center gap-2.5">
+        <h1 class="display-title flex items-center gap-3">
           <span
             class="size-2 rounded-full {quickSend.status === 'ready' && !alone
               ? 'bg-primary'

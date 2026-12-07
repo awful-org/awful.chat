@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { useQc, useQs } from "$lib/runtime-config";
   import { createFresco, type Fresco, type FrescoArt } from "./landing/fresco";
-  import { animate, ease, enterApp, forgetFlash } from "./landing/handoff";
+  import { burst, enterApp, fadeToWhite, forgetFlash } from "./landing/handoff";
   import { releasePrerendered } from "./landing/prerendered";
   import PrivacyDemo from "./landing/PrivacyDemo.svelte";
   import appShot from "./landing/assets/app.png";
@@ -96,7 +96,7 @@
   let cv: HTMLCanvasElement;
   let ov: HTMLCanvasElement;
   let startBtn: HTMLAnchorElement;
-  let flash: HTMLDivElement;
+  let white: HTMLElement | null = null;
   let fresco: Fresco | null = null;
   let busy = false;
 
@@ -109,54 +109,37 @@
   }
 
   /**
-   * Into the app. From the hero the fingers touch first and the flash grows
-   * from where they meet; from the last button it grows from the button. A
-   * modified click (new tab, new window) is the browser's, as on any link.
+   * Into the app, or a quick page. From the hero the fingers touch first and
+   * the flash grows from where they meet; from any other button it grows
+   * from the button. A modified click (new tab, new window) is the
+   * browser's, as on any link.
    */
-  async function go(e: MouseEvent, fromHero: boolean) {
+  async function go(e: MouseEvent, fromHero: boolean, path = "/app") {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (busy) return;
     busy = true;
     if (reduced) {
       // No touch and no burst of light: the page fades to white, which is
-      // not movement, and the app fades in from it as it does otherwise.
-      flash.classList.add("full");
-      await animate(260, (t) => (flash.style.opacity = String(t)));
-      enterApp(true);
+      // not movement, and the next page fades in from it as it does otherwise.
+      white = await fadeToWhite();
+      enterApp(true, path);
       return;
     }
     const origin = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const f = fromHero ? fresco : null;
-    let fx = origin.left + origin.width / 2,
-      fy = origin.top + origin.height / 2;
-    if (f) ({ x: fx, y: fy } = await f.touch());
-    // The glow starts at the touch, flickers, then takes the screen.
-    flash.style.setProperty("--fx", fx + "px");
-    flash.style.setProperty("--fy", fy + "px");
-    flash.style.opacity = "1";
-    const flick = (t: number) => 0.94 + 0.06 * Math.sin(t * Math.PI * 3); // a breath, not a strobe
-    await animate(380, (t) => {
-      f?.setGlow((0.15 + 0.5 * t) * flick(t));
-      flash.style.setProperty("--fr", (4 + 26 * t) * flick(t) + "px");
-    });
-    const reach = Math.hypot(Math.max(fx, innerWidth - fx), Math.max(fy, innerHeight - fy));
-    await animate(420, (t) => {
-      const q = t * t * t;
-      f?.setGlow(0.65 + 0.35 * t);
-      flash.style.setProperty("--fr", 30 + q * reach + "px");
-    });
-    flash.classList.add("full");
-    // Under the white, the app takes the landing page's place. It loads as a
-    // page of its own and fades the white out once it is up (handoff.ts).
-    enterApp(true);
+    let at = { x: origin.left + origin.width / 2, y: origin.top + origin.height / 2 };
+    if (f) at = await f.touch();
+    // Under the white, the next page takes the landing page's place. It loads
+    // as a page of its own and fades the white out once it is up (handoff.ts).
+    white = await burst(at, f ? (g) => f.setGlow(g) : undefined);
+    enterApp(true, path);
   }
 
   /** Back to how the page loaded: for a return to it from the browser's cache. */
   function reset() {
-    flash.classList.remove("full");
-    flash.style.opacity = "0";
-    flash.style.setProperty("--fr", "0px");
+    white?.remove();
+    white = null;
     fresco?.reset();
     busy = false;
   }
@@ -308,7 +291,9 @@
                 it, encrypted, with no upload to a server and no size limit. Make it a one-time
                 link and it closes itself once it has delivered.
               </p>
-              <a href="/qs" class="btn btn-outline">Send a file &rarr;</a>
+              <a href="/qs" class="btn btn-outline" onclick={(e) => go(e, false, "/qs")}
+                >Send a file &rarr;</a
+              >
             </div>
           {/if}
           {#if useQc()}
@@ -320,7 +305,9 @@
                 and chat. Nothing about it is kept: when the tab closes, the call and its chat are
                 gone.
               </p>
-              <a href="/qc" class="btn btn-outline">Start a call &rarr;</a>
+              <a href="/qc" class="btn btn-outline" onclick={(e) => go(e, false, "/qc")}
+                >Start a call &rarr;</a
+              >
             </div>
           {/if}
         </div>
@@ -523,8 +510,6 @@
     </div>
   </footer>
 
-  <!-- The flash: one white layer above the page. -->
-  <div class="flash" bind:this={flash}></div>
 </div>
 
 <style>
@@ -1257,23 +1242,5 @@
       font-size: 1.1rem;
       padding: 1rem 2rem;
     }
-  }
-
-  /* The flash: one white layer above the page. */
-  .flash {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(
-      circle at var(--fx, 50%) var(--fy, 50%),
-      #fff 0,
-      #fff var(--fr, 0px),
-      rgba(255, 255, 255, 0) calc(var(--fr, 0px) * 2.6 + 40px)
-    );
-  }
-  .flash:global(.full) {
-    background: #fff;
   }
 </style>

@@ -35,9 +35,8 @@
   import { requestPersistentStorage } from "$lib/storage";
   import type DeviceSyncDialog from "$lib/components/DeviceSyncDialog.svelte";
   import QuirksNotice from "$lib/components/QuirksNotice.svelte";
-  import "../../landing/fonts.css";
-  import type { Fresco, FrescoArt } from "../../landing/fresco";
-  import { onMount, untrack } from "svelte";
+  import FrescoBackdrop from "../../landing/FrescoBackdrop.svelte";
+  import { untrack } from "svelte";
   import {
     Dialog,
     DialogContent,
@@ -244,45 +243,6 @@
   // white fades out onto this. Only on a first run: someone who forgot their
   // password is sent here at "restore", and gets the plain screen.
   const firstRun = untrack(() => initialStep === "entry");
-  let artBox = $state<HTMLDivElement | null>(null);
-  let artCv = $state<HTMLCanvasElement | null>(null);
-  let artOv = $state<HTMLCanvasElement | null>(null);
-  let artReady = $state(false);
-
-  onMount(() => {
-    if (!firstRun) return;
-    let gone = false;
-    let fresco: Fresco | null = null;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Chunks of their own: an invite link shows this screen before the app
-    // has downloaded, and the picture should not hold that up.
-    Promise.all([
-      import("../../landing/fresco"),
-      import("../../landing/handoff"),
-      import("../../landing/assets/art.json"),
-    ]).then(
-      ([{ createFresco }, { animate, ease }, art]) => {
-        if (gone || !artBox || !artCv || !artOv) return;
-        fresco = createFresco({
-          box: artBox,
-          cv: artCv,
-          ov: artOv,
-          art: art.default as unknown as FrescoArt,
-          reduced,
-          still: true,
-        });
-        artReady = true;
-        // The light at the touch dies down to an ember.
-        if (reduced) fresco.setGlow(0.3);
-        else void animate(1600, (t) => fresco?.setGlow(1 - 0.7 * ease(t)));
-      },
-      (e) => console.warn("[identity] the first screen's picture could not load", e)
-    );
-    return () => {
-      gone = true;
-      fresco?.destroy();
-    };
-  });
 
   let createdPassword = $state(""); // hold password through steps for enrollment
   let biometricLoading = $state(false);
@@ -433,19 +393,16 @@
 <div
   use:viewportHeight
   class="relative min-h-dvh overflow-y-auto bg-background text-foreground flex justify-center p-4 font-mono {firstRun
-    ? 'items-start first-run'
+    ? 'items-start fresco-page'
     : 'items-center'}"
 >
   {#if firstRun}
-    <div class="first-run-art" class:ready={artReady} bind:this={artBox} aria-hidden="true">
-      <canvas bind:this={artCv}></canvas>
-      <canvas bind:this={artOv}></canvas>
-    </div>
+    <FrescoBackdrop />
   {/if}
   {#if step === "entry"}
     <Card class="relative w-full max-w-md sm:max-w-xl bg-card border-border text-card-foreground gap-5">
       <CardHeader class="gap-2">
-        <CardTitle class="first-run-title">You don't exist here yet.</CardTitle>
+        <CardTitle class="display-title">You don't exist here yet.</CardTitle>
         <CardDescription class="text-muted-foreground text-xs font-mono leading-relaxed">
           Your identity is made on this device. No email, no phone number.
         </CardDescription>
@@ -1054,37 +1011,3 @@
   {/if}
 </div>
 
-<style>
-  /* The first run: the fresco across the top, the card below the hands. */
-  .first-run {
-    --art-h: clamp(220px, 42vh, 460px);
-    padding-top: calc(var(--art-h) * 0.74);
-  }
-  .first-run-art {
-    position: fixed;
-    inset: 0 0 auto;
-    height: var(--art-h);
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.9s ease;
-    mask-image: linear-gradient(to bottom, #000 50%, transparent);
-  }
-  .first-run-art.ready {
-    opacity: 1;
-  }
-  .first-run-art canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
-  /* The landing page's display face, once: the line that greets you. */
-  .first-run :global(.first-run-title) {
-    font-family: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-    font-weight: 400;
-    font-size: 2.25rem;
-    line-height: 1;
-    letter-spacing: -0.015em;
-    text-wrap: balance;
-  }
-</style>
