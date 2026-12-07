@@ -161,6 +161,9 @@ it("says with it what we are doing, unless that is turned off", async () => {
     return decode(transportMock.sendRoom.mock.calls[0][2] as Uint8Array) as { status?: unknown };
   };
   expect(sent().status).toEqual({ sharing: true });
+  state.cameraOff = false;
+  expect(sent().status).toEqual({ sharing: true, camera: true });
+  state.cameraOff = true;
   setShareCallStatus(false);
   expect(sent().status).toEqual({});
   setShareCallStatus(true);

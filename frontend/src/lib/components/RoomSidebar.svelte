@@ -71,6 +71,7 @@
     MicOff,
     HeadphoneOff,
     Monitor,
+    Video,
     PanelLeftClose,
     PanelLeftOpen,
     Pencil,
@@ -1777,6 +1778,16 @@
         {/snippet}
       </Tip>
     {/each}
+    {#if person.badges?.camera}
+      <Tip text="Camera on" side="right">
+        {#snippet children(props)}
+          <span {...props} class="{personBadge} bg-secondary text-foreground">
+            <Video class="size-3" aria-hidden="true" />
+            <span class="sr-only">, camera on</span>
+          </span>
+        {/snippet}
+      </Tip>
+    {/if}
     {#if person.badges?.sharing}
       <Tip text="Sharing screen" side="right">
         {#snippet children(props)}
