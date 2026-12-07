@@ -351,6 +351,7 @@
 
 <div
   class="fresco-page relative min-h-dvh overflow-y-auto bg-background text-foreground font-mono text-[13px] px-4 pb-8 sm:pb-12"
+  style="padding-top: calc(var(--art-h) * 0.74 - 20px)"
 >
   <!-- A file handed from one person to another: the fingers touching. -->
   <FrescoBackdrop />
