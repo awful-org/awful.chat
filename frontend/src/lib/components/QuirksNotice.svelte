@@ -11,6 +11,7 @@
     Bell,
     Wifi,
     Video,
+    Globe,
   } from "@lucide/svelte";
   let { compact = false }: { compact?: boolean } = $props();
   let expanded = $state(false);
@@ -47,9 +48,14 @@
       body: "No email, no phone number, no password reset. Your recovery phrase is shown once during setup: store it somewhere outside this device. Lose both the phrase and the device and the account is gone for good. Your password only decrypts that phrase locally, and biometric unlock stays tied to the device you enabled it on.",
     },
     {
+      icon: Globe,
+      title: "People you connect to see your IP address",
+      body: "Messages, voice and files go directly between devices, so everyone you connect with learns your IP address, as in any peer-to-peer app. So do the relay that introduces you and the media server during calls. Link previews and images from other sites are loaded by your device, and those sites see your address too: Settings > App > External previews and media turns that off. If your address matters, use a VPN.",
+    },
+    {
       icon: Send,
       title: "DMs are the only messages that wait for you",
-      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay only ever sees ciphertext and delivery times, never the content or who sent it. You can turn the inbox off in Settings > Session/Sync, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
+      body: "A direct message travels straight between your devices when you are both online. If the other person has the app closed, an encrypted copy waits for them at the relay for up to 48 hours - the offline inbox - and they collect it the next time they open the app. The relay never sees the content, and the message carries no sender, but whoever runs it sees the address it came from and could match that to who was online. You can turn the inbox off in Settings > Session/Sync, and then DMs behave like room messages: they only move while you are both there. Delivery and read receipts exist in DMs only, not in rooms. A DM from someone who is not a contact and shares no room with you arrives as a request: it does not notify you, sends them no delivered or read ticks, and waits under Requests until you accept it.",
     },
     {
       icon: RefreshCw,
