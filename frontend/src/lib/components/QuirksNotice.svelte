@@ -13,7 +13,15 @@
     Video,
     Globe,
   } from "@lucide/svelte";
-  let { compact = false }: { compact?: boolean } = $props();
+  // compact: the four that matter first, short, with the rest one click away.
+  // brief: only those four, short and unboxed, for the first screen's card;
+  // from/to pick some of them.
+  let {
+    compact = false,
+    brief = false,
+    from = 0,
+    to = 4,
+  }: { compact?: boolean; brief?: boolean; from?: number; to?: number } = $props();
   let expanded = $state(false);
   const essentials = [
     "Use an instance you trust: its operator supplies the app code and a modified app can read your messages and recovery phrase.",
@@ -22,8 +30,9 @@
     "Write down your 12 recovery words outside this device. There is no password reset. The words restore your identity, not a guaranteed copy of your history.",
   ];
 
-  // Single source of truth for the "how this app behaves" copy. Rendered both
-  // in the first-run dialog (IdentitySetup) and the Quirks settings tab.
+  // Single source of truth for the "how this app behaves" copy. Rendered on the
+  // first screen (IdentitySetup, brief), in its "How this app works" dialog and
+  // in the Quirks settings tab.
   const quirks = [
     // The WARNINGS lead: these are the trust decisions in the list.
     {
@@ -90,6 +99,21 @@
   ];
 </script>
 
+{#if brief}
+  <ul class="flex flex-col gap-3">
+    {#each quirks.slice(from, Math.min(to, essentials.length)) as quirk, i (quirk.title)}
+      <li class="flex gap-2.5">
+        <quirk.icon
+          class="size-3.5 mt-px shrink-0 {quirk.warn ? 'text-amber-500' : 'text-primary'}"
+        />
+        <!-- The short lines stand on their own: the titles would only repeat them. -->
+        <p class="text-xs font-mono leading-relaxed {quirk.warn ? 'text-foreground' : 'text-muted-foreground'}">
+          {essentials[from + i]}
+        </p>
+      </li>
+    {/each}
+  </ul>
+{:else}
 <div class="flex flex-col gap-2">
   {#each compact && !expanded ? quirks.slice(0, 4) : quirks as quirk, i (quirk.title)}
     <div
@@ -118,3 +142,4 @@
     </button>
   {/if}
 </div>
+{/if}

@@ -3,7 +3,9 @@
  * on a canvas. Three layers (the plaster, Adam, God and his group), the two
  * figures on springs that close in as the pointer nears the button, the eyes
  * under a shifting mosaic on a second canvas, and, on the way into the app,
- * the fingers meeting.
+ * the fingers meeting. Still, it is the backdrop of the first screen in the
+ * app: the fingers already touching, the light between them, nothing that
+ * follows the pointer.
  *
  * The picture is art.json, loaded on its own (Landing.svelte) so that nobody
  * who goes straight to a room downloads it.
@@ -70,11 +72,14 @@ export function createFresco(opts: {
   cv: HTMLCanvasElement;
   /** The canvas over it that carries the mosaic on the eyes. */
   ov: HTMLCanvasElement;
-  btn: HTMLElement;
+  /** The button the figures close in on. Not needed when still. */
+  btn?: HTMLElement;
   art: FrescoArt;
   reduced: boolean;
+  /** Touching from the start, revealed, and deaf to the pointer and the scroll. */
+  still?: boolean;
 }): Fresco {
-  const { box, cv, ov, btn, art: A, reduced } = opts;
+  const { box, cv, ov, btn, art: A, reduced, still = false } = opts;
   const W = A.w,
     H = A.h;
   const [GAP, TIPY, AX, GX] = A.tip;
@@ -116,6 +121,12 @@ export function createFresco(opts: {
   if (reduced) {
     adam.k = god.k = 400;
     adam.c = god.c = 40;
+  }
+  if (still) {
+    target = p = 1;
+    touching = 1;
+    adam.x = TOUCH_A;
+    god.x = TOUCH_A - GAP;
   }
   // At rest, single characters of the fresco light up and fade, most of them
   // around the two hands: a hint that something is there, above the button.
@@ -406,7 +417,8 @@ export function createFresco(opts: {
       sg = SG * closer; // a phone starts the two a fifth nearer
     const goalA = -sa + (sa + NEAR) * e,
       goalG = sg - (sg + NEAR) * e;
-    for (let i = 0; i < 2; i++) {
+    // Still, the figures stay where they were put: touching.
+    for (let i = 0; i < (still ? 0 : 2); i++) {
       const h = dt / 2;
       if (touching) {
         step(adam, TOUCH_A + 1, h, 120, 16);
@@ -438,7 +450,7 @@ export function createFresco(opts: {
     if (seen) draw();
     const moving =
       Math.abs(adam.v) + Math.abs(god.v) + Math.abs(god.vy) > 0.02 ||
-      Math.abs(adam.x - goalA) + Math.abs(god.x - goalG) > 0.02;
+      (!still && Math.abs(adam.x - goalA) + Math.abs(god.x - goalG) > 0.02);
     // Revealed, the picture keeps moving (the swell, the blocks over the
     // eyes), so the loop keeps going; with reduced motion neither moves, and
     // it stops as soon as the figures are in place.
@@ -454,7 +466,7 @@ export function createFresco(opts: {
   let base = 0,
     lastY = scrollY;
   function fromPointer(ev: PointerEvent) {
-    if (busy || ev.pointerType === "touch") return;
+    if (busy || !btn || ev.pointerType === "touch") return;
     const r = btn.getBoundingClientRect();
     const dx = Math.max(r.left - ev.clientX, 0, ev.clientX - r.right);
     const dy = Math.max(r.top - ev.clientY, 0, ev.clientY - r.bottom);
@@ -483,19 +495,21 @@ export function createFresco(opts: {
     }
   };
   const onFocus = () => {
-    if (!busy && btn.matches(":focus-visible")) {
+    if (!busy && btn?.matches(":focus-visible")) {
       target = 1;
       kick();
     }
   };
 
-  addEventListener("pointermove", fromPointer, { passive: true });
-  addEventListener("scroll", fromScroll, { passive: true });
-  addEventListener("resize", fromScroll, { passive: true });
-  document.documentElement.addEventListener("pointerleave", onLeave);
-  btn.addEventListener("focus", onFocus);
-  btn.addEventListener("blur", onLeave);
-  fromScroll();
+  if (!still) {
+    addEventListener("pointermove", fromPointer, { passive: true });
+    addEventListener("scroll", fromScroll, { passive: true });
+    addEventListener("resize", fromScroll, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    btn?.addEventListener("focus", onFocus);
+    btn?.addEventListener("blur", onLeave);
+    fromScroll();
+  }
 
   const resized = new ResizeObserver(() => build());
   const ready = () => {
@@ -558,8 +572,8 @@ export function createFresco(opts: {
       removeEventListener("scroll", fromScroll);
       removeEventListener("resize", fromScroll);
       document.documentElement.removeEventListener("pointerleave", onLeave);
-      btn.removeEventListener("focus", onFocus);
-      btn.removeEventListener("blur", onLeave);
+      btn?.removeEventListener("focus", onFocus);
+      btn?.removeEventListener("blur", onLeave);
     },
   };
 }
