@@ -3730,7 +3730,7 @@
                                 }}
                               >
                                 <span class="chip-emoji">{emoji}</span>
-                                <span class="tabular-nums">{users.size}</span>
+                                <span class="initial tabular-nums">{users.size}</span>
                               </button>
                             {/snippet}
                           </LazyTip>

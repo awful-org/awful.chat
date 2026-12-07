@@ -165,15 +165,14 @@ body {
 
 /* The emoji in a reaction chip, centered in it. Its line box would otherwise
    come from the surrounding monospace font, whose baseline sits lower than the
-   emoji font's, leaving the picture near the top of the chip; and Noto's
-   glyphs sit about half a pixel high in their own box. Measured in Chromium
-   with Noto Color Emoji: gaps of 1px above and 4px below before, 3px each at
-   2x after. */
+   emoji font's, leaving the picture near the top of the chip. No nudge on
+   top of that: half a pixel down rounded to a whole one on a 1x screen and
+   left the emoji low. The count beside it is an .initial, centered by its
+   own height. */
 .chip-emoji {
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   font-size: 16px;
   line-height: 1;
-  transform: translateY(0.5px);
 }
 
 /* A first screen under the landing page's fresco (FrescoBackdrop): the card
