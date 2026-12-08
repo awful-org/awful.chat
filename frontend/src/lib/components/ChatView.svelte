@@ -117,6 +117,7 @@
     sendRoomTyping,
     sendFiles,
     toggleReaction,
+    editMessage,
     loadMoreMessages,
     markSeen,
     requestFileDownload,
@@ -168,6 +169,8 @@
   import { isGifUrl } from "$lib/media-url";
   import { formatReactorNames } from "$lib/reaction-names";
   import { tallyReactions, type ReactionTally } from "$lib/reaction-tally";
+  import { applyEdits, isEditable, latestEditable } from "$lib/edits";
+  import { isLegacyArchive } from "$lib/room-security/legacy-archive";
   import {
     addToPhonebook,
     dmInboxNoticeFor,
@@ -622,8 +625,22 @@
   // conversation, whatever the transport layer let through.
   // Channels the same: the page is the open channel's, and a row of another
   // channel landing mid-switch does not render in this one.
+  // Each message with its author's latest edit (edits.ts). A message that
+  // was not edited is the same object it was, so its row is left alone.
+  let lastEdited: Map<string, Message> | undefined;
+  const editedMessages = $derived.by(() => {
+    const { shown, byTarget } = applyEdits(
+      messages,
+      // My rows can be filed under my peerId (sent while the binding was
+      // unknown); they are mine all the same.
+      (senderId) => (isSelfSender(senderId) ? selfId() : senderDid(senderId) || senderId),
+      lastEdited
+    );
+    lastEdited = byTarget;
+    return shown;
+  });
   const visibleMessages = $derived(
-    messages.filter(
+    editedMessages.filter(
       (m) =>
         RENDERABLE_TYPES.has(m.type) &&
         m.roomCode === roomCode &&
@@ -638,6 +655,7 @@
     untrack(() => {
       replyTargetId = null;
       messageMenu = null;
+      editingId = null;
     });
   });
 
@@ -1260,9 +1278,106 @@
       clearStagedFiles();
       return;
     }
+    // Up in an empty composer edits my last message, as in Discord.
+    if (
+      e.key === "ArrowUp" &&
+      !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+      draft === "" &&
+      stagedFiles.length === 0 &&
+      !isLegacyArchive(roomCode)
+    ) {
+      const mine = latestEditable(visibleMessages, isSelfSender);
+      if (mine) {
+        e.preventDefault();
+        startEdit(mine);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
+    }
+  }
+
+  // ── Editing one of my messages, in place ─────────────────────────────────
+  let editingId = $state<string | null>(null);
+  let editDraft = $state("");
+  /** Names in the text being edited, back to the DIDs they stand for. */
+  let editMentions = new Map<string, string>();
+  let editEl = $state<HTMLTextAreaElement | null>(null);
+
+  function startEdit(msg: Message) {
+    if (!isEditable(msg) || !isSelfSender(msg.senderId)) return;
+    // Mentions are @[did] tokens on the wire; the editor shows the names,
+    // and each goes back to its token on save.
+    // A name that stands for two people (two "Alex", or two names nobody
+    // knows) stays as its token: turned into a name and back, both would
+    // come out as the same person.
+    const tokens = [...(msg.content ?? "").matchAll(/@\[([^\[\]]+)\]/g)].map((m) => m[1]);
+    const nameOf = new Map(tokens.map((did) => [did, resolveMentionDisplayName(did)]));
+    const didsByName = new Map<string, Set<string>>();
+    for (const [did, name] of nameOf) {
+      if (!didsByName.has(name)) didsByName.set(name, new Set());
+      didsByName.get(name)!.add(did);
+    }
+    editMentions = new Map();
+    editDraft = (msg.content ?? "").replace(/@\[([^\[\]]+)\]/g, (token, did: string) => {
+      const name = nameOf.get(did)!;
+      if (didsByName.get(name)!.size > 1) return token;
+      editMentions.set(name, did);
+      return `@${name}`;
+    });
+    editingId = msg.id;
+    messageMenu = null;
+    // Mounted first when it is out of the window (scrolled up in history).
+    const index = visibleMessages.findIndex((m) => m.id === msg.id);
+    if (index !== -1 && (index < range.from || index >= range.to)) {
+      autoScroll = false;
+      chatWindow = around(visibleMessages, index);
+    }
+    void tick().then(() =>
+      requestAnimationFrame(() => {
+        document.getElementById(`msg-${msg.id}`)?.scrollIntoView({ block: "nearest" });
+        if (!editEl) return;
+        editEl.focus();
+        editEl.selectionStart = editEl.selectionEnd = editEl.value.length;
+        sizeEditor();
+      })
+    );
+  }
+
+  function stopEdit() {
+    editingId = null;
+    editDraft = "";
+    requestAnimationFrame(() => textareaEl?.focus());
+  }
+
+  async function saveEdit() {
+    const target = editingId ? messageById.get(editingId) : null;
+    const text = serialize(editDraft, editMentions).trim();
+    stopEdit();
+    if (!target || !text || text === (target.content ?? "").trim()) return;
+    try {
+      await editMessage(target, text);
+    } catch (err) {
+      sendError = err instanceof Error ? err.message : "Could not save the edit";
+    }
+  }
+
+  function sizeEditor() {
+    if (!editEl) return;
+    editEl.style.height = "auto";
+    editEl.style.height = `${Math.min(editEl.scrollHeight, 320)}px`;
+  }
+
+  function handleEditKeydown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.isComposing) {
+      e.preventDefault();
+      stopEdit();
+    } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void saveEdit();
     }
   }
 
@@ -1558,7 +1673,7 @@
   const pinnedEntries = $derived(
     [...pinnedIds].reverse().map((id) => ({
       id,
-      msg: messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
+      msg: messageById.get(id) ?? messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
     }))
   );
 
@@ -3703,6 +3818,7 @@
                   <MsgRender
                     {msg}
                     {isOwn}
+                    editor={editingId === msg.id ? messageEditor : undefined}
                     {fileTransfers}
                     onRequestFileDownload={requestFileDownload}
                     showReceipt={receiptIds.has(msg.id)}
@@ -4355,6 +4471,26 @@
   onSelectFile={handleGifFileSelect}
 />
 
+{#snippet messageEditor()}
+  <!-- In place of the message's text while I edit it. Keys stop here, so the
+       row's own shortcuts and the composer's never see them. -->
+  <div class="py-0.5" role="presentation" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()}>
+    <textarea
+      bind:this={editEl}
+      bind:value={editDraft}
+      rows="1"
+      aria-label="Edit message"
+      class="block w-full resize-none rounded-md bg-muted px-2.5 py-1.5 text-(length:--chat-font-size) leading-normal text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      oninput={sizeEditor}
+      onkeydown={handleEditKeydown}
+    ></textarea>
+    <div class="mt-1 text-xs text-muted-foreground">
+      escape to <button type="button" class="cursor-pointer text-primary hover:underline" onclick={stopEdit}>cancel</button>
+      · enter to <button type="button" class="cursor-pointer text-primary hover:underline" onclick={() => void saveEdit()}>save</button>
+    </div>
+  </div>
+{/snippet}
+
 {#if messageMenu}
   {@const msg = messageMenu.msg}
   <MessageContextMenu
@@ -4364,6 +4500,9 @@
     actions={[
       ...(getCopyableMessageText(msg) ? [{ label: "Copy", icon: Copy, run: () => { void copyMessage(msg); } }] : []),
       { label: "Reply", icon: Reply, run: () => startReply(msg) },
+      ...(!isLegacyArchive(roomCode) && isEditable(msg) && isSelfSender(msg.senderId)
+        ? [{ label: "Edit", icon: Pencil, run: () => startEdit(msg) }]
+        : []),
       { label: "Add reaction", icon: Smile, run: (trigger: HTMLElement) => {
         const row = messageMenu?.row;
         openReactionPicker(msg.id, trigger);

@@ -2284,6 +2284,7 @@ async function _countUnread(messages: Message[], skipped: Set<string>): Promise<
     (m) =>
       m.type !== MessageType.Reaction &&
       m.type !== MessageType.PluginUpdate &&
+      m.type !== MessageType.Edit &&
       !skipped.has(m.senderId)
   );
   // A call's end card folds into its start in the view (call-card.ts): one

@@ -13,6 +13,6 @@ export function allowsUnsignedDmHistory(
   row: WireChatMessage, author: string | null, live: boolean,
 ): boolean {
   return !live && author !== null && (author === "*" || row.senderId === author) &&
-    [MessageType.Text, MessageType.Reply, MessageType.Reaction].includes(row.type as MessageType.Text) &&
+    [MessageType.Text, MessageType.Reply, MessageType.Reaction, MessageType.Edit].includes(row.type as MessageType.Text) &&
     !row.meta?.files?.length;
 }

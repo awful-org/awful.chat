@@ -241,7 +241,8 @@ export function announceMessage(
 ): void {
   if (
     msg.type === MessageType.Reaction ||
-    msg.type === MessageType.PluginUpdate
+    msg.type === MessageType.PluginUpdate ||
+    msg.type === MessageType.Edit
   ) {
     // A heart on an old message and a plugin's state update have nothing to
     // read, so there is nothing to announce.

@@ -185,6 +185,7 @@ export function noteUnreadArrivals(
     (m) =>
       m.type !== MessageType.Reaction &&
       m.type !== MessageType.PluginUpdate &&
+      m.type !== MessageType.Edit &&
       (!self || m.senderId !== self) &&
       // Soft-blocked: folded in the view and silent, so not unread either.
       !isBlockedDid(m.senderId) &&

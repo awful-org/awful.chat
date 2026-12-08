@@ -151,9 +151,11 @@
     callEnd?: import("$lib/call-card").CallCardPayload | null;
     /** This call card is its DM's newest call with no end yet (call-card.ts). */
     callOpen?: boolean;
+    /** Shown in place of the text while I edit this message. */
+    editor?: import("svelte").Snippet;
   }
 
-  let { msg, isOwn, fileTransfers, onRequestFileDownload, showReceipt = true, callEnd = null, callOpen = false }: Props = $props();
+  let { msg, isOwn, fileTransfers, onRequestFileDownload, showReceipt = true, callEnd = null, callOpen = false, editor }: Props = $props();
 
   /** Files whose Stop sharing / Share again is still being saved. */
   const sharingBusy = new SvelteSet<string>();
@@ -981,6 +983,14 @@
     return renderMessageMarkdown(text, resolveMentionDisplayName);
   }
 
+  /** The text's own html, marked "(edited)" at its end when it was. */
+  function renderTextBody(text: string, editedAt: number | undefined): string {
+    const html = renderBody(text);
+    if (editedAt === undefined) return html;
+    const when = new Date(editedAt).toLocaleString().replace(/[&<>"']/g, "");
+    return `${html}<span class="edited-mark" title="Edited ${when}">(edited)</span>`;
+  }
+
   function onVideoMeta() {
     if (!videoEl) return;
     videoNaturalWidth = videoEl.videoWidth;
@@ -1290,6 +1300,9 @@
         </div>
       {/each}
     </div>
+  {:else if editor}
+    <!-- Above the gif branch: a gif link is text too, and editable. -->
+    {@render editor()}
   {:else if isGifMessage}
     <div class="group relative inline-block">
       <button
@@ -1418,7 +1431,7 @@
       </div>
     {/if}
   {:else}
-    {@const body = renderBody(content)}
+    {@const body = renderTextBody(content, msg.editedAt)}
     <div class="whitespace-pre-wrap" {@attach messageBody(body)}>{@html body}</div>
 
     {#if mediaPrefs.externalMedia && linkedUrl && ogPreview}
@@ -1900,6 +1913,14 @@
 {/if}
 
 <style>
+  /* After the text of a message its author edited, as Discord marks it. */
+  :global(.edited-mark) {
+    margin-left: 0.25rem;
+    font-size: 0.7em;
+    color: var(--color-muted-foreground);
+    user-select: none;
+    white-space: nowrap;
+  }
   /* Rendered markdown. Tailwind's Preflight strips heading and list styling
      app-wide, which is right for chat and wrong inside a document, so this
      puts back only what a .md needs to be readable. Scoped to .md-preview so

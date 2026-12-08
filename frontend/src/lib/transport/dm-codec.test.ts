@@ -31,6 +31,34 @@ describe("DM envelopes", () => {
     expect(parseDmEnvelope(bytes)).toBeNull();
   });
 
+  it("round-trips an edit, keeping only the target id", () => {
+    const payload = { id: "msg-e", text: "fixed", ts: 2, edit: { to: "msg-1", extra: "x" } };
+    const parsed = parseDmEnvelope(encodeDmChatEnvelope(payload as never));
+    expect(parsed).toEqual({
+      type: "chat",
+      payload: { id: "msg-e", text: "fixed", ts: 2, edit: { to: "msg-1" } },
+    });
+  });
+
+  it.each([null, {}, { to: "" }, { to: 5 }, "msg-1"])("refuses an edit naming no message: %j", (edit) => {
+    const raw = JSON.stringify({ id: "m", text: "hi", ts: 1, edit });
+    const bytes = new Uint8Array(1 + raw.length);
+    bytes[0] = 0x01;
+    bytes.set(new TextEncoder().encode(raw), 1);
+    expect(parseDmEnvelope(bytes)).toBeNull();
+  });
+
+  it("refuses a frame that is both an edit and a reaction", () => {
+    const payload = {
+      id: "m",
+      text: "x",
+      ts: 1,
+      edit: { to: "a" },
+      reaction: { to: "a", emoji: "x", op: "add" as const },
+    };
+    expect(parseDmEnvelope(encodeDmChatEnvelope(payload))).toBeNull();
+  });
+
   it("round-trips a chat envelope with a reply quote", () => {
     const payload = {
       id: "msg-2",
