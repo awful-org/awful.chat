@@ -3478,7 +3478,7 @@
         {#if visibleMessages.length === 0}
           <div class="flex h-full items-center justify-center py-20">
             <p class="select-none text-sm text-muted-foreground italic">
-              No messages yet. Say something!
+              No messages yet.
             </p>
           </div>
         {:else}

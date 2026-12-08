@@ -124,7 +124,7 @@ try{
     const d=await actor('Cross Sync Target');await settings(d,'Session/Sync');await d.getByRole('button',{name:'Scan QR code',exact:true}).click();await d.getByRole('button',{name:'Enter code manually',exact:true}).click();await d.getByPlaceholder('Sync code',{exact:true}).fill(code);await d.getByRole('button',{name:'Connect',exact:true}).click();
     await writeFile(process.env.EVIDENCE_DIR+'/sync-target.txt',await d.locator('body').innerText());
     await d.getByPlaceholder('Account password',{exact:true}).fill(password);await d.getByRole('button',{name:'Unlock and import',exact:true}).click();
-    await d.getByText('Your data has been successfully transferred.',{exact:true}).waitFor({timeout:120000});await d.getByRole('button',{name:'Continue',exact:true}).click();await unlock(d);
+    await d.getByText('Sync complete',{exact:true}).first().waitFor({timeout:120000});await d.getByRole('button',{name:'Continue',exact:true}).click();await unlock(d);
     await openDm(d,'Cross Bob');await seen(d,'cross first contact DM');await fetchFile(d,'cross-dm.bin',bytes);console.log('PASS device-sync full manual capability pairing, password-gated identity replacement and restored DM history/exact attachment');
   }
   assert.deepEqual(errors,[]);console.log('PASS zero uncaught page errors');

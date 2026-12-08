@@ -237,8 +237,8 @@ async function loadLocalFonts(): Promise<void> {
     <div class="flex flex-col gap-1 min-w-0">
       <span class="text-xs font-mono">Message sounds</span>
       <span class="text-xs font-mono text-muted-foreground leading-relaxed">
-        A soft tone for incoming messages. Stays quiet while you are reading
-        that conversation with the window focused.
+        Stays quiet while you are reading that conversation with the window
+        focused.
       </span>
     </div>
     <Switch
@@ -330,8 +330,7 @@ async function loadLocalFonts(): Promise<void> {
     <div class="flex flex-col gap-1 min-w-0">
       <span class="text-xs font-mono">Italicize my name</span>
       <span class="text-xs font-mono text-muted-foreground leading-relaxed">
-        Renders your name above your own messages in italics. Only affects
-        your view of the chat.
+        Only affects your view of the chat.
       </span>
     </div>
     <Switch

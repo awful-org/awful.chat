@@ -193,7 +193,6 @@ export const settingsCommands: CmdSource = () => {
   cmds.push({
     id: "settings.toggle:sendTyping",
     title: "Show when I'm typing",
-    subtitle: "Let rooms and DMs see \"is typing…\" while you write",
     keywords: ["toggle", "enable", "disable", "privacy", "typing", "indicator"],
     group: "Settings",
     badge: typingPrefs.sendTyping ? "On" : "Off",

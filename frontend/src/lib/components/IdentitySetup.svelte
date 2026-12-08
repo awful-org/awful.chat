@@ -748,10 +748,7 @@
         <CardTitle class="text-lg font-mono font-semibold">
           Restore from backup
         </CardTitle>
-        <CardDescription class="text-muted-foreground text-xs font-mono">
-          Bring back an account and its history from a backup file
-        </CardDescription>
-        <p class="text-muted-foreground text-xs font-mono leading-relaxed mt-2">
+        <p class="text-muted-foreground text-xs font-mono leading-relaxed">
           Unlike a recovery phrase, this restores your rooms and messages too.
           You need the password that was in use when the backup was taken, and
           the passphrase the file itself was encrypted with.
@@ -759,10 +756,6 @@
       </CardHeader>
       <CardContent class="flex flex-col gap-3">
         {#if backupEnvelope}
-          <p class="text-muted-foreground text-xs font-mono leading-relaxed">
-            This backup file is encrypted. Type the passphrase chosen when it
-            was exported.
-          </p>
           <Input
             id="backup-passphrase" aria-label="Backup file passphrase" autocomplete="current-password"
             type="password"
@@ -864,11 +857,8 @@
         <CardTitle class="text-lg font-mono font-semibold">
           Restore identity
         </CardTitle>
-        <CardDescription class="text-muted-foreground text-xs font-mono">
-          Enter your 12-word recovery phrase and choose a new password
-        </CardDescription>
         <p
-          class="text-muted-foreground text-xs font-mono leading-relaxed mt-2"
+          class="text-muted-foreground text-xs font-mono leading-relaxed"
         >
           This brings back who you are, not what you have. Your rooms and
           messages live only on the device that already has them, so this

@@ -621,9 +621,6 @@
                 </span>
               {:else}
                 <span>Nothing offered yet</span>
-                <span class="text-xs text-muted-foreground max-w-64">
-                  When someone here shares a file, it shows up here.
-                </span>
               {/if}
             </div>
           {/if}
@@ -824,9 +821,6 @@
     <Dialog.Content class="font-mono sm:max-w-sm">
       <Dialog.Header>
         <Dialog.Title>Scan to join</Dialog.Title>
-        <Dialog.Description class="text-xs">
-          Point a phone's camera at it to open this room there.
-        </Dialog.Description>
       </Dialog.Header>
       <div class="flex justify-center py-2">
         {#if qr}

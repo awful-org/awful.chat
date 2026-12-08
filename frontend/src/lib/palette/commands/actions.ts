@@ -326,7 +326,6 @@ export const actionCommands: CmdSource = () => {
     cmds.push({
       id: "actions.call.switch",
       title: "Switch to this room's call",
-      subtitle: "Leaves the call you are in",
       keywords: ["join", "move", "call"],
       group: "Call",
       icon: Phone,

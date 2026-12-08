@@ -81,16 +81,13 @@
           {/if}
           <Dialog.Title>Install Awful.chat</Dialog.Title>
         </div>
-        <Dialog.Description>
-          {#if manual}
+        {#if manual}
+          <Dialog.Description>
             Tap Share at the bottom of Safari, then "Add to Home Screen".
             Installed, the app can notify you about new messages; in a browser
             tab on iOS it cannot.
-          {:else}
-            Add Awful.chat to your home screen for quick access and a better
-            experience!
-          {/if}
-        </Dialog.Description>
+          </Dialog.Description>
+        {/if}
       </Dialog.Header>
       <div class="flex flex-col gap-2 mt-4">
         {#if !manual}

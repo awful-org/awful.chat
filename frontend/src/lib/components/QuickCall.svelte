@@ -349,11 +349,7 @@
             </button>
             <DeviceCheck open={checking} />
 
-            {#if quickCall.identity === "account"}
-              <p class="text-xs text-muted-foreground font-mono text-center">
-                Calling as your account · the call itself is still disposable
-              </p>
-            {:else}
+            {#if quickCall.identity !== "account"}
               <label
                 class="flex items-start gap-2.5 cursor-pointer group self-start"
               >

@@ -612,10 +612,6 @@ import {
         </div>
       {:else if view === "mode-select"}
         <div class="space-y-4">
-          <p class="text-sm text-muted-foreground">
-            Choose how to sync data from the other device.
-          </p>
-
           <div class="space-y-3">
             <button
               onclick={() => {
@@ -640,8 +636,8 @@ import {
                 <div class="flex-1">
                   <p class="font-medium text-sm">Merge into this device</p>
                   <p class="text-xs text-muted-foreground mt-1">
-                    Combines data from both devices. Rooms and messages from the
-                    other device will be added to this one.
+                    Rooms and messages from the other device will be added to
+                    this one.
                   </p>
                 </div>
               </div>
@@ -802,9 +798,6 @@ import {
           </div>
           <div class="text-center space-y-1">
             <p class="font-semibold">Sync complete</p>
-            <p class="text-sm text-muted-foreground">
-              Your data has been successfully transferred.
-            </p>
           </div>
         </div>
 

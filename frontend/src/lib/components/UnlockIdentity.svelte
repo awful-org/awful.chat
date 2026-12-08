@@ -183,14 +183,11 @@
   <Card class="relative w-full max-w-sm bg-card border-border text-card-foreground">
     <CardHeader class="pb-4">
       <CardTitle class="display-title">Welcome back.</CardTitle>
-      <CardDescription class="text-muted-foreground text-xs font-mono">
-        Enter your password to unlock your identity
-        {#if identityStore.keypair?.did}
-          <span class="block mt-1 text-muted-foreground/60 truncate">
-            {identityStore.keypair.did.slice(0, 24)}...
-          </span>
-        {/if}
-      </CardDescription>
+      {#if identityStore.keypair?.did}
+        <CardDescription class="text-muted-foreground/60 text-xs font-mono truncate">
+          {identityStore.keypair.did.slice(0, 24)}...
+        </CardDescription>
+      {/if}
     </CardHeader>
 
     <CardContent class="flex flex-col gap-3">

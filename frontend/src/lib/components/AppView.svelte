@@ -2060,11 +2060,6 @@
                   {/if}
 
                   {#if roomsStore.rooms.length > 0}
-                    <Dialog.Description
-                      class="mt-1 text-sm text-muted-foreground"
-                    >
-                      Choose a room to send to.
-                    </Dialog.Description>
                     <div class="mt-4 flex flex-col gap-2">
                       {#each roomsStore.rooms as room (room.roomCode)}
                         <button
