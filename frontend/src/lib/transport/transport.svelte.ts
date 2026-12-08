@@ -11,6 +11,7 @@ import {
   immediatePluginSenderName,
 } from "./plugin-sender-name";
 import { measureMedia } from "$lib/image-size";
+import { stripMetadataForSend } from "$lib/strip-metadata";
 import { identityStore } from "../identity/identity.svelte";
 import { getQuotableText } from "../quote-helper";
 import { safeObjectURL } from "../safe-mime";
@@ -6007,6 +6008,11 @@ export async function sendFiles(
   files = prepared.files;
   text = prepared.text;
   if (!files.length) throw new Error("Choose a file to send");
+  // Location, camera and dates out of photos and videos before they are
+  // encrypted: every file below, its preview and its stored copy, is the
+  // stripped one.
+  files = await stripMetadataForSend(files);
+  assertCurrent();
 
   const seeded: FileDescriptor[] = [];
   const sourceByInfoHash = new Map<string, File>();

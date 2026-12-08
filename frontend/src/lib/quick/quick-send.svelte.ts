@@ -38,6 +38,7 @@ import { isConfigured } from "$lib/runtime-config";
 import { newRoomSecret, parseRoomSecret, deriveRoomKeys } from "$lib/room-security/keys";
 import { encryptedFileSize, fileSignatureBinding } from "$lib/room-security/file-descriptor";
 import { quickSessionSeed } from "./session-key";
+import { stripMetadataForSend } from "$lib/strip-metadata";
 import { decode, encode } from "$lib/utils";
 import {
   isFileSignalWireMessage,
@@ -455,9 +456,11 @@ export async function offerFiles(picked: File[]): Promise<void> {
       // One file per operation lets partial success remain visible and ensures
       // every persisted ciphertext reference is owned if the next file fails.
       const job = jobs[index];
+      const [source] = await stripMetadataForSend([picked[index]]);
+      if (files !== owner || quickSend.status !== "ready") break;
       try {
         descriptors = await owner.seedEncryptedFiles(
-          [picked[index]],
+          [source],
           (_source, phase, progress) => {
             if (files !== owner) return;
             const overall = preparationProgress(phase, progress);
