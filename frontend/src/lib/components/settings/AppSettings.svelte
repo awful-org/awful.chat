@@ -331,8 +331,9 @@ async function loadLocalFonts(): Promise<void> {
     <div class="flex flex-col gap-1 min-w-0">
       <span class="text-xs font-mono">Strip metadata from files I send</span>
       <span class="text-xs font-mono text-muted-foreground leading-relaxed">
-        Removes location, camera and date details from photos, videos and
-        audio before they leave this device. PDFs and documents go as they are.
+        Removes location, camera and date details from JPEG, PNG, WebP, GIF,
+        HEIC and AVIF photos, MP4 and MOV videos, and MP3, FLAC and WAV audio.
+        Other files, PDFs and documents included, go as they are.
       </span>
     </div>
     <Switch

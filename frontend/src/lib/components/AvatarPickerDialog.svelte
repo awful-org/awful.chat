@@ -49,6 +49,8 @@
   let error = $state<string | undefined>(undefined);
 
   const MAX_AVATAR_BYTES = $derived(isBanner ? 1_000_000 : 512 * 1024);
+  /** Past this a picked image is refused before it is read to strip. */
+  const MAX_PICKED_BYTES = 20 * 1024 * 1024;
 
   // Crop editor state. The output aspect and the byte budget differ per target:
   // a square avatar shown as a circle, a 7:3 banner matching the card layout
@@ -191,11 +193,19 @@
       error = "Only image files are allowed";
       return;
     }
+    const tooBig = (size: number) =>
+      `File size must be less than 512 KB (your file is ${Math.round(size / 1024)} KB)`;
+    // Far past the limit: no amount of metadata explains it, so it is
+    // turned away without reading a byte of it.
+    if (picked.size > MAX_PICKED_BYTES) {
+      error = tooBig(picked.size);
+      return;
+    }
     // Inlined into the profile every peer receives: same stripping as a
     // file sent in chat, and before the size check, which it can only help.
     const [file] = await stripMetadataForSend([picked]);
     if (file.size > MAX_AVATAR_BYTES) {
-      error = `File size must be less than 512 KB (your file is ${Math.round(file.size / 1024)} KB)`;
+      error = tooBig(file.size);
       return;
     }
 

@@ -301,9 +301,98 @@ describe("MP4 / MOV", () => {
     expect(has(out, "free")).toBe(true);
   });
 
-  it("does not touch a HEIC or AVIF image, where meta is the picture", async () => {
-    const heic = cat(box("ftyp", str("heic"), be32(0), str("mif1heic")), box("meta", str("SECRET")));
-    const file = new File([heic], "p.heic", { type: "image/heic" });
+  const full = (type: string, ...children: Part[]) => box(type, [0, 0, 0, 0], ...children);
+  const u32s = (...v: number[]) => v.flatMap(be32);
+  /** A track whose samples (one per chunk) sit at the given offsets. */
+  const trak = (handler: string, entry: string, samples: { at: number; size: number }[]) =>
+    box("trak",
+      full("tkhd", new Uint8Array(80)),
+      box("mdia",
+        full("mdhd", new Uint8Array(20)),
+        full("hdlr", u32s(0), str(handler), new Uint8Array(13)),
+        box("minf", box("stbl",
+          full("stsd", u32s(1), box(entry, new Uint8Array(8))),
+          full("stsz", u32s(0, samples.length, ...samples.map((s) => s.size))),
+          full("stsc", u32s(1, 1, 1, 1)),
+          full("stco", u32s(samples.length, ...samples.map((s) => s.at))),
+        )),
+      ),
+    );
+
+  it("zeroes GPS and telemetry tracks in place and keeps picture, sound and real subtitles", async () => {
+    const V1 = str("VIDEOFRAME-1"), G1 = str("SECRET-GPMD-1"), T1 = str("GPS (12.3, 45.6)");
+    const P1 = str("Hello there"), V2 = str("VIDEOFRAME-2"), G2 = str("SECRET-GPMD-2");
+    const ftyp = box("ftyp", str("isom"), be32(512), str("isommp41"));
+    const build = (mdatAt: number) => {
+      let at = mdatAt + 8;
+      const place = (b: Uint8Array) => { const s = { at, size: b.length }; at += b.length; return s; };
+      const [v1, g1, t1, p1, v2, g2] = [V1, G1, T1, P1, V2, G2].map(place);
+      return box("moov",
+        mvhd,
+        trak("vide", "avc1", [v1, v2]),
+        trak("meta", "gpmd", [g1, g2]),
+        trak("sbtl", "tx3g", [t1]),
+        trak("sbtl", "tx3g", [p1]),
+      );
+    };
+    const moov = build(ftyp.length + build(0).length);
+    const mp4 = cat(ftyp, moov, box("mdat", V1, G1, T1, P1, V2, G2), box("gps ", str("SECRET-DASHCAM")));
+    const out = await bytesOf(await stripFileMetadata(new File([mp4], "a.mp4")));
+    expect(out.length).toBe(mp4.length);
+    for (const gone of ["SECRET", "GPS ("]) expect(has(out, gone)).toBe(false);
+    for (const kept of ["VIDEOFRAME-1", "VIDEOFRAME-2", "Hello there"]) {
+      expect(Buffer.from(out).indexOf(kept)).toBe(Buffer.from(mp4).indexOf(kept));
+    }
+    // Two tracks left: the video and the real subtitles.
+    const text = Buffer.from(out).toString("latin1");
+    expect(text.split("trak").length - 1).toBe(2);
+    expect(text.indexOf("mdat")).toBe(Buffer.from(mp4).indexOf("mdat"));
+  });
+
+  /** A HEIC: the image item and an Exif item in mdat, an XMP item in idat. */
+  function heic(): Uint8Array<ArrayBuffer> {
+    const IMAGE = str("PIXELS-PIXELS"), EXIF = cat([0, 0, 0, 0], exifTiff(6));
+    const XMP = str("<x:xmpmeta><dc:creator>SECRET-XMP</dc:creator></x:xmpmeta>");
+    const ftyp = box("ftyp", str("heic"), be32(0), str("mif1heic"));
+    const meta = (mdatAt: number) => full("meta",
+      full("hdlr", u32s(0), str("pict"), new Uint8Array(13)),
+      box("iinf", [0, 0, 0, 0], be16(3),
+        box("infe", [2, 0, 0, 0], be16(1), be16(0), str("hvc1"), [0]),
+        box("infe", [2, 0, 0, 0], be16(2), be16(0), str("Exif"), [0]),
+        box("infe", [2, 0, 0, 0], be16(3), be16(0), str("mime"), [0], str("application/rdf+xml\0")),
+      ),
+      box("iloc", [1, 0, 0, 0], [0x44, 0x00], be16(3),
+        be16(1), be16(0), be16(0), be16(1), u32s(mdatAt + 8, IMAGE.length),
+        be16(2), be16(0), be16(0), be16(1), u32s(mdatAt + 8 + IMAGE.length, EXIF.length),
+        be16(3), be16(1), be16(0), be16(1), u32s(0, XMP.length),
+      ),
+      box("idat", XMP),
+    );
+    return cat(ftyp, meta(ftyp.length + meta(0).length), box("mdat", IMAGE, EXIF));
+  }
+
+  it("zeroes a HEIC's Exif and XMP items in place, leaving the picture", async () => {
+    const src = heic();
+    const out = await bytesOf(await stripFileMetadata(new File([src], "p.heic", { type: "image/heic" })));
+    expect(out.length).toBe(src.length);
+    expect(has(out, "SECRET")).toBe(false);
+    expect(Buffer.from(out).indexOf("PIXELS-PIXELS")).toBe(Buffer.from(src).indexOf("PIXELS-PIXELS"));
+    // The Exif item is now a valid, empty one.
+    const at = Buffer.from(src).indexOf(Buffer.from(cat([0, 0, 0, 0], str("II"))));
+    expect(Array.from(out.subarray(at, at + 8))).toEqual([0, 0, 0, 0, 0x4d, 0x4d, 0, 0x2a]);
+    expect(exifOrientation(out.subarray(at + 4, at + 18))).toBe(1);
+    // The XMP item is an empty packet padded with spaces.
+    const x = Buffer.from(src).indexOf("<x:xmpmeta><dc:creator>");
+    const xmp = Buffer.from(out.subarray(x, x + 58)).toString("latin1");
+    expect(xmp).toBe('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>'.padEnd(58, " "));
+  });
+
+  it("sends a HEIC it cannot parse as it is", async () => {
+    const src = heic();
+    // Break iloc's version: unknown layouts are not guessed at.
+    const broken = src.slice();
+    broken[Buffer.from(src).indexOf("iloc") + 4] = 9;
+    const file = new File([broken], "p.heic", { type: "image/heic" });
     expect(await stripFileMetadata(file)).toBe(file);
   });
 });
