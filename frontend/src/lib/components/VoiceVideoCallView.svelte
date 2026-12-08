@@ -31,7 +31,7 @@
     voiceProcessing,
     retryMicrophone,
   } from "$lib/transport/voice.svelte";
-  import { looksLikeDid } from "$lib/identity/identity-utils";
+  import { canWithholdVoiceFrom } from "$lib/voice-withhold-menu";
   import {
     UNITY_STOP,
     formatGain,
@@ -1007,7 +1007,7 @@ import {
         !tile.isLocal &&
         sliderToGain(peerVolumeSlider) <= 0,
       voiceWithheld: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && isVoiceWithheld(tile.peerId),
-      canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && looksLikeDid(peerIdToDid(tile.peerId)),
+      canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && canWithholdVoiceFrom(peerIdToDid(tile.peerId), selfId()),
       cameraOff,
       hasPicture: tile.kind === "camera" && tile.isLocal && cameraHasPicture(),
       micMuted: muted || micProblem !== null,

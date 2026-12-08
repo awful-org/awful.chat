@@ -38,6 +38,8 @@
     Copy,
     Pencil,
     UserRound,
+    Mic,
+    MicOff,
   } from "@lucide/svelte";
   import { refreshPhonebook } from "$lib/rooms.svelte";
   import { Badge } from "$lib/components/ui/badge";
@@ -63,6 +65,12 @@
   import { peersInCall } from "$lib/transport/voice-channel";
   import { stageCall } from "$lib/channel-ui";
   import { MENU_ITEM, MENU_PANEL } from "$lib/menu-item";
+  import { isVoiceWithheld, setVoiceWithheld } from "$lib/transport/voice.svelte";
+  import {
+    canWithholdVoiceFrom,
+    voiceWithholdRow,
+    voiceWithholdTip,
+  } from "$lib/voice-withhold-menu";
 
   interface Props {
     open: boolean;
@@ -493,6 +501,16 @@
     }
   }
 
+  /**
+   * Send this person none of your voice, or send it again. The call tile's
+   * toggle and the same list: saved now, applied to a call in progress at
+   * once and to the next one on join.
+   */
+  function handleVoiceWithheld(did: string, withheld: boolean): void {
+    closeUserMenu();
+    setVoiceWithheld(did, withheld);
+  }
+
   async function handleOpenDm(peerId: string): Promise<void> {
     if (onOpenDm) {
       onOpenDm(peerId);
@@ -742,6 +760,30 @@
             <UserRoundMinus />
             Remove from phonebook
           </button>
+        {/if}
+        <!-- The call tile's toggle, reachable outside a call: rows keyed by
+             a bare peer id resolve to their DID when one is bound. -->
+        {@const memberDid = peerIdToDid(member.did)}
+        {@const withhold = voiceWithholdRow(
+          isVoiceWithheld(memberDid),
+          canWithholdVoiceFrom(memberDid, selfId())
+        )}
+        {#if withhold}
+          {@const withheld = withhold.action === "send-voice"}
+          <Tip side="right" text={voiceWithholdTip(withheld)}>
+            {#snippet children(props)}
+              <button
+                {...props}
+                type="button"
+                role="menuitem"
+                class={MENU_ITEM}
+                onclick={() => handleVoiceWithheld(memberDid, !withheld)}
+              >
+                {#if withheld}<Mic />{:else}<MicOff />{/if}
+                {withhold.label}
+              </button>
+            {/snippet}
+          </Tip>
         {/if}
         {#if userMenu.user.did.startsWith("did:")}
           {@const blocked = isBlockedDid(userMenu.user.did)}
