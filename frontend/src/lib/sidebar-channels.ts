@@ -150,6 +150,57 @@ export function buildVoiceChannels(
 }
 
 /**
+ * The voice channels a room's sidebar draws, and the roster to draw them
+ * from: every channel in a room that can have channels, and in any other
+ * only its original call (channel lists and calls in channels are refused
+ * there, so anything else is noise the column never showed).
+ */
+export function voiceChannelsInView<C extends { id: string }, M>(
+  list: readonly C[],
+  occupancy: ReadonlyMap<string, M[]>,
+  channelsAllowed: boolean
+): { list: C[]; occupancy: ReadonlyMap<string, M[]> } {
+  if (channelsAllowed) return { list: [...list], occupancy };
+  return {
+    list: list.filter((c) => c.id === DEFAULT_CHANNEL_ID),
+    occupancy: new Map([[DEFAULT_CHANNEL_ID, occupancy.get(DEFAULT_CHANNEL_ID) ?? []]]),
+  };
+}
+
+/** At most this many people per channel in a rail tile's hover card. */
+export const ROOM_CALL_CARD_MAX_PEOPLE = 8;
+
+/** One voice channel in a rail tile's hover card. */
+export interface RoomCallChannel {
+  id: string;
+  name: string;
+  people: SidebarVoicePerson[];
+  /** The people in it beyond those listed, counted rather than named. */
+  more: number;
+}
+
+/**
+ * What a rail tile's hover card says about a room's calls: the voice
+ * channels somebody is in, in the column's order and with its people in its
+ * order, each listing at most `max` of them and counting the rest. Empty
+ * when nobody is in a call there, and the card is just the room's name.
+ */
+export function occupiedVoiceChannels(
+  channels: readonly SidebarVoiceChannel[],
+  max: number = ROOM_CALL_CARD_MAX_PEOPLE
+): RoomCallChannel[] {
+  const cap = Math.max(1, Math.floor(max));
+  return channels
+    .filter((c) => c.people.length > 0)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      people: c.people.slice(0, cap),
+      more: Math.max(0, c.people.length - cap),
+    }));
+}
+
+/**
  * The rail tile of the room on screen: what is unread in its channels other
  * than the one being read. 0 in a room with only its original chat, as the
  * room on screen always showed.

@@ -70,9 +70,15 @@
     DEFAULT_CHANNEL_ID,
     buildTextChannels,
     buildVoiceChannels,
+    occupiedVoiceChannels,
     roomHasChannelsToPick,
     roomsWithCalls,
+    voiceChannelsInView,
+    type RoomCallChannel,
     type SidebarChannels,
+    type SidebarVoiceChannel,
+    type SidebarVoicePerson,
+    type VoiceOccupant,
   } from "$lib/sidebar-channels";
   import {
     effectiveNotifyMode,
@@ -527,6 +533,67 @@
     joinCall(channel).catch((err) => console.warn("[call] join failed:", err));
   }
 
+  /**
+   * A room's voice channels as its column draws them, with who is in each:
+   * from its channel list and the call roster, which call presence keeps for
+   * every room we are in, open or not.
+   */
+  function roomVoiceChannels(
+    code: string,
+    person: (m: VoiceOccupant) => SidebarVoicePerson
+  ): SidebarVoiceChannel[] {
+    const view = voiceChannelsInView(
+      roomChannels(code, "voice"),
+      voiceChannelsIn(code),
+      channelsAllowedIn(code)
+    );
+    const mine = currentVoiceChannel();
+    return buildVoiceChannels(
+      view.list,
+      view.occupancy,
+      mine && mine.roomCode === code ? mine.voiceChannel : null,
+      person
+    );
+  }
+
+  /**
+   * Who is in which voice channel of each room with a call going on, for the
+   * hover card of its rail tile. Only what the roster already holds: no
+   * request goes out to fill it. Nobody is drawn speaking - that is known
+   * only in our own call - so a voice level does not rebuild every card.
+   */
+  const roomCalls = $derived.by((): Map<string, RoomCallChannel[]> => {
+    const calls = new Map<string, RoomCallChannel[]>();
+    const self = selfId();
+    for (const code of liveRoomCodes) {
+      if (!orderedRooms.some((r) => r.roomCode === code)) continue;
+      const own = getScopedProfile(code.startsWith("rd2_") ? code : null);
+      const channels = occupiedVoiceChannels(
+        roomVoiceChannels(code, (m) =>
+          m.self
+            ? {
+                peerId: self,
+                self: true,
+                name: own.nickname || "You",
+                avatarUrl: own.avatarUrl ?? null,
+                speaking: false,
+                muted: transportState.muted,
+                deafened: transportState.deafened,
+              }
+            : {
+                peerId: m.peerId,
+                ...describeCallPeer(code, m.peerId),
+                speaking: false,
+                muted: !!transportState.callPeerStates.get(m.peerId)?.muted,
+                deafened: !!transportState.callPeerStates.get(m.peerId)?.deafened,
+              }
+        )
+      );
+      if (channels.length > 0) calls.set(code, channels);
+    }
+    return calls;
+  });
+
   /** A room's mode for its rail menu and tile; null for one that has none. */
   function sidebarRoomNotifyMode(code: string): RoomNotifyMode | null {
     if (isLegacyArchive(code)) return null;
@@ -559,34 +626,26 @@
         own: getChannelNotifyMode(code, id),
       })
     );
-    const occupancy = voiceChannelsIn(code);
-    const mine = currentVoiceChannel();
-    const voice = buildVoiceChannels(
-      manage
-        ? roomChannels(code, "voice")
-        : roomChannels(code, "voice").filter((c) => c.id === DEFAULT_CHANNEL_ID),
-      manage ? occupancy : new Map([[DEFAULT_CHANNEL_ID, occupancy.get(DEFAULT_CHANNEL_ID) ?? []]]),
-      mine && mine.roomCode === code ? mine.voiceChannel : null,
-      (m) =>
-        m.self
-          ? {
-              peerId: selfSpeakerId,
-              self: true,
-              name: self.nickname || "You",
-              avatarUrl: self.avatarUrl ?? null,
-              speaking: speakers.speaking.has(selfSpeakerId),
-              muted: transportState.muted,
-              deafened: transportState.deafened,
-              badges: callBadges(ownCallStatus()),
-            }
-          : {
-              peerId: m.peerId,
-              ...describeCallPeer(code, m.peerId),
-              speaking: speakers.speaking.has(m.peerId),
-              muted: !!transportState.callPeerStates.get(m.peerId)?.muted,
-              deafened: !!transportState.callPeerStates.get(m.peerId)?.deafened,
-              badges: callBadges(peerCallStatus(m.peerId, peerIdToDid(m.peerId), code)),
-            }
+    const voice = roomVoiceChannels(code, (m) =>
+      m.self
+        ? {
+            peerId: selfSpeakerId,
+            self: true,
+            name: self.nickname || "You",
+            avatarUrl: self.avatarUrl ?? null,
+            speaking: speakers.speaking.has(selfSpeakerId),
+            muted: transportState.muted,
+            deafened: transportState.deafened,
+            badges: callBadges(ownCallStatus()),
+          }
+        : {
+            peerId: m.peerId,
+            ...describeCallPeer(code, m.peerId),
+            speaking: speakers.speaking.has(m.peerId),
+            muted: !!transportState.callPeerStates.get(m.peerId)?.muted,
+            deafened: !!transportState.callPeerStates.get(m.peerId)?.deafened,
+            badges: callBadges(peerCallStatus(m.peerId, peerIdToDid(m.peerId), code)),
+          }
     );
     const channels: SidebarChannels = {
       text,
@@ -1979,6 +2038,7 @@
         view={sidebarView}
         onChangeView={(next) => (sidebarView = next)}
         {liveRoomCodes}
+        {roomCalls}
         channels={sidebarChannels}
         unreadCounts={roomsStore.unreadCounts}
         roomActivity={roomsStore.lastActivity}
