@@ -7,6 +7,7 @@ import type { Attachment } from "$lib/types/message";
 
 let rows: Attachment[] = [];
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   attachmentEpoch: () => 1,
   getSeedableFiles: async () => [],
   getRoomParticipants: async () => [],
@@ -39,6 +40,7 @@ const files = {
   on() {},
   setLocalFileLookup(_fn: unknown, restore: (infoHash: string, asked: boolean) => Promise<boolean>) { this.restore = restore; },
   seedFiles: async () => [],
+  setWithheldFiles: () => {},
   getTransfer: () => undefined,
   persistableCiphertext: async () => undefined,
   // A real decrypt takes time (~10 MB/s measured on desktop for the old path).

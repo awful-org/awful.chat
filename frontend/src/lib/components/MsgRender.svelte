@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
+  import { MediaQuery, SvelteSet } from "svelte/reactivity";
   import { gifContentId } from "$lib/utils";
   import { savedGifKeys } from "$lib/storage";
 
@@ -48,6 +48,8 @@
   import {
     ChevronDown,
     Download,
+    CircleStop,
+    Share2,
     Unplug,
     ExternalLink,
     Minimize2,
@@ -94,6 +96,8 @@
     INLINE_FILE_MAX_BYTES,
     attachmentHydration,
     autoDownloadOnRender,
+    setFileSharing,
+    withheldFiles,
   } from "$lib/transport/files.svelte";
   import type { Attachment } from "svelte/attachments";
 
@@ -150,6 +154,20 @@
   }
 
   let { msg, isOwn, fileTransfers, onRequestFileDownload, showReceipt = true, callEnd = null, callOpen = false }: Props = $props();
+
+  /** Files whose Stop sharing / Share again is still being saved. */
+  const sharingBusy = new SvelteSet<string>();
+  async function toggleSharing(infoHash: string, share: boolean): Promise<void> {
+    if (sharingBusy.has(infoHash)) return;
+    sharingBusy.add(infoHash);
+    try {
+      await setFileSharing(infoHash, share);
+    } catch (error) {
+      console.warn("[files] sharing could not be changed", error);
+    } finally {
+      sharingBusy.delete(infoHash);
+    }
+  }
 
   /** DM conversations are keyed "dm-<...>"; see announce.ts. */
   const isDmMessage = $derived(msg.roomCode.startsWith("dm-"));
@@ -1010,16 +1028,18 @@
         <!-- No transfer entry while this room's stored files are still being
              read back means "not registered yet", not "nobody has it". -->
         {@const hydrating = !transfer && attachmentHydration.rooms.has(msg.roomCode)}
+        {@const withheld = withheldFiles.has(file.infoHash)}
         <div class="relative rounded-md border border-border/70 bg-muted/30 p-2.5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="truncate text-sm text-foreground">{file.filename}</p>
               <p class="text-xs text-muted-foreground">
-                {formatSize(file.size)} • {#if hydrating}loading...{:else}{seederCount}
+                {formatSize(file.size)} • {#if hydrating}loading...{:else if withheld}not sharing{:else}{seederCount}
                   seeder{seederCount === 1 ? "" : "s"}{/if}
               </p>
             </div>
 
+            <div class="flex shrink-0 items-center gap-1">
             <!-- Own messages included: a file above the persistence cap is
                  gone from this device after a reload, and the only way back
                  is pulling it from a peer who still holds it. -->
@@ -1055,6 +1075,31 @@
                 {/snippet}
               </LazyTip>
             {/if}
+            <!-- What you sent, held here: stop handing it out, or start again.
+                 Your copy stays on screen either way. -->
+            <!-- Held and not shown yet (a big file, a PDF, after a reload)
+                 is pending: still served, so it gets the button too. -->
+            {#if isOwn && !hydrating && (withheld || transfer?.blobURL || transfer?.seeding || transfer?.status === "pending")}
+              <LazyTip text={withheld ? "Share again" : "Stop sharing"}>
+                {#snippet children(props)}
+              <button
+                {...props}
+                type="button"
+                disabled={sharingBusy.has(file.infoHash)}
+                onclick={() => void toggleSharing(file.infoHash, withheld)}
+                aria-label={withheld ? `Share ${file.filename} again` : `Stop sharing ${file.filename}`}
+                class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-60"
+              >
+                {#if withheld}
+                  <Share2 class="size-3.5" />
+                {:else}
+                  <CircleStop class="size-3.5" />
+                {/if}
+              </button>
+                {/snippet}
+              </LazyTip>
+            {/if}
+            </div>
           </div>
 
           {#if transfer?.status === "failed" && transfer.error}
