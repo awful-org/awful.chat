@@ -346,9 +346,6 @@
             >
               <DialogHeader class="px-6 py-4 border-b border-border shrink-0">
                 <DialogTitle class="font-mono text-base font-semibold">Scan a QR code</DialogTitle>
-                <DialogDescription class="text-xs">
-                  Point the camera at a room's QR code.
-                </DialogDescription>
               </DialogHeader>
               <div class="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
                 {#if scanError}

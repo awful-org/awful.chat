@@ -1,5 +1,6 @@
 <script lang="ts">
   import { foldCallCards } from "$lib/call-card";
+  import { applyEdits } from "$lib/edits";
   import { tick, untrack } from "svelte";
   import { CornerUpLeft, Minus, Send, X } from "@lucide/svelte";
   import { Tip } from "$lib/components/ui/tooltip";
@@ -120,9 +121,20 @@
   // rows with nothing to read.
   // A call's end card folds into its start, as in the pane (call-card.ts).
   const callCards = $derived(foldCallCards(dmPanel.messages, MessageType.CallEvent));
+  // Each message with its author's latest edit; an edit row is not one of
+  // its own (edits.ts). In a DM every sender id is already a DID.
+  let lastEdited: Map<string, Message> | undefined;
+  const edited = $derived.by(() => {
+    const { shown, byTarget } = applyEdits(dmPanel.messages, (id) => id, lastEdited);
+    lastEdited = byTarget;
+    return shown;
+  });
   const visible = $derived(
-    dmPanel.messages.filter(
-      (m) => m.type !== MessageType.Reaction && !callCards.foldedEnds.has(m.id)
+    edited.filter(
+      (m) =>
+        m.type !== MessageType.Reaction &&
+        m.type !== MessageType.Edit &&
+        !callCards.foldedEnds.has(m.id)
     )
   );
   const receiptIds = $derived(new Set(dmReceiptIds(visible, isSelfSender)));
@@ -364,7 +376,7 @@
           </div>
         {:else if visible.length === 0}
           <p class="select-none px-1 py-4 text-center text-xs text-muted-foreground">
-            No messages yet. Say something.
+            No messages yet.
           </p>
         {:else}
           {#each visible as msg, i (msg.id)}

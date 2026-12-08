@@ -51,6 +51,7 @@
     orderedChannelIds,
     onScreenRoomUnread,
     type ChannelKind,
+    type RoomCallChannel,
     type SidebarChannels,
     type SidebarVoicePerson,
   } from "$lib/sidebar-channels";
@@ -68,6 +69,7 @@
     Copy,
     Hash,
     MessageCircle,
+    Mic,
     MicOff,
     HeadphoneOff,
     Monitor,
@@ -99,6 +101,8 @@
   import UserProfileCard from "./UserProfileCard.svelte";
   import { isBlockedDid } from "$lib/blocks.svelte";
   import { isInPhonebook } from "$lib/transport/dm.svelte";
+  import { isVoiceWithheld, setVoiceWithheld } from "$lib/transport/voice.svelte";
+  import { canWithholdVoiceFrom, voiceWithholdRow } from "$lib/voice-withhold-menu";
   import CallStatus from "./CallStatus.svelte";
   import { transportState, peerIdToDid, selfId } from "$lib/transport/transport.svelte";
   import {
@@ -151,6 +155,11 @@
     roomActivity: Map<string, number>;
     /** Rooms with a call going on: their tiles carry the live marker. */
     liveRoomCodes?: ReadonlySet<string>;
+    /**
+     * Per room with somebody in a call: its voice channels with people in
+     * them, for its rail tile's hover card. A room absent has nobody.
+     */
+    roomCalls?: ReadonlyMap<string, readonly RoomCallChannel[]>;
     /** The open room's channels; null while no room is open. */
     channels?: SidebarChannels | null;
     isOpen?: boolean;
@@ -198,6 +207,7 @@
     unreadCounts,
     roomActivity,
     liveRoomCodes = new Set<string>(),
+    roomCalls = new Map<string, readonly RoomCallChannel[]>(),
     channels = null,
     isOpen = false,
     onClose,
@@ -767,6 +777,26 @@
     return roomNotifyMode?.(code) === "muted";
   }
 
+  /**
+   * The call tile's "Don't send my voice" toggle for this person, as the
+   * member list and the chat offer it (voice-withhold-menu): none for a peer
+   * whose identity is not known yet.
+   */
+  function voiceItems(peerId: string): MenuItem[] {
+    const did = peerIdToDid(peerId) || peerId;
+    const row = voiceWithholdRow(isVoiceWithheld(did), canWithholdVoiceFrom(did, selfId()));
+    if (!row) return [];
+    const withhold = row.action === "withhold-voice";
+    return [
+      {
+        id: row.action,
+        label: row.label,
+        icon: withhold ? MicOff : Mic,
+        run: () => setVoiceWithheld(did, withhold),
+      },
+    ];
+  }
+
   function itemsFor(t: MenuTarget): MenuItem[] {
     if (t.kind === "room") {
       const code = t.code;
@@ -833,6 +863,7 @@
               run: () => onRemoveFromPhonebook(t.peerId),
             }
           : { id: "add", label: "Add to phonebook", icon: User, run: () => onAddToPhonebook(t.peerId) },
+        ...voiceItems(t.peerId),
         blocked
           ? { id: "unblock", label: "Unblock", icon: CircleCheck, run: () => onSetBlocked(did, false) }
           : { id: "block", label: "Block", icon: Ban, destructive: true, run: () => onSetBlocked(did, true, t.name) },
@@ -848,7 +879,7 @@
             blocked: !!entry?.blocked,
             inPhonebook: !!entry?.inPhonebook,
           });
-      return actions.map((a): MenuItem => {
+      const items = actions.map((a): MenuItem => {
         switch (a.type) {
           case "add":
             return { id: a.type, label: "Add to phonebook", icon: User, run: () => onAddToPhonebook(a.peerId) };
@@ -875,6 +906,11 @@
             };
         }
       });
+      // A DM can turn into a call: the voice toggle sits where it does in
+      // the person menu, just above Block.
+      const at = items.findIndex((i) => i.id === "block" || i.id === "unblock");
+      items.splice(at === -1 ? items.length : at, 0, ...voiceItems(t.peerId));
+      return items;
     }
     const ch = channels;
     if (!ch) return [];
@@ -1207,6 +1243,8 @@
    * fallback for a browser without the cap unit.
    */
   const iconOnText = "mr-2 inline-block size-4";
+  /** A rail tile's tooltip once it lists a call: room for the people in it. */
+  const roomCallCard = "max-w-60 min-w-44 px-2.5 py-2";
   const ICON_ON_TEXT = "vertical-align: middle; vertical-align: calc((1cap + 1ex) / 4 - 0.5rem)";
 </script>
 
@@ -1440,12 +1478,16 @@
 
         <!-- Pinned: on top, in pin order, and not draggable. -->
         {#each pinnedList as room (room.roomCode)}
+          {@const calls = roomCalls.get(room.roomCode)}
           <div
             class="group relative flex w-full shrink-0 justify-center"
             animate:flip={{ duration: FLIP_MS, easing: cubicOut }}
           >
             {@render pill(room)}
-            <Tip text={roomTip(room)} side="right">
+            <Tip text={roomTip(room)} side="right" contentClass={calls ? roomCallCard : undefined}>
+              {#snippet content()}
+                {@render roomTipBody(room, calls)}
+              {/snippet}
               {#snippet children(props)}
                 {@render roomTile(room, false, props)}
               {/snippet}
@@ -1457,6 +1499,7 @@
         {/if}
         {#each displayRooms as room (room.roomCode)}
           {@const lifted = isLifted("rooms", room.roomCode)}
+          {@const calls = roomCalls.get(room.roomCode)}
           <div
             data-drag-row="rooms"
             animate:flip={{ duration: lifted ? 0 : FLIP_MS, easing: cubicOut }}
@@ -1464,7 +1507,10 @@
             class="group relative flex w-full shrink-0 justify-center {lifted ? 'z-10' : ''}"
           >
             {@render pill(room)}
-            <Tip text={roomTip(room)} side="right">
+            <Tip text={roomTip(room)} side="right" contentClass={calls ? roomCallCard : undefined}>
+              {#snippet content()}
+                {@render roomTipBody(room, calls)}
+              {/snippet}
               {#snippet children(props)}
                 {@render roomTile(room, true, props)}
               {/snippet}
@@ -1741,6 +1787,57 @@
         : 'pl-7'} {rowFocus}"
     />
   </li>
+{/snippet}
+
+<!-- A rail tile's tooltip: the room's name and last activity, and under it,
+     Discord-style, each voice channel somebody is in with the people in it.
+     Built from props that follow the call roster, so it changes while open. -->
+{#snippet roomTipBody(room: Room, calls: readonly RoomCallChannel[] | undefined)}
+  {#if !calls?.length}
+    {roomTip(room)}
+  {:else}
+    <div class="flex flex-col gap-2">
+      <span class="block truncate">{roomTip(room)}</span>
+      {#each calls as channel, i (channel.id)}
+        <div class="flex flex-col gap-1 {i === 0 ? 'border-t border-border pt-2' : ''}">
+          <span class="flex items-center gap-1.5 text-muted-foreground">
+            <Volume2 class="size-3 shrink-0 text-primary" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate">{channel.name}</span>
+            <span class="shrink-0 tabular-nums" aria-hidden="true">{channel.people.length + channel.more}</span>
+            <span class="sr-only">, {channel.people.length + channel.more} in the call:</span>
+          </span>
+          <ul class="flex flex-col gap-1 pl-1">
+            {#each channel.people as person (person.peerId)}
+              <li class="flex min-w-0 items-center gap-1.5">
+                <span
+                  class="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-[9px] font-bold text-secondary-foreground"
+                  aria-hidden="true"
+                >
+                  {#if person.avatarUrl}
+                    <GifImage src={person.avatarUrl} alt="" class="size-full rounded-full object-cover" animate={false} />
+                  {:else}
+                    <span class="initial">{(person.name || "?").charAt(0).toUpperCase()}</span>
+                  {/if}
+                </span>
+                <span class="min-w-0 flex-1 truncate">{person.name}</span>
+                {#if person.muted}
+                  <MicOff class="size-3 shrink-0 text-destructive" aria-hidden="true" />
+                  <span class="sr-only">, muted</span>
+                {/if}
+                {#if person.deafened}
+                  <HeadphoneOff class="size-3 shrink-0 text-destructive" aria-hidden="true" />
+                  <span class="sr-only">, deafened</span>
+                {/if}
+              </li>
+            {/each}
+            {#if channel.more > 0}
+              <li class="pl-5.5 text-muted-foreground">+{channel.more} more</li>
+            {/if}
+          </ul>
+        </div>
+      {/each}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet voicePerson(person: SidebarVoicePerson)}

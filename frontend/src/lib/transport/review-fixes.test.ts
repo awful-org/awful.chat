@@ -41,10 +41,11 @@ vi.mock("./voice.svelte", () => ({ initVoice() {} }));
 vi.mock("./transmission.svelte", () => ({ initTransmission() {} }));
 vi.mock("./call.svelte", () => ({ leaveCall: vi.fn() }));
 vi.mock("./file/webtorrent", () => ({ WebTorrentFileTransport: class {
-  on() {} setLocalFileLookup() {} setSignalSender() {} resetTransfers = s.reset;
+  on() {} setLocalFileLookup() {} setWithheldFiles() {} setSignalSender() {} resetTransfers = s.reset;
   onPeerDisconnect() {}
 } }));
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   getOwnProfile: s.profile, nextMessageLamport: s.lamport, putMessage: s.put,
   getPeerProfile: async () => undefined, putPeerProfile: async () => {},
   updateParticipantLastSeen: async () => {},

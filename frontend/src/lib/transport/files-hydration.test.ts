@@ -8,6 +8,7 @@ const withBytes = new Map<string, Attachment>();
 let durable = new Set<string>();
 
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   attachmentEpoch: () => 1,
   getSeedableFiles: async () => [],
   getRoomParticipants: async () => [],
@@ -55,6 +56,7 @@ const files = {
     restore: (infoHash: string, asked: boolean) => Promise<boolean>,
   ) { this.lookup = fn; this.restore = restore; },
   seedFiles: async () => [],
+  setWithheldFiles: () => {},
   getTransfer: () => undefined,
   persistableCiphertext: vi.fn(async (): Promise<ArrayBuffer | undefined> => undefined),
   holdsCiphertext: vi.fn(async (row: Attachment) => durable.has(row.infoHash)),

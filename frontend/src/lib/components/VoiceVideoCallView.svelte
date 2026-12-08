@@ -31,7 +31,7 @@
     voiceProcessing,
     retryMicrophone,
   } from "$lib/transport/voice.svelte";
-  import { looksLikeDid } from "$lib/identity/identity-utils";
+  import { canWithholdVoiceFrom } from "$lib/voice-withhold-menu";
   import {
     UNITY_STOP,
     formatGain,
@@ -1007,7 +1007,7 @@ import {
         !tile.isLocal &&
         sliderToGain(peerVolumeSlider) <= 0,
       voiceWithheld: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && isVoiceWithheld(tile.peerId),
-      canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && looksLikeDid(peerIdToDid(tile.peerId)),
+      canWithholdVoice: tile.kind === "camera" && !tile.isLocal && !!tile.peerId && canWithholdVoiceFrom(peerIdToDid(tile.peerId), selfId()),
       cameraOff,
       hasPicture: tile.kind === "camera" && tile.isLocal && cameraHasPicture(),
       micMuted: muted || micProblem !== null,
@@ -2431,15 +2431,17 @@ import {
               </Tip>
             {/if}
 
+            <!-- On the rim, not over the face: a badge cut out of the circle
+                 by a ring in the page's colour, like the relay badge above. -->
             {#if state?.muted || state?.deafened}
               <div
-                class="absolute right-1 bottom-1 inline-flex items-center gap-1 rounded-full bg-black/70 px-1 py-0.5"
+                class="absolute -right-1 -bottom-1 flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-full bg-zinc-800 px-1 text-red-400 ring-2 ring-background"
               >
                 {#if state?.muted}
-                  <MicOff class="size-3 text-red-400" />
+                  <MicOff class="size-3.5" />
                 {/if}
                 {#if state?.deafened}
-                  <HeadphoneOff class="size-3 text-red-400" />
+                  <HeadphoneOff class="size-3.5" />
                 {/if}
               </div>
             {/if}
@@ -2449,7 +2451,7 @@ import {
         {/each}
       </div>
     </div>
-    <div class="flex flex-col items-center pb-3">
+    <div class="flex flex-col items-center pb-4">
       <button
         type="button"
         onclick={joinThisCall}
@@ -2474,13 +2476,11 @@ import {
               ? "Switch to this call"
               : "Join call"}
       </button>
-      {#if inOtherCall && !transportState.joiningCall}
-        <p class="mt-1.5 px-4 text-center text-[11px] text-muted-foreground">
-          You're in a call in another room. Switching leaves it.
-        </p>
-      {/if}
+      <!-- No note under "Switch to this call": the button says it. mt-3:
+           the button's glow reaches past its edge, and a note any nearer
+           reads as part of it. -->
       {#if micPermission !== "granted"}
-        <p class="mt-1.5 px-4 text-center text-[11px] text-muted-foreground">
+        <p class="mt-3 px-4 text-center text-[11px] text-muted-foreground">
           Joining turns on your microphone. Your browser will ask first.
         </p>
       {/if}

@@ -7,10 +7,13 @@ import {
   channelDropOrder,
   channelMoveOrder,
   draggableChannelIds,
+  occupiedVoiceChannels,
   orderedChannelIds,
   onScreenRoomUnread,
   roomHasChannelsToPick,
   roomsWithCalls,
+  voiceChannelsInView,
+  type SidebarVoiceChannel,
   type SidebarVoicePerson,
   type VoiceOccupant,
 } from "./sidebar-channels";
@@ -184,6 +187,82 @@ describe("rooms with a call going on", () => {
     const live = roomsWithCalls(new Map([["a", "r1"], ["b", "r1"], ["c", "r2"]]), "r3");
     expect([...live].sort()).toEqual(["r1", "r2", "r3"]);
     expect([...roomsWithCalls(new Map(), null)]).toEqual([]);
+  });
+});
+
+describe("the voice channels a room's column draws", () => {
+  const list = [
+    { id: "cccccccccccccccc", name: "gaming" },
+    { id: "", name: "voice" },
+  ];
+  const occupancy = new Map<string, VoiceOccupant[]>([
+    ["", [{ peerId: "pBob", self: false }]],
+    ["cccccccccccccccc", [{ peerId: "pDan", self: false }]],
+  ]);
+
+  it("are all of them, with the whole roster, where the room can have channels", () => {
+    const view = voiceChannelsInView(list, occupancy, true);
+    expect(view.list.map((c) => c.id)).toEqual(["cccccccccccccccc", ""]);
+    expect(view.occupancy).toBe(occupancy);
+  });
+
+  it("are only the original call, and only its people, anywhere else", () => {
+    const view = voiceChannelsInView(list, occupancy, false);
+    expect(view.list).toEqual([{ id: "", name: "voice" }]);
+    expect([...view.occupancy]).toEqual([["", [{ peerId: "pBob", self: false }]]]);
+  });
+
+  it("keep an empty original call when nobody is in it", () => {
+    const view = voiceChannelsInView(list, new Map(), false);
+    expect([...view.occupancy]).toEqual([["", []]]);
+  });
+});
+
+describe("a rail tile's hover card", () => {
+  const people = (...ids: string[]): SidebarVoicePerson[] =>
+    ids.map((id) => person({ peerId: id, self: false }));
+  const channel = (id: string, name: string, who: SidebarVoicePerson[]): SidebarVoiceChannel => ({
+    id,
+    name,
+    people: who,
+    joined: false,
+  });
+
+  it("lists only the channels somebody is in, in the column's order, people in its order", () => {
+    const cards = occupiedVoiceChannels([
+      channel("", "voice", []),
+      channel("cccccccccccccccc", "gaming", people("pCarol", "pBob")),
+      channel("dddddddddddddddd", "music", []),
+      channel("eeeeeeeeeeeeeeee", UNLISTED_VOICE_NAME, people("pDan")),
+    ]);
+    expect(cards.map((c) => [c.id, c.name, c.people.map((p) => p.name), c.more])).toEqual([
+      ["cccccccccccccccc", "gaming", ["Carol", "Bob"], 0],
+      ["eeeeeeeeeeeeeeee", UNLISTED_VOICE_NAME, ["Dan"], 0],
+    ]);
+  });
+
+  it("is empty when nobody is in a call", () => {
+    expect(occupiedVoiceChannels([channel("", "voice", []), channel("cccccccccccccccc", "gaming", [])])).toEqual([]);
+    expect(occupiedVoiceChannels([])).toEqual([]);
+  });
+
+  it("names at most the cap in a channel and counts the rest", () => {
+    const crowd = people("a", "b", "c", "d", "e");
+    const [card] = occupiedVoiceChannels([channel("", "voice", crowd)], 3);
+    expect(card.people.map((p) => p.peerId)).toEqual(["a", "b", "c"]);
+    expect(card.more).toBe(2);
+    expect(occupiedVoiceChannels([channel("", "voice", crowd)], 5)[0].more).toBe(0);
+  });
+
+  it("names somebody even with a cap below one", () => {
+    const [card] = occupiedVoiceChannels([channel("", "voice", people("a", "b"))], 0);
+    expect(card.people.map((p) => p.peerId)).toEqual(["a"]);
+    expect(card.more).toBe(1);
+  });
+
+  it("keeps what the column knows about each person", () => {
+    const [card] = occupiedVoiceChannels([channel("", "voice", people("pBob"))]);
+    expect(card.people[0]).toMatchObject({ name: "Bob", muted: true });
   });
 });
 

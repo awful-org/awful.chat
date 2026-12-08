@@ -49,7 +49,6 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
   let biometricPassword = $state("");
   let biometricLoading = $state(false);
   let biometricError = $state<string | null>(null);
-  let biometricSuccess = $state(false);
   let confirmRemoveBiometric = $state(false);
 
   let duressEnabled = $state<boolean | undefined>(undefined);
@@ -163,9 +162,6 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
       </div>
 
       {#if identityStore.hasWebAuthn}
-        <p class="text-xs text-muted-foreground font-mono">
-          Biometric unlock is enabled
-        </p>
         {#if !confirmRemoveBiometric}
           <Button
             variant="outline"
@@ -211,23 +207,16 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
         {#if biometricError}
           <p class="text-xs text-destructive font-mono">{biometricError}</p>
         {/if}
-        {#if biometricSuccess}
-          <p class="text-xs text-green-500 font-mono">
-            Biometric unlock is enabled
-          </p>
-        {/if}
         <Button
           variant="outline"
           class="w-full font-mono text-xs"
           disabled={biometricPassword.length === 0 || biometricLoading}
           onclick={async () => {
             biometricError = null;
-            biometricSuccess = false;
             biometricLoading = true;
             try {
               await enroll(biometricPassword);
               biometricPassword = "";
-              biometricSuccess = true;
             } catch (e) {
               biometricError = e instanceof Error ? e.message : String(e);
             } finally {

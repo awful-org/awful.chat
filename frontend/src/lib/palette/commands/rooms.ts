@@ -93,9 +93,9 @@ export const roomCommands: CmdSource = (host) => {
       // stays in the closure below, which is the only place that needs it.
       id: `room.open:${ref(room.roomCode)}`,
       title: room.name || room.roomCode,
-      // The room code is shown unconditionally: two rooms can share a name,
-      // and the code is the only thing that still tells them apart.
-      subtitle: room.roomCode,
+      // The room code tells two rooms with the same name apart. A room with
+      // no name already shows it as its title.
+      subtitle: room.name ? room.roomCode : undefined,
       group: "Rooms",
       icon: DoorOpen,
       badge: unread > 0 ? String(unread) : undefined,

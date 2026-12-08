@@ -451,16 +451,21 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     signal.throwIfAborted();
     this.plaintext.set(infoHash, plain);
     this.knownFiles.set(infoHash, descriptor);
-    this.localSeedHashes.add(infoHash);
-    this.seedingByHash.set(infoHash, true);
+    // Shown, not shared: a withheld file is neither announced (onPeerConnect)
+    // nor counted as seeded from here.
+    const shared = !this.withheld.has(infoHash);
+    if (shared) {
+      this.localSeedHashes.add(infoHash);
+      this.seedingByHash.set(infoHash, true);
+    }
     let seeders = this.seedersByHash.get(infoHash);
     if (!seeders) this.seedersByHash.set(infoHash, (seeders = new Set()));
-    seeders.add(this.selfId());
+    if (shared) seeders.add(this.selfId());
     const prev = this.transfers.get(infoHash);
     // The URL of an earlier publication holds the same bytes: let it go.
     if (prev?.blobURL) URL.revokeObjectURL(prev.blobURL);
     this.upsertTransfer({
-      ...descriptor, status: "seeding", progress: 1, done: true, seeding: true,
+      ...descriptor, status: shared ? "seeding" : "complete", progress: 1, done: true, seeding: shared,
       peers: prev?.peers ?? 0, seeders: seeders.size, error: undefined,
       blobURL: URL.createObjectURL(plain),
     });
@@ -491,6 +496,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
    */
   seedStoredFile(descriptor: FileEntry, data?: ArrayBuffer): Promise<boolean> {
     const { infoHash } = descriptor;
+    if (this.withheld.has(infoHash)) return Promise.resolve(false);
     let seeding = this.storedSeeds.get(infoHash);
     if (!seeding) {
       seeding = this.seedStored(descriptor, data).finally(() => {
@@ -718,6 +724,31 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     return seeded;
   }
 
+  /**
+   * Files this device holds and does not share (the sender's Stop sharing):
+   * never served, never announced, never counted as seeded from here. Shown
+   * here all the same - the application keeps its own copy on screen. Set by
+   * the application, which keeps the choice in storage; a reset leaves it,
+   * and the next session sets it again before it serves anything.
+   */
+  private withheld = new Set<string>();
+
+  /** Stop sharing a file from this device, or share it again. Stopping
+   *  also ends whatever is being sent of it right now. */
+  async setWithheld(infoHash: string, withheld: boolean): Promise<void> {
+    if (!withheld) {
+      this.withheld.delete(infoHash);
+      return;
+    }
+    this.withheld.add(infoHash);
+    await this.stopSeeding(infoHash);
+  }
+
+  /** The files a session starts out not sharing, replacing the last list. */
+  setWithheldFiles(infoHashes: Iterable<string>): void {
+    this.withheld = new Set(infoHashes);
+  }
+
   /** Stop serving a file and release its live torrent and per-file links.
    * Durable ciphertext belongs to the caller's storage policy, not this
    * transport, so removing it is deliberately a separate operation. */
@@ -808,6 +839,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     peerSet.add(file.infoHash);
 
     const existing = this.transfers.get(file.infoHash);
+    // A file held here and not shared: someone else having it is no reason
+    // to turn the card this device shows it on into a Download button.
+    if (!existing && this.withheld.has(file.infoHash)) return;
     if (!existing) {
       this.upsertTransfer({
         ...file,
@@ -1061,6 +1095,20 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     }
 
     if (!peer) {
+      // Not shared from here: "busy". It costs them no attempt, frees the
+      // holder slot at once for anyone else who has the file, and if this
+      // device shares it again, their next ask (WT_BUSY_RETRY_MS) gets it.
+      // Silence held a slot for WT_CONNECT_TIMEOUT_MS per dial, and spun a
+      // download nobody else could serve through every attempt.
+      if (this.withheld.has(envelope.infoHash) && isOffer(envelope.signal)) {
+        this.emit("signal", fromPeerId, {
+          kind: "file-wt-signal",
+          infoHash: envelope.infoHash,
+          signal: BUSY_SIGNAL,
+          ...(session !== undefined ? { session } : {}),
+        });
+        return;
+      }
       // Only an offer starts a link. An answer or a candidate with nothing to
       // land on belongs to an attempt that is over, and a link built for it
       // sat on the pair for WT_CONNECT_TIMEOUT_MS - blocking the next dial,
@@ -1099,7 +1147,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     this.connectedPeers.add(peerId);
     for (const infoHash of this.localSeedHashes) {
       const file = this.knownFiles.get(infoHash);
-      if (!file) continue;
+      if (!file || this.withheld.has(infoHash)) continue;
       this.emit("signal", peerId, {
         kind: "file-seeder",
         file,
@@ -1348,6 +1396,12 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     infoHash: string,
     peer: SimplePeerInstance
   ): Promise<void> {
+    // Served to nobody - but this device may still fetch its own copy back
+    // (a synced device, a restored backup), over links it dialled itself.
+    if (this.withheld.has(infoHash) && !this.wtLinkMeta.get(peer)?.initiator) {
+      peer.destroy();
+      return;
+    }
     const client = await this.client();
     let torrent = client.get(infoHash) as unknown as TorrentLike | null;
     if (!torrent && this.localFileLookup) {

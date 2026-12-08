@@ -39,6 +39,12 @@ export interface DmPayload {
    * of dropping it silently.
    */
   reaction?: DmReaction;
+  /**
+   * Optional: this is new text for an earlier message of the sender's
+   * (edits.ts), named by id. An older client does not know the field and
+   * shows the new text as a message of its own.
+   */
+  edit?: { to: string };
 }
 
 /**
@@ -162,6 +168,19 @@ export function parseDmEnvelope(
           (parsed.reaction.op !== "add" && parsed.reaction.op !== "remove"))
       ) {
         delete parsed.reaction;
+      }
+      // An edit that names no message is nothing; refused rather than
+      // shown as a stray line, and never both an edit and a reaction.
+      if (parsed.edit !== undefined) {
+        if (
+          !parsed.edit ||
+          typeof parsed.edit.to !== "string" ||
+          !parsed.edit.to ||
+          parsed.reaction
+        ) {
+          return null;
+        }
+        parsed.edit = { to: parsed.edit.to };
       }
       return { type: "chat", payload: parsed };
     }

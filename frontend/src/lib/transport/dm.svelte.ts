@@ -350,6 +350,8 @@ export function closeDmPanel(): void {
 export interface DirectMessageOptions {
   replyTo?: { id: string; senderName: string; content: string };
   reaction?: { to: string; emoji: string; op: "add" | "remove" };
+  /** New text for an earlier message of mine (edits.ts). */
+  edit?: { to: string };
   /**
    * Send to this peer instead of the conversation on screen. The floating DM
    * panel is a second conversation surface, so "the active DM" stopped being
@@ -383,7 +385,7 @@ export async function sendDirectMessage(
   }
 
   const prepared = prepareOutgoingText(body);
-  if (prepared.files.length && !options.reaction) {
+  if (prepared.files.length && !options.reaction && !options.edit) {
     const { sendFiles } = await import("./transport.svelte");
     guard();
     await sendFiles(prepared.files, prepared.text, { roomCode, replyTo: options.replyTo });
@@ -406,6 +408,7 @@ export async function sendDirectMessage(
     lamport,
     replyTo: options.replyTo,
     reaction: options.reaction,
+    edit: options.edit,
   });
 
   // Key the offline queue by the STABLE DID so a queued message still matches
@@ -480,12 +483,14 @@ export async function sendDirectMessage(
     lamport,
     type: options.reaction
       ? MessageType.Reaction
-      : options.replyTo
-        ? MessageType.Reply
-        : MessageType.Text,
+      : options.edit
+        ? MessageType.Edit
+        : options.replyTo
+          ? MessageType.Reply
+          : MessageType.Text,
     content: options.reaction ? "" : body,
-    replyTo: options.replyTo,
-    reactionTo: options.reaction?.to,
+    replyTo: options.edit ? undefined : options.replyTo,
+    reactionTo: options.reaction?.to ?? options.edit?.to,
     reactionEmoji: options.reaction?.emoji,
     reactionOp: options.reaction?.op,
     attachments: [],

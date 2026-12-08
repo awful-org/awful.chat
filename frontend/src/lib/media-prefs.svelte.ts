@@ -6,6 +6,7 @@
 const KEY = "awful:gif-autoplay:v1";
 const AUTO_DL_KEY = "awful:auto-download-media:v1";
 const EXTERNAL_MEDIA_KEY = "awful:external-media:v1";
+const STRIP_METADATA_KEY = "awful:strip-metadata:v1";
 
 export const mediaPrefs = $state({
   externalMedia: typeof localStorage === "undefined" || localStorage.getItem(EXTERNAL_MEDIA_KEY) !== "0",
@@ -16,6 +17,11 @@ export const mediaPrefs = $state({
   autoDownloadMedia:
     typeof localStorage === "undefined" ||
     localStorage.getItem(AUTO_DL_KEY) !== "0",
+  // On by default: location and camera details in a photo are not
+  // something anyone means to send. See strip-metadata.ts.
+  stripMetadata:
+    typeof localStorage === "undefined" ||
+    localStorage.getItem(STRIP_METADATA_KEY) !== "0",
 });
 
 export function setExternalMedia(on: boolean): void {
@@ -52,6 +58,15 @@ export function setAutoDownloadMedia(on: boolean): void {
   }
 }
 
+export function setStripMetadata(on: boolean): void {
+  mediaPrefs.stripMetadata = on;
+  try {
+    localStorage.setItem(STRIP_METADATA_KEY, on ? "1" : "0");
+  } catch {
+    // Storage blocked: the choice just does not survive a reload.
+  }
+}
+
 // A second tab flipping the switch should be reflected here, not fought.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
@@ -59,5 +74,7 @@ if (typeof window !== "undefined") {
     if (e.key === KEY) mediaPrefs.gifAutoplay = e.newValue !== "0";
     if (e.key === AUTO_DL_KEY)
       mediaPrefs.autoDownloadMedia = e.newValue !== "0";
+    if (e.key === STRIP_METADATA_KEY)
+      mediaPrefs.stripMetadata = e.newValue !== "0";
   });
 }

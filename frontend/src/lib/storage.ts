@@ -2284,6 +2284,7 @@ async function _countUnread(messages: Message[], skipped: Set<string>): Promise<
     (m) =>
       m.type !== MessageType.Reaction &&
       m.type !== MessageType.PluginUpdate &&
+      m.type !== MessageType.Edit &&
       !skipped.has(m.senderId)
   );
   // A call's end card folds into its start in the view (call-card.ts): one
@@ -2601,8 +2602,11 @@ export async function getSeedableFiles(): Promise<
   const opened = await _openAllHealing<Attachment>("attachments", rows, {
     skipBytes: true,
   });
+  const withheldHashes = new Set(opened.filter((a) => a.withheld).map((a) => a.infoHash));
   for (const a of opened) {
     if (!rowsWithBytes.has(a.id) && !a.encryption) continue;
+    // Stop sharing: not announced to anyone, whichever of its rows says so.
+    if (withheldHashes.has(a.infoHash)) continue;
     if (a.encryption && !rowsWithBytes.has(a.id)) {
       const { readCiphertext } = await import("./transport/file/ciphertext-store");
       if (!await readCiphertext(a.infoHash).catch(() => null)) continue;
@@ -2622,6 +2626,73 @@ export async function getSeedableFiles(): Promise<
     }
   }
   return out;
+}
+
+/**
+ * The files this device holds but does not share (Attachment.withheld), read
+ * once a session: the file transport must know them before it serves or
+ * announces anything. One metadata pass, the file bytes left sealed.
+ */
+export async function getWithheldFileHashes(): Promise<Set<string>> {
+  const database = await getDB();
+  const rows: Attachment[] = [];
+  let cursor = await database.transaction("attachments").store.openCursor();
+  while (cursor) {
+    const { data: _d, ...meta } = cursor.value as Attachment & { _encBytes?: unknown };
+    delete (meta as { _encBytes?: unknown })._encBytes;
+    rows.push(meta as Attachment);
+    cursor = await cursor.continue();
+  }
+  const opened = await _openAllHealing<Attachment>("attachments", rows, { skipBytes: true });
+  return new Set(opened.filter((a) => a.withheld).map((a) => a.infoHash));
+}
+
+function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Stop sharing a file from this device, or share it again: every row that
+ * names it, since one file can sit in several messages. Open, re-seal, write,
+ * as updateAttachmentStatus does: the row is authenticated as a whole.
+ */
+export async function setAttachmentsWithheld(
+  infoHash: string,
+  withheld: boolean,
+  guard: WriteGuard = captureWriteGuard(),
+): Promise<void> {
+  guard();
+  const database = await getDB();
+  const raw = await database.getAllFromIndex("attachments", "byInfoHash", await blindValue(infoHash));
+  for (const { id } of raw) {
+    // A status written while this one sealed (status is a clear field) is
+    // read again and kept, never overwritten with the older one.
+    for (let tries = 0; tries < 3; tries += 1) {
+      const raw = await database.get("attachments", id);
+      const attachment = await _openHealing<Attachment>("attachments", raw);
+      guard();
+      if (!attachment || !!attachment.withheld === withheld) break;
+      const { withheld: _w, ...rest } = attachment;
+      const sealed = await _seal("attachments", withheld ? { ...rest, withheld: true } : rest);
+      let stale = false;
+      await guardedCommit(database, "attachments", guard, async tx => {
+        const fresh = await tx.store.get(id) as { _enc?: { iv?: Uint8Array } } | undefined;
+        // Deleted (room wipe) while sealing: do not bring it back.
+        if (!fresh) return;
+        // Every write seals afresh, with a fresh IV: a different one means
+        // the row changed meanwhile (its status, its bytes), and is read again.
+        if (!sameBytes(fresh._enc?.iv, (raw as { _enc?: { iv?: Uint8Array } } | undefined)?._enc?.iv)) {
+          stale = true;
+          return;
+        }
+        await tx.store.put(sealed);
+      });
+      if (!stale) break;
+    }
+  }
+  _attachmentEpoch += 1;
 }
 
 export async function putAttachment(attachment: Attachment, guard: WriteGuard = captureWriteGuard()): Promise<void> {

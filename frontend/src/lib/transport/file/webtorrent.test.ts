@@ -139,6 +139,32 @@ describe("WebTorrentFileTransport", () => {
     t.destroy();
   });
 
+  it("a withheld file is no longer served or announced, and comes back when shared again", async () => {
+    const t = new WebTorrentFileTransport(() => "me");
+    await t.seedFiles([new File(["0123456789"], "cat.png", { type: "image/png" })]);
+    await t.setWithheld(HASH, true);
+    expect(torrents.has(HASH)).toBe(false);
+    const announced = vi.fn(); t.on("signal", announced);
+    t.onPeerConnect("alice");
+    expect(announced).not.toHaveBeenCalled();
+    // Someone dialling for it gets "busy" and no link.
+    t.handleSignal("bob", { kind: "file-wt-signal", infoHash: HASH, signal: { type: "offer" }, session: "s1" } as never);
+    expect(livePeers).toHaveLength(0);
+    expect(announced).toHaveBeenCalledTimes(1);
+    expect(announced.mock.calls[0][0]).toBe("bob");
+    expect(announced.mock.calls[0][1]).toMatchObject({ kind: "file-wt-signal", infoHash: HASH, session: "s1" });
+    // Another peer announcing it does not make it a download here.
+    t.registerSeeder(file, "carol");
+    expect(t.getTransfer(HASH)).toBeUndefined();
+    // Nor is it seeded from storage when asked.
+    expect(await t.seedStoredFile({ ...file, encryption: {} } as never)).toBe(false);
+
+    await t.setWithheld(HASH, false);
+    t.handleSignal("bob", { kind: "file-wt-signal", infoHash: HASH, signal: { type: "offer" } } as never);
+    expect(livePeers).toHaveLength(1);
+    t.destroy();
+  });
+
   it("a re-announce of a file already downloading neither redials nor re-requests", async () => {
     const t = new WebTorrentFileTransport(() => "me");
     t.onPeerConnect("alice");

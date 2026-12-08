@@ -4,6 +4,7 @@ import type { Attachment } from "$lib/types/message";
 vi.mock("$lib/room-security/invitation-release", () => ({ ROOM_SECURITY_V2_RELEASED: true }));
 const state = vi.hoisted(() => ({ fileTransfers: new Map(), rows: [] as Attachment[], read: null as Promise<Attachment[]> | null }));
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   getAttachmentsWithData: () => state.read ?? Promise.resolve(state.rows),
 }));
 vi.mock("./transport.svelte", () => ({ transportState: state }));

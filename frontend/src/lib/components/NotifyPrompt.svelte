@@ -102,9 +102,6 @@
         notifications on iOS.
       </span>
     {:else}
-      <span class="min-w-0 flex-1 text-muted-foreground">
-        Get told when a message arrives.
-      </span>
       <button
         class="shrink-0 cursor-pointer rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-70"
         onclick={turnOn}
@@ -114,7 +111,7 @@
       </button>
     {/if}
     <button
-      class="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+      class="ml-auto shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
       onclick={notNow}
       aria-label="Not now"
       title="Not now"

@@ -46,9 +46,6 @@
       they are not published.
     </p>
   {:else}
-    <p class="text-xs font-mono text-muted-foreground leading-relaxed">
-      The last releases merged into main.
-    </p>
     <div class="flex flex-col gap-2">
       {#each whatsNew.notes as note, i (note.number)}
         <details open={i === 0} class="group rounded-md border border-border/70 bg-background/40">

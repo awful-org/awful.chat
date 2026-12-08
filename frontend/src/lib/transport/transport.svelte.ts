@@ -1,4 +1,5 @@
 import { MediasoupVideo } from "./mediasoup";
+import { isEditable, MAX_EDIT_LENGTH } from "../edits";
 import { MediaE2ee } from "./media-e2ee";
 import { MediaE2eeSession, mediaRootFingerprint } from "./media-e2ee-session";
 import type { MediaE2eeMode, PeerMediaE2eeState, WireMediaPresence } from "./media-e2ee-types";
@@ -11,6 +12,7 @@ import {
   immediatePluginSenderName,
 } from "./plugin-sender-name";
 import { measureMedia } from "$lib/image-size";
+import { stripMetadataForSend } from "$lib/strip-metadata";
 import { identityStore } from "../identity/identity.svelte";
 import { getQuotableText } from "../quote-helper";
 import { safeObjectURL } from "../safe-mime";
@@ -199,7 +201,7 @@ import { clearPluginErrors } from "../plugins/plugin-errors.svelte";
 import { clearPluginConfirms } from "../plugins/confirm.svelte";
 import { clearSearchCorpus } from "../search/corpus.svelte";
 import { announceMessage } from "../announce";
-import { mentionsMe } from "../mentions";
+import { ALL_MENTION, mentionsMe } from "../mentions";
 import { appendToDmPanel, dmPanelIsShowing, mapDmPanelMessages } from "../dm-panel.svelte";
 import { clearBlocksInMemory, dmRefusedAt, loadBlocks } from "../blocks.svelte";
 import { encodeCallCard, parseCallCard, type CallCardPayload } from "../call-card";
@@ -720,8 +722,11 @@ function _replayPendingDm(peerId: string, senderDid: string): void {
  * OTHER people's names - your own lives in the profile store - so the
  * mentioned user's own client resolved their did to nothing and rendered
  * the raw did:key prefix.
+ *
+ * `@[all]` reads as "@all" whatever any peer map holds under that key.
  */
 export function resolveMentionDisplayName(did: string): string {
+  if (did === ALL_MENTION) return ALL_MENTION;
   if (did === (identityStore.did ?? "") || did === _transport.selfId()) {
     return profileStore.nickname || "You";
   }
@@ -2673,7 +2678,9 @@ async function _storeSyncBatch(
   const unannounced = await Promise.all(
     fullMessages.map(
       async (m) =>
-        (live || mentionsMe(m.content ?? "", selfIds)) &&
+        // By name only: an old @all is for whoever was there then, and a
+        // device joining or catching up would be pinged by every one.
+        (live || mentionsMe(m.content ?? "", selfIds, false)) &&
         !transportState.messages.some((x) => x.id === m.id) &&
         !(await getMessage(m.id))
     )
@@ -4037,7 +4044,7 @@ async function _handleChatMessage(
   // A new message is one more unread, never a recount of the room's whole
   // backlog; a copy of one already held is none.
   if (isNewMessage) noteUnreadArrivals(msg.roomCode, [msg]);
-  noteRoomActivity(msg.roomCode, msg.timestamp);
+  if (msg.type !== MessageType.Edit) noteRoomActivity(msg.roomCode, msg.timestamp);
 
   // DM rooms now start with "dm-" (hash-based format)
   if (isNewMessage && msg.roomCode.startsWith("dm-")) {
@@ -4706,6 +4713,7 @@ function _handleDmChatAsync(
     }
 
     const reaction = envelope.payload.reaction;
+    const edit = envelope.payload.edit;
     // Timestamp sanitization affects display only, never the sequence stored
     // in sync/read watermarks. Old envelopes may carry epoch-sized counters.
     const ts =
@@ -4725,17 +4733,19 @@ function _handleDmChatAsync(
       lamport,
       type: reaction
         ? MessageType.Reaction
-        : envelope.payload.replyTo
-          ? MessageType.Reply
-          : MessageType.Text,
+        : edit
+          ? MessageType.Edit
+          : envelope.payload.replyTo
+            ? MessageType.Reply
+            : MessageType.Text,
       // A reaction's text is only the compatibility shim for old clients.
       content: reaction ? "" : envelope.payload.text,
       // Same cap as every other receive path. This one builds the Message by
     // hand instead of going through wireToMessage, so it has to apply the
     // bound itself or a DM peer can persist a multi-megabyte "quote" per
     // message in the recipient's store.
-    replyTo: boundReplyTo(envelope.payload.replyTo),
-      reactionTo: reaction?.to,
+    replyTo: edit ? undefined : boundReplyTo(envelope.payload.replyTo),
+      reactionTo: reaction?.to ?? edit?.to,
       // Same reasoning as the bound beside it: this path builds the Message
       // by hand rather than through wireToMessage, so it applies the emoji
       // cap itself or a DM peer can store a megabyte "emoji" per reaction.
@@ -5183,6 +5193,7 @@ _transport.on("message", (peerId, data, room) => {
       case MessageType.PluginCard:
       case MessageType.PluginUpdate:
       case MessageType.CallEvent:
+      case MessageType.Edit:
         // A bare chat message is only legitimate over a room's pubsub topic
         // (room !== null). The same message type arriving over a direct
         // stream (room === null) would otherwise be stamped with whatever
@@ -5200,7 +5211,11 @@ _transport.on("message", (peerId, data, room) => {
         // async verify, which could otherwise wipe a burst they started
         // since. The channel peer is the author (rooms never forward), and
         // clearing their own dots is nothing a "stopped" frame could not do.
-        if (msg.type !== MessageType.Reaction && msg.type !== MessageType.PluginUpdate) {
+        if (
+          msg.type !== MessageType.Reaction &&
+          msg.type !== MessageType.PluginUpdate &&
+          msg.type !== MessageType.Edit
+        ) {
           const author = _peerIdToDid.get(peerId);
           // In the channel it says it was written in; a malformed tag is
           // refused by the verify below, and clearing dots harms nothing.
@@ -5881,7 +5896,10 @@ export async function sendMessage(
   // Into the channel open in the room, unless the caller names one (a
   // reaction goes where the message it reacts to is).
   const channel = _sendChannel(roomCode, options.channel);
-  const prepared = prepareOutgoingText(text);
+  // An edit is new text for a message that stays what it was: it never
+  // turns into a file.
+  const prepared =
+    options.type === MessageType.Edit ? { text, files: [] } : prepareOutgoingText(text);
   if (prepared.files.length) {
     await sendFiles(prepared.files, prepared.text, { roomCode, replyTo: options.replyTo, channel });
     return;
@@ -5937,7 +5955,8 @@ export async function sendMessage(
   applyMessageStatus(msg.id, msg.status);
 
   markRoomSeen(msg.roomCode, msg.lamport, undefined, channel).catch(() => {});
-  noteRoomActivity(msg.roomCode, msg.timestamp);
+  // Fixing a typo in an old message is not news: the room stays where it is.
+  if (msg.type !== MessageType.Edit) noteRoomActivity(msg.roomCode, msg.timestamp);
 }
 
 /**
@@ -6007,6 +6026,11 @@ export async function sendFiles(
   files = prepared.files;
   text = prepared.text;
   if (!files.length) throw new Error("Choose a file to send");
+  // Location, camera and dates out of photos and videos before they are
+  // encrypted: every file below, its preview and its stored copy, is the
+  // stripped one.
+  files = await stripMetadataForSend(files);
+  assertCurrent();
 
   const seeded: FileDescriptor[] = [];
   const sourceByInfoHash = new Map<string, File>();
@@ -6432,6 +6456,31 @@ export async function toggleReaction(
     reactionEmoji: emoji,
     reactionOp,
     channel: target?.roomCode === roomCode ? messageChannel(target) : undefined,
+  });
+}
+
+/**
+ * Give one of my messages new text (edits.ts). Sent as a signed message of
+ * its own naming the target, so it syncs, backs up and reaches offline peers
+ * the way any message does; every view shows the target with its latest
+ * edit. Same text, or none, sends nothing.
+ */
+export async function editMessage(target: Message, text: string): Promise<void> {
+  const roomCode = transportState.roomCode;
+  requireWritableRoom(roomCode);
+  if (!roomCode || target.roomCode !== roomCode) return;
+  if (!isEditable(target) || !isSelfSender(target.senderId)) return;
+  const body = text.trim();
+  if (!body || body === target.content.trim() || body.length > MAX_EDIT_LENGTH) return;
+  if (transportState.chatMode === "dm") {
+    await sendDirectMessage(body, { edit: { to: target.id } });
+    return;
+  }
+  await sendMessage(body, {
+    type: MessageType.Edit,
+    reactionTo: target.id,
+    // Into the target's channel: that page is the one that folds its edits.
+    channel: messageChannel(target),
   });
 }
 

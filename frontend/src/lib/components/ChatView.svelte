@@ -64,6 +64,8 @@
     MailX,
     EllipsisVertical,
     Ban,
+    Mic,
+    MicOff,
   } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
@@ -77,7 +79,16 @@
     DrawerTitle,
   } from "$lib/components/ui/drawer";
   import VoiceVideoCallView from "./VoiceVideoCallView.svelte";
-  import { voiceProcessing } from "$lib/transport/voice.svelte";
+  import {
+    voiceProcessing,
+    isVoiceWithheld,
+    setVoiceWithheld,
+  } from "$lib/transport/voice.svelte";
+  import {
+    canWithholdVoiceFrom,
+    voiceWithholdRow,
+    voiceWithholdTip,
+  } from "$lib/voice-withhold-menu";
   import MsgRender from "./MsgRender.svelte";
   import LocalPluginCard from "./LocalPluginCard.svelte";
   import { closeLocalCard, localPluginCards } from "$lib/plugins/local-cards.svelte";
@@ -117,6 +128,7 @@
     sendRoomTyping,
     sendFiles,
     toggleReaction,
+    editMessage,
     loadMoreMessages,
     markSeen,
     requestFileDownload,
@@ -168,6 +180,8 @@
   import { isGifUrl } from "$lib/media-url";
   import { formatReactorNames } from "$lib/reaction-names";
   import { tallyReactions, type ReactionTally } from "$lib/reaction-tally";
+  import { applyEdits, isEditable, latestEditable } from "$lib/edits";
+  import { isLegacyArchive } from "$lib/room-security/legacy-archive";
   import {
     addToPhonebook,
     dmInboxNoticeFor,
@@ -189,11 +203,14 @@
   import { mailboxPrefs } from "$lib/transport/mailbox.svelte";
   import { joinCall } from "$lib/transport/call.svelte";
   import {
+    ALL_CANDIDATE,
+    ALL_MENTION,
     buildMentionCandidates,
     filterMentionCandidates,
     mentionsMe,
     segmentDraft,
     serialize,
+    type MentionCandidate,
   } from "$lib/mentions";
   import { makeHostApi } from "$lib/plugins/host";
   import PluginIcon from "$lib/plugins/PluginIcon.svelte";
@@ -622,8 +639,22 @@
   // conversation, whatever the transport layer let through.
   // Channels the same: the page is the open channel's, and a row of another
   // channel landing mid-switch does not render in this one.
+  // Each message with its author's latest edit (edits.ts). A message that
+  // was not edited is the same object it was, so its row is left alone.
+  let lastEdited: Map<string, Message> | undefined;
+  const editedMessages = $derived.by(() => {
+    const { shown, byTarget } = applyEdits(
+      messages,
+      // My rows can be filed under my peerId (sent while the binding was
+      // unknown); they are mine all the same.
+      (senderId) => (isSelfSender(senderId) ? selfId() : senderDid(senderId) || senderId),
+      lastEdited
+    );
+    lastEdited = byTarget;
+    return shown;
+  });
   const visibleMessages = $derived(
-    messages.filter(
+    editedMessages.filter(
       (m) =>
         RENDERABLE_TYPES.has(m.type) &&
         m.roomCode === roomCode &&
@@ -638,6 +669,7 @@
     untrack(() => {
       replyTargetId = null;
       messageMenu = null;
+      editingId = null;
     });
   });
 
@@ -1154,13 +1186,16 @@
     }
   }
 
+  /** `@all` is for rooms; in a DM the one other person is pinged anyway. */
+  const draftOptions = $derived({ all: !roomCode.startsWith("dm-") });
+
   /**
    * What the composer highlights. It runs the same tokenizer the wire
    * serializer uses, so the chips mark exactly the text that will ship as a
-   * signed @[did] token - a hand-typed @Name stays plain, and breaking a
-   * picked name un-highlights it immediately.
+   * signed @[did] token - a hand-typed @Name stays plain (`@all` aside), and
+   * breaking a picked name un-highlights it immediately.
    */
-  const draftSegments = $derived(segmentDraft(draft, draftMentionMap));
+  const draftSegments = $derived(segmentDraft(draft, draftMentionMap, draftOptions));
 
   /**
    * `roomUsers` is DID-keyed and seeded on join from the persisted participant
@@ -1168,15 +1203,19 @@
    * member is still mentionable by name. The selection rules live in
    * `mentions.ts` because they are testable there and this file is not.
    */
-  const mentionCandidates = $derived(
-    buildMentionCandidates({
+  const mentionCandidates = $derived([
+    ...(draftOptions.all ? [ALL_CANDIDATE] : []),
+    // A member who calls themselves "all" would share a name with everyone:
+    // picked, the draft could not tell the two apart. Where @all is offered
+    // they are not.
+    ...buildMentionCandidates({
       roomUsers,
       peers,
       toDid: senderDid,
       nameOf: (id) => peerNames.get(id),
       selfIds: [identityStore.did ?? "", selfId(), myPeerId()],
-    }),
-  );
+    }).filter((c) => !draftOptions.all || c.name !== ALL_MENTION),
+  ]);
 
   const filteredMembersForMention = $derived.by(() => {
     if (!mentionPopupOpen) return [];
@@ -1204,13 +1243,16 @@
     mentionPopupOpen = true;
   }
 
-  function selectMentionMember(member: { did: string; name: string }) {
+  function selectMentionMember(member: MentionCandidate) {
     if (!textareaEl) return;
     const cursor = textareaEl.selectionStart;
     const beforeText = draft.slice(0, cursor);
     const at = beforeText.lastIndexOf("@");
     draft = `${draft.slice(0, at)}@${member.name} ${draft.slice(cursor)}`;
-    draftMentionMap.set(member.name, member.did);
+    // A typed @all already counts; a member named "all" picked earlier must
+    // not take this one over.
+    if (member.all) draftMentionMap.delete(ALL_MENTION);
+    else draftMentionMap.set(member.name, member.did);
     mentionPopupOpen = false;
     mentionPrefix = "";
     requestAnimationFrame(() => {
@@ -1243,7 +1285,8 @@
   }
 
   function messageIsMentioningMe(msg: Message): boolean {
-    return mentionsMe(msg.content ?? "", [selfId(), myPeerId()]);
+    // Your own @all pings the others, not you.
+    return mentionsMe(msg.content ?? "", [selfId(), myPeerId()], !isSelfSender(msg.senderId));
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -1260,9 +1303,106 @@
       clearStagedFiles();
       return;
     }
+    // Up in an empty composer edits my last message, as in Discord.
+    if (
+      e.key === "ArrowUp" &&
+      !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+      draft === "" &&
+      stagedFiles.length === 0 &&
+      !isLegacyArchive(roomCode)
+    ) {
+      const mine = latestEditable(visibleMessages, isSelfSender);
+      if (mine) {
+        e.preventDefault();
+        startEdit(mine);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
+    }
+  }
+
+  // ── Editing one of my messages, in place ─────────────────────────────────
+  let editingId = $state<string | null>(null);
+  let editDraft = $state("");
+  /** Names in the text being edited, back to the DIDs they stand for. */
+  let editMentions = new Map<string, string>();
+  let editEl = $state<HTMLTextAreaElement | null>(null);
+
+  function startEdit(msg: Message) {
+    if (!isEditable(msg) || !isSelfSender(msg.senderId)) return;
+    // Mentions are @[did] tokens on the wire; the editor shows the names,
+    // and each goes back to its token on save.
+    // A name that stands for two people (two "Alex", or two names nobody
+    // knows) stays as its token: turned into a name and back, both would
+    // come out as the same person.
+    const tokens = [...(msg.content ?? "").matchAll(/@\[([^\[\]]+)\]/g)].map((m) => m[1]);
+    const nameOf = new Map(tokens.map((did) => [did, resolveMentionDisplayName(did)]));
+    const didsByName = new Map<string, Set<string>>();
+    for (const [did, name] of nameOf) {
+      if (!didsByName.has(name)) didsByName.set(name, new Set());
+      didsByName.get(name)!.add(did);
+    }
+    editMentions = new Map();
+    editDraft = (msg.content ?? "").replace(/@\[([^\[\]]+)\]/g, (token, did: string) => {
+      const name = nameOf.get(did)!;
+      if (didsByName.get(name)!.size > 1) return token;
+      editMentions.set(name, did);
+      return `@${name}`;
+    });
+    editingId = msg.id;
+    messageMenu = null;
+    // Mounted first when it is out of the window (scrolled up in history).
+    const index = visibleMessages.findIndex((m) => m.id === msg.id);
+    if (index !== -1 && (index < range.from || index >= range.to)) {
+      autoScroll = false;
+      chatWindow = around(visibleMessages, index);
+    }
+    void tick().then(() =>
+      requestAnimationFrame(() => {
+        document.getElementById(`msg-${msg.id}`)?.scrollIntoView({ block: "nearest" });
+        if (!editEl) return;
+        editEl.focus();
+        editEl.selectionStart = editEl.selectionEnd = editEl.value.length;
+        sizeEditor();
+      })
+    );
+  }
+
+  function stopEdit() {
+    editingId = null;
+    editDraft = "";
+    requestAnimationFrame(() => textareaEl?.focus());
+  }
+
+  async function saveEdit() {
+    const target = editingId ? messageById.get(editingId) : null;
+    const text = serialize(editDraft, editMentions).trim();
+    stopEdit();
+    if (!target || !text || text === (target.content ?? "").trim()) return;
+    try {
+      await editMessage(target, text);
+    } catch (err) {
+      sendError = err instanceof Error ? err.message : "Could not save the edit";
+    }
+  }
+
+  function sizeEditor() {
+    if (!editEl) return;
+    editEl.style.height = "auto";
+    editEl.style.height = `${Math.min(editEl.scrollHeight, 320)}px`;
+  }
+
+  function handleEditKeydown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.isComposing) {
+      e.preventDefault();
+      stopEdit();
+    } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void saveEdit();
     }
   }
 
@@ -1342,7 +1482,7 @@
     }
 
     // Mentions ride the wire as signed @[did] tokens; the input kept names.
-    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap);
+    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap, draftOptions);
 
     if (stagedFiles.length > 0) {
       const sendToken = beginSendingPreview(stagedFiles, wireText);
@@ -1558,7 +1698,7 @@
   const pinnedEntries = $derived(
     [...pinnedIds].reverse().map((id) => ({
       id,
-      msg: messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
+      msg: messageById.get(id) ?? messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
     }))
   );
 
@@ -2502,6 +2642,15 @@
     await removeFromPhonebook(peerId);
     await refreshPhonebook();
     closeUserMenu();
+  }
+
+  /**
+   * Send this author none of your voice, or send it again: the call tile's
+   * toggle and its list, so it holds for the next call too.
+   */
+  function setVoiceWithheldFromMenu(did: string, withheld: boolean): void {
+    closeUserMenu();
+    setVoiceWithheld(did, withheld);
   }
 
   /** Soft block from the author menu: local, and undone the same way. */
@@ -3478,7 +3627,7 @@
         {#if visibleMessages.length === 0}
           <div class="flex h-full items-center justify-center py-20">
             <p class="select-none text-sm text-muted-foreground italic">
-              No messages yet. Say something!
+              No messages yet.
             </p>
           </div>
         {:else}
@@ -3703,6 +3852,7 @@
                   <MsgRender
                     {msg}
                     {isOwn}
+                    editor={editingId === msg.id ? messageEditor : undefined}
                     {fileTransfers}
                     onRequestFileDownload={requestFileDownload}
                     showReceipt={receiptIds.has(msg.id)}
@@ -4183,7 +4333,7 @@
         />
         {#if sendError}
           <p role="alert" class="mb-1 rounded border border-destructive/30 bg-background px-2 py-1 text-xs text-destructive">{sendError}</p>
-        {:else if serialize(draft, draftMentionMap).length > MAX_CHAT_CONTENT_LENGTH}
+        {:else if serialize(draft, draftMentionMap, draftOptions).length > MAX_CHAT_CONTENT_LENGTH}
           <p role="status" class="px-2 py-1 text-xs text-muted-foreground">This long message will be sent as message.txt.</p>
         {/if}
         {#if commandHint}
@@ -4231,7 +4381,11 @@
                 >
                   <span class="text-muted-foreground">@</span>
                   <span class="truncate">{member.name}</span>
-                  {#if !member.online}
+                  {#if member.all}
+                    <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                      everyone
+                    </span>
+                  {:else if !member.online}
                     <!-- Say so rather than hiding them: mentioning an away member
                          is the point, and a silent list looks like a bug. -->
                     <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">
@@ -4355,6 +4509,26 @@
   onSelectFile={handleGifFileSelect}
 />
 
+{#snippet messageEditor()}
+  <!-- In place of the message's text while I edit it. Keys stop here, so the
+       row's own shortcuts and the composer's never see them. -->
+  <div class="py-0.5" role="presentation" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()}>
+    <textarea
+      bind:this={editEl}
+      bind:value={editDraft}
+      rows="1"
+      aria-label="Edit message"
+      class="block w-full resize-none rounded-md bg-muted px-2.5 py-1.5 text-(length:--chat-font-size) leading-normal text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      oninput={sizeEditor}
+      onkeydown={handleEditKeydown}
+    ></textarea>
+    <div class="mt-1 text-xs text-muted-foreground">
+      escape to <button type="button" class="cursor-pointer text-primary hover:underline" onclick={stopEdit}>cancel</button>
+      · enter to <button type="button" class="cursor-pointer text-primary hover:underline" onclick={() => void saveEdit()}>save</button>
+    </div>
+  </div>
+{/snippet}
+
 {#if messageMenu}
   {@const msg = messageMenu.msg}
   <MessageContextMenu
@@ -4364,6 +4538,9 @@
     actions={[
       ...(getCopyableMessageText(msg) ? [{ label: "Copy", icon: Copy, run: () => { void copyMessage(msg); } }] : []),
       { label: "Reply", icon: Reply, run: () => startReply(msg) },
+      ...(!isLegacyArchive(roomCode) && isEditable(msg) && isSelfSender(msg.senderId)
+        ? [{ label: "Edit", icon: Pencil, run: () => startEdit(msg) }]
+        : []),
       { label: "Add reaction", icon: Smile, run: (trigger: HTMLElement) => {
         const row = messageMenu?.row;
         openReactionPicker(msg.id, trigger);
@@ -4474,6 +4651,31 @@
           <UserRoundMinus />
           Remove from phonebook
         </button>
+      {/if}
+    {/if}
+    {#if !userMenu.own}
+      <!-- The call tile's toggle, reachable outside a call (voice-withhold-menu). -->
+      {@const authorDid = senderDid(userMenu.senderId)}
+      {@const withhold = voiceWithholdRow(
+        isVoiceWithheld(authorDid),
+        canWithholdVoiceFrom(authorDid, selfId())
+      )}
+      {#if withhold}
+        {@const withheld = withhold.action === "send-voice"}
+        <Tip side="right" text={voiceWithholdTip(withheld)}>
+          {#snippet children(props)}
+            <button
+              {...props}
+              type="button"
+              role="menuitem"
+              class={MENU_ITEM}
+              onclick={() => setVoiceWithheldFromMenu(authorDid, !withheld)}
+            >
+              {#if withheld}<Mic />{:else}<MicOff />{/if}
+              {withhold.label}
+            </button>
+          {/snippet}
+        </Tip>
       {/if}
     {/if}
     {#if !userMenu.own && senderDid(userMenu.senderId).startsWith("did:")}

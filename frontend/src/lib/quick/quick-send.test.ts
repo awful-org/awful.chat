@@ -57,6 +57,8 @@ afterEach(() => { qs.stopQuickSend(); vi.unstubAllGlobals(); });
 async function start() {
   await qs.startQuickSend(SECRET); t.members.add("friend"); t.emit("roomPeers", ROOM, ["friend"]);
 }
+/** Metadata stripping runs first; wait until the file reaches encryption. */
+const seeding = () => vi.waitFor(() => expect(f.seedEncryptedFiles).toHaveBeenCalled());
 function sent() { return t.sendRoom.mock.calls.map(([, room, data]) => ({ room, msg: JSON.parse(new TextDecoder().decode(data)) })); }
 
 describe("protected quick send", () => {
@@ -71,6 +73,7 @@ describe("protected quick send", () => {
     await start(); let finish!: (files: typeof FILE[]) => void;
     f.seedEncryptedFiles.mockImplementationOnce(() => new Promise(r => { finish = r; }));
     const pending = qs.offerFiles([new File(["secret"], "private.txt")]);
+    await seeding();
     expect(qs.quickSend.preparing).toEqual([
       { id: expect.any(Number), filename: "private.txt", size: 6, phase: "encrypting", progress: 0 },
     ]);
@@ -89,6 +92,7 @@ describe("protected quick send", () => {
     }));
     const source = new File(["secret"], "private.txt");
     const pending = qs.offerFiles([source]);
+    await seeding();
     report(source, "encrypting", 0.5);
     expect(qs.quickSend.preparing[0]).toMatchObject({ phase: "encrypting", progress: 1 / 6 });
     report(source, "hashing", 0.5);
@@ -218,10 +222,16 @@ describe("protected quick send", () => {
     const pending = qs.startQuickSend(SECRET); qs.stopQuickSend(); finish(); await pending;
     expect(t.joinSecureRoom).not.toHaveBeenCalled(); expect(qs.quickSend.status).toBe("idle");
   });
+  it("stopping before encryption starts seeds nothing", async () => {
+    await start();
+    const pending = qs.offerFiles([new File(["secret"], "private.txt")]); qs.stopQuickSend(); await pending;
+    expect(f.seedEncryptedFiles).not.toHaveBeenCalled();
+  });
   it("deletes retained ciphertext and discards a late encryption result", async () => {
     await start(); let finish!: (files: typeof FILE[]) => void;
     f.seedEncryptedFiles.mockImplementationOnce(() => new Promise(r => { finish = r; }));
-    const pending = qs.offerFiles([new File(["secret"], "private.txt")]); qs.stopQuickSend(); finish([FILE]); await pending;
+    const pending = qs.offerFiles([new File(["secret"], "private.txt")]); await seeding();
+    qs.stopQuickSend(); finish([FILE]); await pending;
     const { removeCiphertext } = await import("$lib/transport/file/ciphertext-store");
     expect(removeCiphertext).toHaveBeenCalledWith(HASH); expect(qs.quickSend.offered).toEqual([]);
   });

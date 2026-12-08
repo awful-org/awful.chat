@@ -98,7 +98,7 @@ vi.mock("./transmission.svelte", () => ({ initTransmission() {}, _sendWatchPrese
 vi.mock("./call.svelte", () => ({ leaveCall: vi.fn(), _sendCallPresence() {}, _sendCallState() {} }));
 vi.mock("./file/webtorrent", () => ({
   WebTorrentFileTransport: class {
-    on() {} setLocalFileLookup() {} setSignalSender() {} resetTransfers() {} onPeerDisconnect() {}
+    on() {} setLocalFileLookup() {} setWithheldFiles() {} setSignalSender() {} resetTransfers() {} onPeerDisconnect() {}
     onPeerConnect() {} registerSeeder() {} ensureDownload() {}
   },
 }));
