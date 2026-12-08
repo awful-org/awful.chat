@@ -13,6 +13,8 @@
  * the stage, so this module stays free of transport, Svelte and the DOM.
  */
 
+import { voiceWithholdRow } from "./voice-withhold-menu";
+
 export type TileMenuKind = "camera" | "screen" | "transmission" | "plugin";
 
 /** Icon keys the stage maps to lucide components. */
@@ -459,22 +461,15 @@ export function buildTileMenu(s: TileMenuState): TileMenuRow[] {
     );
     // The other direction: what THEY hear from you. Not a mute of your mic -
     // everyone else still hears you; this one person gets nothing at all.
-    if (s.voiceWithheld || s.canWithholdVoice) {
-      tail.push(
-        s.voiceWithheld
-          ? {
-              type: "item",
-              label: "Send my voice again",
-              icon: "mic",
-              action: { kind: "send-voice" },
-            }
-          : {
-              type: "item",
-              label: "Don't send my voice",
-              icon: "mic-off",
-              action: { kind: "withhold-voice" },
-            }
-      );
+    // The same row the member list and the chat offer (voice-withhold-menu).
+    const withhold = voiceWithholdRow(s.voiceWithheld, s.canWithholdVoice);
+    if (withhold) {
+      tail.push({
+        type: "item",
+        label: withhold.label,
+        icon: withhold.icon,
+        action: { kind: withhold.action },
+      });
     }
   } else {
     tail.push(...shareAudioRows(s));

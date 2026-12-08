@@ -64,6 +64,8 @@
     MailX,
     EllipsisVertical,
     Ban,
+    Mic,
+    MicOff,
   } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
@@ -77,7 +79,16 @@
     DrawerTitle,
   } from "$lib/components/ui/drawer";
   import VoiceVideoCallView from "./VoiceVideoCallView.svelte";
-  import { voiceProcessing } from "$lib/transport/voice.svelte";
+  import {
+    voiceProcessing,
+    isVoiceWithheld,
+    setVoiceWithheld,
+  } from "$lib/transport/voice.svelte";
+  import {
+    canWithholdVoiceFrom,
+    voiceWithholdRow,
+    voiceWithholdTip,
+  } from "$lib/voice-withhold-menu";
   import MsgRender from "./MsgRender.svelte";
   import LocalPluginCard from "./LocalPluginCard.svelte";
   import { closeLocalCard, localPluginCards } from "$lib/plugins/local-cards.svelte";
@@ -2633,6 +2644,15 @@
     closeUserMenu();
   }
 
+  /**
+   * Send this author none of your voice, or send it again: the call tile's
+   * toggle and its list, so it holds for the next call too.
+   */
+  function setVoiceWithheldFromMenu(did: string, withheld: boolean): void {
+    closeUserMenu();
+    setVoiceWithheld(did, withheld);
+  }
+
   /** Soft block from the author menu: local, and undone the same way. */
   async function toggleBlockFromMenu(senderId: string): Promise<void> {
     const did = senderDid(senderId);
@@ -4631,6 +4651,31 @@
           <UserRoundMinus />
           Remove from phonebook
         </button>
+      {/if}
+    {/if}
+    {#if !userMenu.own}
+      <!-- The call tile's toggle, reachable outside a call (voice-withhold-menu). -->
+      {@const authorDid = senderDid(userMenu.senderId)}
+      {@const withhold = voiceWithholdRow(
+        isVoiceWithheld(authorDid),
+        canWithholdVoiceFrom(authorDid, selfId())
+      )}
+      {#if withhold}
+        {@const withheld = withhold.action === "send-voice"}
+        <Tip side="right" text={voiceWithholdTip(withheld)}>
+          {#snippet children(props)}
+            <button
+              {...props}
+              type="button"
+              role="menuitem"
+              class={MENU_ITEM}
+              onclick={() => setVoiceWithheldFromMenu(authorDid, !withheld)}
+            >
+              {#if withheld}<Mic />{:else}<MicOff />{/if}
+              {withhold.label}
+            </button>
+          {/snippet}
+        </Tip>
       {/if}
     {/if}
     {#if !userMenu.own && senderDid(userMenu.senderId).startsWith("did:")}

@@ -68,6 +68,7 @@
     Copy,
     Hash,
     MessageCircle,
+    Mic,
     MicOff,
     HeadphoneOff,
     Monitor,
@@ -99,6 +100,8 @@
   import UserProfileCard from "./UserProfileCard.svelte";
   import { isBlockedDid } from "$lib/blocks.svelte";
   import { isInPhonebook } from "$lib/transport/dm.svelte";
+  import { isVoiceWithheld, setVoiceWithheld } from "$lib/transport/voice.svelte";
+  import { canWithholdVoiceFrom, voiceWithholdRow } from "$lib/voice-withhold-menu";
   import CallStatus from "./CallStatus.svelte";
   import { transportState, peerIdToDid, selfId } from "$lib/transport/transport.svelte";
   import {
@@ -767,6 +770,26 @@
     return roomNotifyMode?.(code) === "muted";
   }
 
+  /**
+   * The call tile's "Don't send my voice" toggle for this person, as the
+   * member list and the chat offer it (voice-withhold-menu): none for a peer
+   * whose identity is not known yet.
+   */
+  function voiceItems(peerId: string): MenuItem[] {
+    const did = peerIdToDid(peerId) || peerId;
+    const row = voiceWithholdRow(isVoiceWithheld(did), canWithholdVoiceFrom(did, selfId()));
+    if (!row) return [];
+    const withhold = row.action === "withhold-voice";
+    return [
+      {
+        id: row.action,
+        label: row.label,
+        icon: withhold ? MicOff : Mic,
+        run: () => setVoiceWithheld(did, withhold),
+      },
+    ];
+  }
+
   function itemsFor(t: MenuTarget): MenuItem[] {
     if (t.kind === "room") {
       const code = t.code;
@@ -833,6 +856,7 @@
               run: () => onRemoveFromPhonebook(t.peerId),
             }
           : { id: "add", label: "Add to phonebook", icon: User, run: () => onAddToPhonebook(t.peerId) },
+        ...voiceItems(t.peerId),
         blocked
           ? { id: "unblock", label: "Unblock", icon: CircleCheck, run: () => onSetBlocked(did, false) }
           : { id: "block", label: "Block", icon: Ban, destructive: true, run: () => onSetBlocked(did, true, t.name) },
@@ -848,7 +872,7 @@
             blocked: !!entry?.blocked,
             inPhonebook: !!entry?.inPhonebook,
           });
-      return actions.map((a): MenuItem => {
+      const items = actions.map((a): MenuItem => {
         switch (a.type) {
           case "add":
             return { id: a.type, label: "Add to phonebook", icon: User, run: () => onAddToPhonebook(a.peerId) };
@@ -875,6 +899,11 @@
             };
         }
       });
+      // A DM can turn into a call: the voice toggle sits where it does in
+      // the person menu, just above Block.
+      const at = items.findIndex((i) => i.id === "block" || i.id === "unblock");
+      items.splice(at === -1 ? items.length : at, 0, ...voiceItems(t.peerId));
+      return items;
     }
     const ch = channels;
     if (!ch) return [];
