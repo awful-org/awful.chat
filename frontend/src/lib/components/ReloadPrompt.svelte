@@ -60,12 +60,21 @@
   let updating = $state(false);
   let updateError = $state(false);
   async function update() {
+    if (watcher?.needsReload()) {
+      updating = true;
+      location.reload();
+      return;
+    }
     if (!watcher?.isCurrent()) {
       watcher?.refresh();
       return;
     }
     updating = true;
     updateError = false;
+    // The page reloads itself once the new worker controls it. The plugin's
+    // own reload is attached only when its "waiting" event fired, and the
+    // build check above decides instead, so it is not there to rely on.
+    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
     try {
       await updateServiceWorker();
     } catch {

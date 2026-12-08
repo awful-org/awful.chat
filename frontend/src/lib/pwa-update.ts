@@ -37,6 +37,12 @@ export function workerBuildId(
  * Compare to this page's compiled identity, NOT the old controlling worker.
  * Unknown/legacy workers deliberately retain the old prompt behavior: hiding
  * them would strand genuine upgrades. No automatic activation is performed.
+ *
+ * The other way to be out of date: a newer worker took control of this page
+ * while it was open, because another tab accepted the update. Nothing waits
+ * any more, but this page still runs the old build, so it is offered a plain
+ * reload (needsReload). Only a change of controller counts, never the first
+ * claim of a page that had none, and only a known, different build.
  */
 export function watchPwaUpdate(
   registration: ServiceWorkerRegistration,
@@ -51,6 +57,11 @@ export function watchPwaUpdate(
   let offered: ServiceWorker | null = null;
   let dismissed: ServiceWorker | null = null;
   const workers = new Set<ServiceWorker>();
+  // A newer controller than this page: offered a plain reload.
+  let stale = false;
+  let staleDismissed = false;
+  let controlled = !!container.controller;
+  let controllerCheck: AbortController | undefined;
 
   const observe = (worker: ServiceWorker | null) => {
     if (!worker || workers.has(worker)) return;
@@ -67,7 +78,7 @@ export function watchPwaUpdate(
     observe(registration.waiting);
     const waiting = registration.waiting;
     offered = null;
-    show(false);
+    show(stale && !staleDismissed);
     if (!waiting || waiting.state !== "installed" || waiting === dismissed) return;
     const controller = new AbortController();
     pending = controller;
@@ -81,8 +92,30 @@ export function watchPwaUpdate(
     });
   }
 
+  function isCurrent() {
+    return !!offered && registration.waiting === offered && offered.state === "installed";
+  }
+
+  function controllerChanged() {
+    const was = controlled;
+    const controller = container.controller;
+    controlled = !!controller;
+    refresh();
+    controllerCheck?.abort();
+    controllerCheck = undefined;
+    if (!was || !controller || !runningBuildId || disposed) return;
+    const check = new AbortController();
+    controllerCheck = check;
+    void query(controller, check.signal).catch(() => null).then((id) => {
+      if (disposed || check.signal.aborted || container.controller !== controller) return;
+      if (!id || id === runningBuildId) return;
+      stale = true;
+      if (!staleDismissed) show(true);
+    });
+  }
+
   registration.addEventListener("updatefound", refresh);
-  container.addEventListener("controllerchange", refresh);
+  container.addEventListener("controllerchange", controllerChanged);
   const poll = setInterval(() => {
     if (navigator.onLine) void registration.update().catch(() => {});
   }, 60 * 60 * 1000);
@@ -92,21 +125,25 @@ export function watchPwaUpdate(
     refresh,
     dismiss() {
       dismissed = registration.waiting;
+      if (stale) staleDismissed = true;
       ++generation;
       pending?.abort();
       offered = null;
       show(false);
     },
-    isCurrent() {
-      return !!offered && registration.waiting === offered && offered.state === "installed";
+    isCurrent,
+    /** A newer build controls this page already: a reload is the update. */
+    needsReload() {
+      return stale && !isCurrent();
     },
     dispose() {
       disposed = true;
       ++generation;
       pending?.abort();
+      controllerCheck?.abort();
       clearInterval(poll);
       registration.removeEventListener("updatefound", refresh);
-      container.removeEventListener("controllerchange", refresh);
+      container.removeEventListener("controllerchange", controllerChanged);
       for (const worker of workers) worker.removeEventListener("statechange", refresh);
       workers.clear();
     },

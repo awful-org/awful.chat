@@ -154,6 +154,116 @@ describe("update prompt build gating", () => {
   });
 });
 
+describe("a newer worker took control of this page", () => {
+  // Another tab accepted the update: the old controller is replaced and
+  // nothing waits, but this page still runs its own build.
+  function controlled(newControllerId: string | null, running = "current") {
+    const old = new Worker();
+    const registration = Object.assign(new EventTarget(), {
+      waiting: null as Worker | null,
+      installing: null as Worker | null,
+      update: vi.fn().mockResolvedValue(undefined),
+    });
+    const container = Object.assign(new EventTarget(), { controller: old as Worker | null });
+    const show = vi.fn();
+    const query = vi.fn().mockResolvedValue(newControllerId);
+    const watcher = watchPwaUpdate(
+      registration as unknown as ServiceWorkerRegistration,
+      running, show, container as unknown as ServiceWorkerContainer, query,
+    );
+    const takeOver = () => {
+      container.controller = new Worker();
+      container.dispatchEvent(new Event("controllerchange"));
+    };
+    return { registration, container, show, query, watcher, takeOver };
+  }
+
+  it("offers a reload when the new controller runs another build", async () => {
+    const { show, watcher, takeOver } = controlled("new");
+    await settle();
+    expect(show).not.toHaveBeenCalledWith(true);
+    takeOver();
+    await settle();
+    expect(show).toHaveBeenLastCalledWith(true);
+    expect(watcher.needsReload()).toBe(true);
+    expect(watcher.isCurrent()).toBe(false);
+    watcher.dispose();
+  });
+
+  it.each([["current"], [null], [""]])(
+    "stays quiet when the new controller is this build or unknown (%s)",
+    async (id) => {
+      const { show, watcher, takeOver } = controlled(id);
+      takeOver();
+      await settle();
+      expect(show).not.toHaveBeenCalledWith(true);
+      expect(watcher.needsReload()).toBe(false);
+      watcher.dispose();
+    },
+  );
+
+  it("stays quiet when this page does not know its own build", async () => {
+    const { show, query, watcher, takeOver } = controlled("new", "");
+    takeOver();
+    await settle();
+    expect(query).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalledWith(true);
+    watcher.dispose();
+  });
+
+  it("ignores the first claim of a page that had no controller", async () => {
+    const { container, show, query, watcher } = controlled("new");
+    container.controller = null;
+    container.dispatchEvent(new Event("controllerchange"));
+    container.controller = new Worker();
+    container.dispatchEvent(new Event("controllerchange"));
+    await settle();
+    expect(query).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalledWith(true);
+    watcher.dispose();
+  });
+
+  it("keeps the offer through later checks until dismissed", async () => {
+    const { show, watcher, takeOver } = controlled("new");
+    takeOver();
+    await settle();
+    watcher.refresh();
+    expect(show).toHaveBeenLastCalledWith(true);
+    watcher.dismiss();
+    expect(show).toHaveBeenLastCalledWith(false);
+    watcher.refresh();
+    expect(show).toHaveBeenLastCalledWith(false);
+    watcher.dispose();
+  });
+
+  it("prefers a waiting worker of another build over a plain reload", async () => {
+    const { registration, show, query, watcher, takeOver } = controlled("new");
+    takeOver();
+    await settle();
+    query.mockResolvedValue("newer");
+    registration.waiting = new Worker();
+    registration.dispatchEvent(new Event("updatefound"));
+    await settle();
+    expect(show).toHaveBeenLastCalledWith(true);
+    expect(watcher.isCurrent()).toBe(true);
+    expect(watcher.needsReload()).toBe(false);
+    watcher.dispose();
+  });
+
+  it("ignores a late answer about a controller already replaced", async () => {
+    const { show, query, watcher, takeOver } = controlled("new");
+    let reply!: (id: string) => void;
+    query.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
+    takeOver();
+    query.mockResolvedValueOnce("current");
+    takeOver();
+    reply("new");
+    await settle();
+    expect(show).not.toHaveBeenCalledWith(true);
+    watcher.dispose();
+  });
+});
+
 describe("worker build handshake", () => {
   function channel() {
     const port1 = { onmessage: null as ((event: { data: unknown }) => void) | null,
