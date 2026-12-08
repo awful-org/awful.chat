@@ -1037,6 +1037,23 @@
               </button>
                 {/snippet}
               </LazyTip>
+            {:else if transfer?.blobURL && file.mimeType.startsWith("audio/")}
+              <!-- Here, audio gets only the player below; other files get a
+                   Download link there. Keeping a copy stays in the corner it
+                   had before the bytes came in. -->
+              <LazyTip text="Download">
+                {#snippet children(props)}
+              <a
+                {...props}
+                href={transfer.blobURL}
+                download={file.filename}
+                class="inline-flex size-7 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:text-foreground"
+                aria-label={`Download ${file.filename}`}
+              >
+                <Download class="size-3.5" />
+              </a>
+                {/snippet}
+              </LazyTip>
             {/if}
           </div>
 
