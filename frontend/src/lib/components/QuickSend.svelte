@@ -381,9 +381,10 @@
         {#if quickSend.status === "ready"}
           <!-- Baseline, not center: centered boxes only line up the ink in
                fonts with balanced line metrics, and the mono fallback differs
-               per platform. The nudge puts the icon's ink on the baseline. -->
+               per platform. At 12px the icon is as tall as the letters; the
+               1px nudge puts its ink, not its box, on the baseline. -->
           <span class="text-xs text-muted-foreground flex items-baseline gap-1.5">
-            <Users class="size-3.5 shrink-0 relative top-0.5" />
+            <Users class="size-3 shrink-0 relative top-px" />
             {peopleText}{quickSend.heardMode === "once" ? " · one-time link" : ""}
           </span>
         {/if}
