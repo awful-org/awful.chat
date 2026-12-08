@@ -7,6 +7,7 @@ const sent: Array<{ peerId: string; infoHash: string }> = [];
 const peerIdToDid = new Map<string, string>();
 
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   attachmentEpoch: () => epoch,
   getSeedableFiles: async () => { reads++; return pendingRead ? pendingRead : seedable; },
   getRoomParticipants: async (roomCode: string) => participants[roomCode] ?? [],

@@ -37,9 +37,10 @@ vi.mock("./transmission.svelte", () => ({ initTransmission() {} }));
 vi.mock("./call.svelte", () => ({ leaveCall: vi.fn() }));
 vi.mock("./mailbox.svelte", () => ({ mailboxPrefs: { enabled: true } }));
 vi.mock("./file/webtorrent", () => ({ WebTorrentFileTransport: class {
-  on() {} setLocalFileLookup() {} setSignalSender() {} resetTransfers() {} onPeerDisconnect() {}
+  on() {} setLocalFileLookup() {} setWithheldFiles() {} setSignalSender() {} resetTransfers() {} onPeerDisconnect() {}
 } }));
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   getOwnProfile: s.profile,
   getPeerProfile: async () => undefined, putPeerProfile: async () => {},
   updateParticipantLastSeen: async () => {}, addRoomParticipants: async () => {},

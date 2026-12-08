@@ -2603,6 +2603,8 @@ export async function getSeedableFiles(): Promise<
   });
   for (const a of opened) {
     if (!rowsWithBytes.has(a.id) && !a.encryption) continue;
+    // Stop sharing: not announced to anyone.
+    if (a.withheld) continue;
     if (a.encryption && !rowsWithBytes.has(a.id)) {
       const { readCiphertext } = await import("./transport/file/ciphertext-store");
       if (!await readCiphertext(a.infoHash).catch(() => null)) continue;
@@ -2622,6 +2624,61 @@ export async function getSeedableFiles(): Promise<
     }
   }
   return out;
+}
+
+/**
+ * The files this device holds but does not share (Attachment.withheld), read
+ * once a session: the file transport must know them before it serves or
+ * announces anything. One metadata pass, the file bytes left sealed.
+ */
+export async function getWithheldFileHashes(): Promise<Set<string>> {
+  const database = await getDB();
+  const rows: Attachment[] = [];
+  let cursor = await database.transaction("attachments").store.openCursor();
+  while (cursor) {
+    const { data: _d, ...meta } = cursor.value as Attachment & { _encBytes?: unknown };
+    delete (meta as { _encBytes?: unknown })._encBytes;
+    rows.push(meta as Attachment);
+    cursor = await cursor.continue();
+  }
+  const opened = await _openAllHealing<Attachment>("attachments", rows, { skipBytes: true });
+  return new Set(opened.filter((a) => a.withheld).map((a) => a.infoHash));
+}
+
+/**
+ * Stop sharing a file from this device, or share it again: every row that
+ * names it, since one file can sit in several messages. Open, re-seal, write,
+ * as updateAttachmentStatus does: the row is authenticated as a whole.
+ */
+export async function setAttachmentsWithheld(
+  infoHash: string,
+  withheld: boolean,
+  guard: WriteGuard = captureWriteGuard(),
+): Promise<void> {
+  guard();
+  const database = await getDB();
+  const raw = await database.getAllFromIndex("attachments", "byInfoHash", await blindValue(infoHash));
+  for (const { id } of raw) {
+    // A status written while this one sealed (status is a clear field) is
+    // read again and kept, never overwritten with the older one.
+    for (let tries = 0; tries < 3; tries += 1) {
+      const attachment = await _openHealing<Attachment>("attachments", await database.get("attachments", id));
+      guard();
+      if (!attachment || !!attachment.withheld === withheld) break;
+      const { withheld: _w, ...rest } = attachment;
+      const sealed = await _seal("attachments", withheld ? { ...rest, withheld: true } : rest);
+      let stale = false;
+      await guardedCommit(database, "attachments", guard, async tx => {
+        const fresh = await tx.store.get(id) as { status: AttachmentStatus } | undefined;
+        // Deleted (room wipe) while sealing: do not bring it back.
+        if (!fresh) return;
+        if (fresh.status !== attachment.status) { stale = true; return; }
+        await tx.store.put(sealed);
+      });
+      if (!stale) break;
+    }
+  }
+  _attachmentEpoch += 1;
 }
 
 export async function putAttachment(attachment: Attachment, guard: WriteGuard = captureWriteGuard()): Promise<void> {

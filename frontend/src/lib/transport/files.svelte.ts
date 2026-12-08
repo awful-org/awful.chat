@@ -6,7 +6,9 @@ import {
   getAttachmentsWithData,
   getRoomParticipants,
   getSeedableFiles,
+  getWithheldFileHashes,
   putAttachment,
+  setAttachmentsWithheld,
   updateAttachmentStatus,
   updateAttachmentData,
 } from "$lib/storage";
@@ -42,6 +44,85 @@ function fileOperationGuard(): () => void {
   return () => {
     if (epoch !== _fileEpoch) throw new Error("Attachment session ended");
   };
+}
+
+/**
+ * Files held here and not shared from here (Attachment.withheld): the sender
+ * chose Stop sharing. Read from storage once a session, before anything is
+ * served or announced, and handed to the file transport, which does the
+ * refusing.
+ */
+export const withheldFiles = new SvelteSet<string>();
+let _withheldLoad: { epoch: number; ready: Promise<void> } | null = null;
+
+function _withheldReady(): Promise<void> {
+  const epoch = _fileEpoch;
+  if (_withheldLoad?.epoch === epoch) return _withheldLoad.ready;
+  const ready: Promise<void> = getWithheldFileHashes().then(
+    (hashes) => {
+      if (epoch !== _fileEpoch) return;
+      for (const infoHash of hashes) withheldFiles.add(infoHash);
+      _fileTransport?.setWithheldFiles(withheldFiles);
+    },
+    (error: unknown) => {
+      // Storage not readable yet: the next caller reads it again.
+      if (_withheldLoad?.ready === ready) _withheldLoad = null;
+      throw error;
+    },
+  );
+  _withheldLoad = { epoch, ready };
+  return ready;
+}
+
+/**
+ * Stop sharing a file from this device, or share it again. This device
+ * keeps its copy and shows it either way; whoever downloaded it already
+ * keeps theirs, and can still pass it on.
+ */
+export async function setFileSharing(infoHash: string, share: boolean): Promise<void> {
+  const guard = fileOperationGuard();
+  await _withheldReady();
+  guard();
+  await setAttachmentsWithheld(infoHash, !share, guard);
+  guard();
+  if (share) withheldFiles.delete(infoHash);
+  else withheldFiles.add(infoHash);
+  await getFileTransport().setWithheld(infoHash, !share);
+  guard();
+  // Whoever lost track of this device while it was withheld (a reload, a
+  // reconnect: it was not announced then) learns it holds the file again.
+  if (share) void _announceFileToRoomPeers(infoHash).catch(() => {});
+  const current = transportState.fileTransfers.get(infoHash);
+  if (!current) return;
+  withFileTransfer({
+    ...current,
+    seeding: share,
+    // This device counted once: a held file read back already counts it.
+    seeders: share ? Math.max(1, current.seeders) : Math.max(0, current.seeders - (current.seeding ? 1 : 0)),
+    ...(current.done ? { status: share ? ("seeding" as const) : ("complete" as const) } : {}),
+  });
+}
+
+/** _announceStoredFilesTo for one file, to everyone connected who is in a
+ *  room it was sent in. */
+async function _announceFileToRoomPeers(infoHash: string): Promise<void> {
+  const epoch = _fileEpoch;
+  const rows = await getAttachmentsByInfoHash(infoHash, { skipBytes: true });
+  if (epoch !== _fileEpoch) return;
+  for (const row of rows) {
+    if (!row.roomCode.startsWith("rd2_") && !row.roomCode.startsWith("dm-")) continue;
+    const file: FileEntry = {
+      infoHash: row.infoHash, filename: row.filename, mimeType: row.mimeType,
+      size: row.size, encryption: row.encryption,
+    };
+    for (const peerId of _transport.peers()) {
+      if (!_transport.isRoomPeer(row.roomCode, peerId)) continue;
+      _transport.sendRoom(peerId, row.roomCode, encode({
+        type: "__file_signal",
+        payload: { kind: "file-seeder", file },
+      } satisfies FileSignalWireMessage));
+    }
+  }
 }
 
 function getFileTransport(): WebTorrentFileTransport {
@@ -125,6 +206,8 @@ export function initFiles(fileTransport: WebTorrentFileTransport): void {
   // conversation is the one currently open.
   _fileTransport.setLocalFileLookup(async (infoHash) => {
     const epoch = _fileEpoch;
+    await _withheldReady().catch(() => {});
+    if (epoch !== _fileEpoch || withheldFiles.has(infoHash)) return null;
     const rows = await getAttachmentsByInfoHash(infoHash, { skipBytes: true });
     if (epoch !== _fileEpoch) return null;
     const encrypted = rows.find((attachment) => attachment.encryption);
@@ -262,7 +345,7 @@ export function initFiles(fileTransport: WebTorrentFileTransport): void {
       .then(async (attachments) => {
         guard();
         const existingTransfer = transportState.fileTransfers.get(infoHash);
-        if (existingTransfer?.seeding) return;
+        if (existingTransfer?.seeding || withheldFiles.has(infoHash)) return;
         const attachment = attachments[0];
         if (!attachment) return;
         if (attachment.encryption) return;
@@ -590,6 +673,8 @@ export async function _announceStoredFilesTo(peerId: string): Promise<void> {
   const epoch = _fileEpoch;
   const did = _peerIdToDid.get(peerId);
   if (!did) return;
+  await _withheldReady().catch(() => {});
+  if (epoch !== _fileEpoch) return;
   const entries = await _seedableEntries();
   if (epoch !== _fileEpoch) return;
   const shared = new Map<string, boolean>();
@@ -854,6 +939,9 @@ export function restoreStoredFile(attachment: Attachment): Promise<boolean> {
 
 async function _restoreStoredFile(attachment: Attachment): Promise<boolean> {
   const epoch = _fileEpoch;
+  // Shown, never shared, when it is withheld: the transport has to know first.
+  await _withheldReady().catch(() => {});
+  if (epoch !== _fileEpoch) return false;
   const transport = getFileTransport();
   if (attachment.data) return transport.restoreEncryptedFile(attachment, attachment.data);
   // A durable copy that will not open (damaged on disk) falls back to the
@@ -882,7 +970,7 @@ export async function _resumeAttachmentSeeding(
     // through the local file lookup), straight from their ciphertext.
     if (attachment.encryption) continue;
     if (roomCode.startsWith("rd2_") || roomCode.startsWith("dm-")) continue;
-    if (!attachment.data) continue;
+    if (!attachment.data || attachment.withheld) continue;
     if (!dedup.has(attachment.infoHash))
       dedup.set(attachment.infoHash, attachment);
   }
@@ -968,6 +1056,9 @@ export function _resetAttachmentHydration(): void {
   _hydratedRooms.clear();
   _hydrating.clear();
   attachmentHydration.rooms.clear();
+  withheldFiles.clear();
+  _withheldLoad = null;
+  _fileTransport?.setWithheldFiles([]);
 }
 
 export async function _hydrateAndSeedAttachments(
@@ -981,6 +1072,8 @@ export async function _hydrateAndSeedAttachments(
   _hydrating.set(roomCode, (_hydrating.get(roomCode) ?? 0) + 1);
   attachmentHydration.rooms.add(roomCode);
   try {
+    await _withheldReady().catch(() => {});
+    if (epoch !== _fileEpoch) return;
     const rows = await _hydrateFileTransfersFromStorage(roomCode);
     if (epoch !== _fileEpoch) return;
     await _resumeAttachmentSeeding(roomCode, rows);

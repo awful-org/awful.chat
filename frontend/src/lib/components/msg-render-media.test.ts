@@ -38,7 +38,9 @@ describe("MsgRender's auto-download", () => {
       template.indexOf("{:else if isGifMessage}")
     );
     expect(files).toMatch(/onclick=\{\(\) => onRequestFileDownload\(file, msg\.senderId\)\}/);
-    expect(files).not.toContain("isOwn");
+    // Only Stop sharing / Share again is the sender's; no Download is.
+    expect(files.match(/isOwn/g)).toHaveLength(1);
+    expect(files).toContain("{#if isOwn && (withheld || transfer?.blobURL || transfer?.seeding)}");
   });
 });
 

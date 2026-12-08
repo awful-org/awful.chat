@@ -6,6 +6,7 @@ const writes: Array<{ id: string; status: string }> = [];
 let rows: Array<{ id: string; infoHash: string; status: string }> = [];
 
 vi.mock("$lib/storage", () => ({
+  getWithheldFileHashes: async () => new Set<string>(),
   attachmentEpoch: () => 1,
   getSeedableFiles: async () => [],
   getRoomParticipants: async () => [],
@@ -34,6 +35,7 @@ const handlers: Record<string, (...args: unknown[]) => void> = {};
 initFiles({
   on: (event: string, handler: (...args: unknown[]) => void) => { handlers[event] = handler; },
   setLocalFileLookup: () => {},
+  setWithheldFiles: () => {},
   seedFiles: async () => [],
 } as never);
 

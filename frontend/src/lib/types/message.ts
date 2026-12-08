@@ -109,6 +109,12 @@ export interface Attachment {
   height?: number;
   status: AttachmentStatus;
   createdAt: number;
+  /**
+   * Held here but not shared from here: the sender chose Stop sharing. This
+   * device neither serves it nor tells anyone it has it, and still shows it.
+   * Sealed with the rest of the row, so it costs no migration.
+   */
+  withheld?: boolean;
 }
 
 /** DM retry queue. */
