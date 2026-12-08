@@ -839,6 +839,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     peerSet.add(file.infoHash);
 
     const existing = this.transfers.get(file.infoHash);
+    // A file held here and not shared: someone else having it is no reason
+    // to turn the card this device shows it on into a Download button.
+    if (!existing && this.withheld.has(file.infoHash)) return;
     if (!existing) {
       this.upsertTransfer({
         ...file,
@@ -1092,9 +1095,20 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     }
 
     if (!peer) {
-      // Not shared from here: no answer at all, as if this device were
-      // offline - a busy reply would only have them ask again.
-      if (this.withheld.has(envelope.infoHash)) return;
+      // Not shared from here: "busy". It costs them no attempt, frees the
+      // holder slot at once for anyone else who has the file, and if this
+      // device shares it again, their next ask (WT_BUSY_RETRY_MS) gets it.
+      // Silence held a slot for WT_CONNECT_TIMEOUT_MS per dial, and spun a
+      // download nobody else could serve through every attempt.
+      if (this.withheld.has(envelope.infoHash) && isOffer(envelope.signal)) {
+        this.emit("signal", fromPeerId, {
+          kind: "file-wt-signal",
+          infoHash: envelope.infoHash,
+          signal: BUSY_SIGNAL,
+          ...(session !== undefined ? { session } : {}),
+        });
+        return;
+      }
       // Only an offer starts a link. An answer or a candidate with nothing to
       // land on belongs to an attempt that is over, and a link built for it
       // sat on the pair for WT_CONNECT_TIMEOUT_MS - blocking the next dial,
@@ -1382,7 +1396,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     infoHash: string,
     peer: SimplePeerInstance
   ): Promise<void> {
-    if (this.withheld.has(infoHash)) {
+    // Served to nobody - but this device may still fetch its own copy back
+    // (a synced device, a restored backup), over links it dialled itself.
+    if (this.withheld.has(infoHash) && !this.wtLinkMeta.get(peer)?.initiator) {
       peer.destroy();
       return;
     }

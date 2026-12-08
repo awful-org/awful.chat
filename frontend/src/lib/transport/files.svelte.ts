@@ -99,7 +99,9 @@ export async function setFileSharing(infoHash: string, share: boolean): Promise<
     seeding: share,
     // This device counted once: a held file read back already counts it.
     seeders: share ? Math.max(1, current.seeders) : Math.max(0, current.seeders - (current.seeding ? 1 : 0)),
-    ...(current.done ? { status: share ? ("seeding" as const) : ("complete" as const) } : {}),
+    ...(current.done || current.blobURL
+      ? { status: share ? ("seeding" as const) : ("complete" as const), done: true, progress: 1 }
+      : {}),
   });
 }
 
@@ -206,7 +208,8 @@ export function initFiles(fileTransport: WebTorrentFileTransport): void {
   // conversation is the one currently open.
   _fileTransport.setLocalFileLookup(async (infoHash) => {
     const epoch = _fileEpoch;
-    await _withheldReady().catch(() => {});
+    // Not knowing what is withheld, nothing is served.
+    try { await _withheldReady(); } catch { return null; }
     if (epoch !== _fileEpoch || withheldFiles.has(infoHash)) return null;
     const rows = await getAttachmentsByInfoHash(infoHash, { skipBytes: true });
     if (epoch !== _fileEpoch) return null;
@@ -673,12 +676,14 @@ export async function _announceStoredFilesTo(peerId: string): Promise<void> {
   const epoch = _fileEpoch;
   const did = _peerIdToDid.get(peerId);
   if (!did) return;
-  await _withheldReady().catch(() => {});
+  // Not knowing what is withheld, nothing is announced.
+  try { await _withheldReady(); } catch { return; }
   if (epoch !== _fileEpoch) return;
   const entries = await _seedableEntries();
   if (epoch !== _fileEpoch) return;
   const shared = new Map<string, boolean>();
   for (const { roomCode, file } of entries) {
+    if (withheldFiles.has(file.infoHash)) continue;
     if (ROOM_SECURITY_V2_RELEASED && !roomCode.startsWith("rd2_") && !roomCode.startsWith("dm-")) continue;
     let isMember = shared.get(roomCode);
     if (isMember === undefined) {

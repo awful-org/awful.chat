@@ -1077,7 +1077,9 @@
             {/if}
             <!-- What you sent, held here: stop handing it out, or start again.
                  Your copy stays on screen either way. -->
-            {#if isOwn && (withheld || transfer?.blobURL || transfer?.seeding)}
+            <!-- Held and not shown yet (a big file, a PDF, after a reload)
+                 is pending: still served, so it gets the button too. -->
+            {#if isOwn && !hydrating && (withheld || transfer?.blobURL || transfer?.seeding || transfer?.status === "pending")}
               <LazyTip text={withheld ? "Share again" : "Stop sharing"}>
                 {#snippet children(props)}
               <button

@@ -40,7 +40,7 @@ describe("MsgRender's auto-download", () => {
     expect(files).toMatch(/onclick=\{\(\) => onRequestFileDownload\(file, msg\.senderId\)\}/);
     // Only Stop sharing / Share again is the sender's; no Download is.
     expect(files.match(/isOwn/g)).toHaveLength(1);
-    expect(files).toContain("{#if isOwn && (withheld || transfer?.blobURL || transfer?.seeding)}");
+    expect(files).toContain("{#if isOwn && !hydrating && (withheld || transfer?.blobURL || transfer?.seeding || transfer?.status === \"pending\")}");
   });
 });
 
