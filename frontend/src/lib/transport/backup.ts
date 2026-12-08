@@ -730,6 +730,7 @@ const VALID_MESSAGE_TYPES: ReadonlySet<string> = new Set<string>([
   MessageType.PluginCard,
   MessageType.PluginUpdate,
   MessageType.CallEvent,
+  MessageType.Edit,
 ]);
 
 function isFiniteNonNegative(n: unknown): n is number {

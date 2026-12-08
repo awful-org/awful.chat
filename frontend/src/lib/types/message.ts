@@ -14,6 +14,13 @@ export enum MessageType {
   PluginUpdate = "plugin_update",
   /** A DM call's start or end card (call-card.ts). */
   CallEvent = "call_event",
+  /**
+   * New text for a message its author wrote earlier (edits.ts). The target
+   * rides in `reactionTo`, which every signed canonical already covers, so
+   * no new signature version is needed. Older builds do not know the type
+   * and drop it: they keep showing the original text.
+   */
+  Edit = "edit",
   // presence - wire only, never persisted
   Profile = "profile",
   CallPresence = "call_presence",
@@ -47,7 +54,8 @@ export type ChatMessageType =
   | MessageType.File
   | MessageType.PluginCard
   | MessageType.PluginUpdate
-  | MessageType.CallEvent;
+  | MessageType.CallEvent
+  | MessageType.Edit;
 
 export type MessageStatus = "sending" | "sent" | "delivered" | "read";
 export type AttachmentStatus =
@@ -85,6 +93,11 @@ export interface Message {
   reactionEmoji?: string;
   reactionOp?: "add" | "remove";
   status?: MessageStatus; // DMs only
+  /**
+   * Runtime only, never stored or sent: set on the copy the view shows when
+   * the author has edited the message (edits.ts), to the edit's timestamp.
+   */
+  editedAt?: number;
 }
 
 export interface Attachment {
@@ -608,6 +621,7 @@ export function isChatMessage(msg: AnyWireMessage): msg is WireChatMessage {
     msg.type === MessageType.File ||
     msg.type === MessageType.PluginCard ||
     msg.type === MessageType.PluginUpdate ||
-    msg.type === MessageType.CallEvent
+    msg.type === MessageType.CallEvent ||
+    msg.type === MessageType.Edit
   );
 }
