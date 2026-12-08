@@ -300,7 +300,8 @@ export function filterMentionCandidates(
   query: string,
 ): MentionCandidate[] {
   const lower = query.toLowerCase();
-  if (!lower) return [...candidates];
+  // A bare "@" lists everyone, `@all` last: Enter on it picks a person.
+  if (!lower) return [...candidates.filter((c) => !c.all), ...candidates.filter((c) => c.all)];
   // `@all` leads only once typed out in full, and matches only by prefix.
   // Short of that it goes last: "@a" + Enter means Alice or Carla, never a
   // ping to everyone.

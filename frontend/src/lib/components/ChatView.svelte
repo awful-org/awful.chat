@@ -1176,13 +1176,16 @@
    */
   const mentionCandidates = $derived([
     ...(draftOptions.all ? [ALL_CANDIDATE] : []),
+    // A member who calls themselves "all" would share a name with everyone:
+    // picked, the draft could not tell the two apart. Where @all is offered
+    // they are not.
     ...buildMentionCandidates({
       roomUsers,
       peers,
       toDid: senderDid,
       nameOf: (id) => peerNames.get(id),
       selfIds: [identityStore.did ?? "", selfId(), myPeerId()],
-    }),
+    }).filter((c) => !draftOptions.all || c.name !== ALL_MENTION),
   ]);
 
   const filteredMembersForMention = $derived.by(() => {

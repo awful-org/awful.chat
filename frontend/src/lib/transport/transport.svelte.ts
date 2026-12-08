@@ -2677,7 +2677,9 @@ async function _storeSyncBatch(
   const unannounced = await Promise.all(
     fullMessages.map(
       async (m) =>
-        (live || mentionsMe(m.content ?? "", selfIds)) &&
+        // By name only: an old @all is for whoever was there then, and a
+        // device joining or catching up would be pinged by every one.
+        (live || mentionsMe(m.content ?? "", selfIds, false)) &&
         !transportState.messages.some((x) => x.id === m.id) &&
         !(await getMessage(m.id))
     )

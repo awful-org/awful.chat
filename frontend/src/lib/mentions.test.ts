@@ -248,8 +248,8 @@ describe("@all", () => {
     ];
     const names = (q: string) => filterMentionCandidates(members, q).map((c) => c.name);
 
-    it("leads the list before anything is typed", () => {
-      expect(names("")).toEqual(["all", "Alice", "Carla"]);
+    it("goes last before anything is typed, so '@' + Enter picks a person", () => {
+      expect(names("")).toEqual(["Alice", "Carla", "all"]);
     });
 
     it("goes after members until typed out, so Enter on '@a' never pings everyone", () => {
