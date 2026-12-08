@@ -25,6 +25,7 @@ import {
   setExternalMedia,
   setGifAutoplay,
   setAutoDownloadMedia,
+  setStripMetadata,
 } from "$lib/media-prefs.svelte";
 import {
   notifyState,
@@ -226,6 +227,19 @@ export const settingsCommands: CmdSource = () => {
       kind: "act",
       keepOpen: true,
       perform: () => setAutoDownloadMedia(!mediaPrefs.autoDownloadMedia),
+    },
+  });
+
+  cmds.push({
+    id: "settings.toggle:stripMetadata",
+    title: "Strip metadata from files I send",
+    keywords: ["toggle", "enable", "disable", "privacy", "exif", "location", "gps", "photos"],
+    group: "Settings",
+    badge: mediaPrefs.stripMetadata ? "On" : "Off",
+    action: {
+      kind: "act",
+      keepOpen: true,
+      perform: () => setStripMetadata(!mediaPrefs.stripMetadata),
     },
   });
 

@@ -16,6 +16,7 @@ import {
   setGifAutoplay,
   setAutoDownloadMedia,
   setExternalMedia,
+  setStripMetadata,
 } from "$lib/media-prefs.svelte";
 import {
   displayPrefs,
@@ -324,6 +325,20 @@ async function loadLocalFonts(): Promise<void> {
       aria-label="Auto-download media"
       checked={mediaPrefs.autoDownloadMedia}
       onCheckedChange={(checked) => setAutoDownloadMedia(checked)}
+    />
+  </div>
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex flex-col gap-1 min-w-0">
+      <span class="text-xs font-mono">Strip metadata from files I send</span>
+      <span class="text-xs font-mono text-muted-foreground leading-relaxed">
+        Location, camera and dates come off photos, videos and audio. PDFs
+        and documents go as they are.
+      </span>
+    </div>
+    <Switch
+      aria-label="Strip metadata from files I send"
+      checked={mediaPrefs.stripMetadata}
+      onCheckedChange={(checked) => setStripMetadata(checked)}
     />
   </div>
   <div class="flex items-center justify-between gap-3">
