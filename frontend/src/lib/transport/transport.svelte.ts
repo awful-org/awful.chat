@@ -4039,7 +4039,7 @@ async function _handleChatMessage(
   // A new message is one more unread, never a recount of the room's whole
   // backlog; a copy of one already held is none.
   if (isNewMessage) noteUnreadArrivals(msg.roomCode, [msg]);
-  noteRoomActivity(msg.roomCode, msg.timestamp);
+  if (msg.type !== MessageType.Edit) noteRoomActivity(msg.roomCode, msg.timestamp);
 
   // DM rooms now start with "dm-" (hash-based format)
   if (isNewMessage && msg.roomCode.startsWith("dm-")) {
@@ -5950,7 +5950,8 @@ export async function sendMessage(
   applyMessageStatus(msg.id, msg.status);
 
   markRoomSeen(msg.roomCode, msg.lamport, undefined, channel).catch(() => {});
-  noteRoomActivity(msg.roomCode, msg.timestamp);
+  // Fixing a typo in an old message is not news: the room stays where it is.
+  if (msg.type !== MessageType.Edit) noteRoomActivity(msg.roomCode, msg.timestamp);
 }
 
 /**

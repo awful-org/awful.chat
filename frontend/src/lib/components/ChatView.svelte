@@ -631,7 +631,9 @@
   const editedMessages = $derived.by(() => {
     const { shown, byTarget } = applyEdits(
       messages,
-      (senderId) => senderDid(senderId) || senderId,
+      // My rows can be filed under my peerId (sent while the binding was
+      // unknown); they are mine all the same.
+      (senderId) => (isSelfSender(senderId) ? selfId() : senderDid(senderId) || senderId),
       lastEdited
     );
     lastEdited = byTarget;
@@ -1308,21 +1310,40 @@
     if (!isEditable(msg) || !isSelfSender(msg.senderId)) return;
     // Mentions are @[did] tokens on the wire; the editor shows the names,
     // and each goes back to its token on save.
+    // A name that stands for two people (two "Alex", or two names nobody
+    // knows) stays as its token: turned into a name and back, both would
+    // come out as the same person.
+    const tokens = [...(msg.content ?? "").matchAll(/@\[([^\[\]]+)\]/g)].map((m) => m[1]);
+    const nameOf = new Map(tokens.map((did) => [did, resolveMentionDisplayName(did)]));
+    const didsByName = new Map<string, Set<string>>();
+    for (const [did, name] of nameOf) {
+      if (!didsByName.has(name)) didsByName.set(name, new Set());
+      didsByName.get(name)!.add(did);
+    }
     editMentions = new Map();
-    editDraft = (msg.content ?? "").replace(/@\[([^\[\]]+)\]/g, (_m, did: string) => {
-      const name = resolveMentionDisplayName(did);
+    editDraft = (msg.content ?? "").replace(/@\[([^\[\]]+)\]/g, (token, did: string) => {
+      const name = nameOf.get(did)!;
+      if (didsByName.get(name)!.size > 1) return token;
       editMentions.set(name, did);
       return `@${name}`;
     });
     editingId = msg.id;
     messageMenu = null;
-    requestAnimationFrame(() => {
-      document.getElementById(`msg-${msg.id}`)?.scrollIntoView({ block: "nearest" });
-      if (!editEl) return;
-      editEl.focus();
-      editEl.selectionStart = editEl.selectionEnd = editEl.value.length;
-      sizeEditor();
-    });
+    // Mounted first when it is out of the window (scrolled up in history).
+    const index = visibleMessages.findIndex((m) => m.id === msg.id);
+    if (index !== -1 && (index < range.from || index >= range.to)) {
+      autoScroll = false;
+      chatWindow = around(visibleMessages, index);
+    }
+    void tick().then(() =>
+      requestAnimationFrame(() => {
+        document.getElementById(`msg-${msg.id}`)?.scrollIntoView({ block: "nearest" });
+        if (!editEl) return;
+        editEl.focus();
+        editEl.selectionStart = editEl.selectionEnd = editEl.value.length;
+        sizeEditor();
+      })
+    );
   }
 
   function stopEdit() {
@@ -1351,7 +1372,7 @@
 
   function handleEditKeydown(e: KeyboardEvent) {
     e.stopPropagation();
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
       stopEdit();
     } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -1652,7 +1673,7 @@
   const pinnedEntries = $derived(
     [...pinnedIds].reverse().map((id) => ({
       id,
-      msg: messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
+      msg: messageById.get(id) ?? messages.find((m) => m.id === id) ?? pinnedFromStore.get(id) ?? null,
     }))
   );
 

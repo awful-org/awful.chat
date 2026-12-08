@@ -17,8 +17,10 @@ export enum MessageType {
   /**
    * New text for a message its author wrote earlier (edits.ts). The target
    * rides in `reactionTo`, which every signed canonical already covers, so
-   * no new signature version is needed. Older builds do not know the type
-   * and drop it: they keep showing the original text.
+   * no new signature version is needed. An older build drops the live copy
+   * and never draws one, but a sync batch can still store it there, where it
+   * counts as one unread row; an older DM client shows the new text as a
+   * message of its own.
    */
   Edit = "edit",
   // presence - wire only, never persisted

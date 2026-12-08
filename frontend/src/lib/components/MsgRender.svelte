@@ -1300,6 +1300,9 @@
         </div>
       {/each}
     </div>
+  {:else if editor}
+    <!-- Above the gif branch: a gif link is text too, and editable. -->
+    {@render editor()}
   {:else if isGifMessage}
     <div class="group relative inline-block">
       <button
@@ -1427,8 +1430,6 @@
         {/if}
       </div>
     {/if}
-  {:else if editor}
-    {@render editor()}
   {:else}
     {@const body = renderTextBody(content, msg.editedAt)}
     <div class="whitespace-pre-wrap" {@attach messageBody(body)}>{@html body}</div>
