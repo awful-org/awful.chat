@@ -293,6 +293,40 @@ describe("announceMessage", () => {
     setRoomNotifyMode("room-a", "all");
   });
 
+  it("titles an @all as one, and says 'you' when you are named as well", () => {
+    announceMessage(msg({ id: "m1", content: "@[all] standup" }), ctx);
+    announceMessage(msg({ id: "m2", content: `@[all] and @[${ME}]` }), ctx);
+    settle();
+    expect(notified.map((n) => n.title)).toEqual([
+      "Them mentioned @all",
+      "Them mentioned you",
+    ]);
+    expect(notified[0].urgent).toBe(true);
+  });
+
+  it("lets @all through a conversation turned down to mentions", () => {
+    setRoomNotifyMode("room-a", "mentions");
+    announceMessage(msg({ id: "m1", content: "just chatter" }), ctx);
+    announceMessage(msg({ id: "m2", content: "@[all] standup" }), ctx);
+    settle();
+    expect(notified.map((n) => n.title)).toEqual(["Them mentioned @all"]);
+    setRoomNotifyMode("room-a", "all");
+  });
+
+  it("keeps a muted conversation silent through @all", () => {
+    setRoomNotifyMode("room-a", "muted");
+    announceMessage(msg({ content: "@[all] standup" }), ctx);
+    settle();
+    expect(notified).toHaveLength(0);
+    setRoomNotifyMode("room-a", "all");
+  });
+
+  it("does not ping you with your own @all", () => {
+    announceMessage(msg({ senderId: ME, content: "@[all] standup" }), ctx);
+    settle();
+    expect(notified).toHaveLength(0);
+  });
+
   it("marks DMs and mentions urgent, and room chatter not", () => {
     announceMessage(msg({ id: "m1", roomCode: "dm-abc" }), ctx);
     settle();

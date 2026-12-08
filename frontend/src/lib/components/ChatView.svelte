@@ -189,11 +189,14 @@
   import { mailboxPrefs } from "$lib/transport/mailbox.svelte";
   import { joinCall } from "$lib/transport/call.svelte";
   import {
+    ALL_CANDIDATE,
+    ALL_MENTION,
     buildMentionCandidates,
     filterMentionCandidates,
     mentionsMe,
     segmentDraft,
     serialize,
+    type MentionCandidate,
   } from "$lib/mentions";
   import { makeHostApi } from "$lib/plugins/host";
   import PluginIcon from "$lib/plugins/PluginIcon.svelte";
@@ -1154,13 +1157,16 @@
     }
   }
 
+  /** `@all` is for rooms; in a DM the one other person is pinged anyway. */
+  const draftOptions = $derived({ all: !roomCode.startsWith("dm-") });
+
   /**
    * What the composer highlights. It runs the same tokenizer the wire
    * serializer uses, so the chips mark exactly the text that will ship as a
-   * signed @[did] token - a hand-typed @Name stays plain, and breaking a
-   * picked name un-highlights it immediately.
+   * signed @[did] token - a hand-typed @Name stays plain (`@all` aside), and
+   * breaking a picked name un-highlights it immediately.
    */
-  const draftSegments = $derived(segmentDraft(draft, draftMentionMap));
+  const draftSegments = $derived(segmentDraft(draft, draftMentionMap, draftOptions));
 
   /**
    * `roomUsers` is DID-keyed and seeded on join from the persisted participant
@@ -1168,15 +1174,16 @@
    * member is still mentionable by name. The selection rules live in
    * `mentions.ts` because they are testable there and this file is not.
    */
-  const mentionCandidates = $derived(
-    buildMentionCandidates({
+  const mentionCandidates = $derived([
+    ...(draftOptions.all ? [ALL_CANDIDATE] : []),
+    ...buildMentionCandidates({
       roomUsers,
       peers,
       toDid: senderDid,
       nameOf: (id) => peerNames.get(id),
       selfIds: [identityStore.did ?? "", selfId(), myPeerId()],
     }),
-  );
+  ]);
 
   const filteredMembersForMention = $derived.by(() => {
     if (!mentionPopupOpen) return [];
@@ -1204,13 +1211,16 @@
     mentionPopupOpen = true;
   }
 
-  function selectMentionMember(member: { did: string; name: string }) {
+  function selectMentionMember(member: MentionCandidate) {
     if (!textareaEl) return;
     const cursor = textareaEl.selectionStart;
     const beforeText = draft.slice(0, cursor);
     const at = beforeText.lastIndexOf("@");
     draft = `${draft.slice(0, at)}@${member.name} ${draft.slice(cursor)}`;
-    draftMentionMap.set(member.name, member.did);
+    // A typed @all already counts; a member named "all" picked earlier must
+    // not take this one over.
+    if (member.all) draftMentionMap.delete(ALL_MENTION);
+    else draftMentionMap.set(member.name, member.did);
     mentionPopupOpen = false;
     mentionPrefix = "";
     requestAnimationFrame(() => {
@@ -1243,7 +1253,8 @@
   }
 
   function messageIsMentioningMe(msg: Message): boolean {
-    return mentionsMe(msg.content ?? "", [selfId(), myPeerId()]);
+    // Your own @all pings the others, not you.
+    return mentionsMe(msg.content ?? "", [selfId(), myPeerId()], !isSelfSender(msg.senderId));
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -1342,7 +1353,7 @@
     }
 
     // Mentions ride the wire as signed @[did] tokens; the input kept names.
-    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap);
+    const wireText = salute ? SALUTE_KAOMOJI : serialize(text, draftMentionMap, draftOptions);
 
     if (stagedFiles.length > 0) {
       const sendToken = beginSendingPreview(stagedFiles, wireText);
@@ -4183,7 +4194,7 @@
         />
         {#if sendError}
           <p role="alert" class="mb-1 rounded border border-destructive/30 bg-background px-2 py-1 text-xs text-destructive">{sendError}</p>
-        {:else if serialize(draft, draftMentionMap).length > MAX_CHAT_CONTENT_LENGTH}
+        {:else if serialize(draft, draftMentionMap, draftOptions).length > MAX_CHAT_CONTENT_LENGTH}
           <p role="status" class="px-2 py-1 text-xs text-muted-foreground">This long message will be sent as message.txt.</p>
         {/if}
         {#if commandHint}
@@ -4231,7 +4242,11 @@
                 >
                   <span class="text-muted-foreground">@</span>
                   <span class="truncate">{member.name}</span>
-                  {#if !member.online}
+                  {#if member.all}
+                    <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                      everyone
+                    </span>
+                  {:else if !member.online}
                     <!-- Say so rather than hiding them: mentioning an away member
                          is the point, and a silent list looks like a bug. -->
                     <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">

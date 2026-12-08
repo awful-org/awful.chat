@@ -200,7 +200,7 @@ import { clearPluginErrors } from "../plugins/plugin-errors.svelte";
 import { clearPluginConfirms } from "../plugins/confirm.svelte";
 import { clearSearchCorpus } from "../search/corpus.svelte";
 import { announceMessage } from "../announce";
-import { mentionsMe } from "../mentions";
+import { ALL_MENTION, mentionsMe } from "../mentions";
 import { appendToDmPanel, dmPanelIsShowing, mapDmPanelMessages } from "../dm-panel.svelte";
 import { clearBlocksInMemory, dmRefusedAt, loadBlocks } from "../blocks.svelte";
 import { encodeCallCard, parseCallCard, type CallCardPayload } from "../call-card";
@@ -721,8 +721,11 @@ function _replayPendingDm(peerId: string, senderDid: string): void {
  * OTHER people's names - your own lives in the profile store - so the
  * mentioned user's own client resolved their did to nothing and rendered
  * the raw did:key prefix.
+ *
+ * `@[all]` reads as "@all" whatever any peer map holds under that key.
  */
 export function resolveMentionDisplayName(did: string): string {
+  if (did === ALL_MENTION) return ALL_MENTION;
   if (did === (identityStore.did ?? "") || did === _transport.selfId()) {
     return profileStore.nickname || "You";
   }
