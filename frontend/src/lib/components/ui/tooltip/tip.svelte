@@ -29,6 +29,7 @@
     suppressed = false,
     keepOnClick = false,
     content,
+    contentClass,
     children,
   }: {
     text: string;
@@ -53,6 +54,8 @@
      */
     keepOnClick?: boolean;
     content?: Snippet;
+    /** Classes for the tooltip box, for a `content` that needs another shape. */
+    contentClass?: string;
     children: Snippet<[Record<string, unknown>]>;
   } = $props();
 
@@ -75,7 +78,7 @@
           {@render children(props)}
         {/snippet}
       </TooltipPrimitive.Trigger>
-      <TooltipContent {side}
+      <TooltipContent {side} class={contentClass}
         >{#if content}{@render content()}{:else}{text}{/if}</TooltipContent
       >
     </TooltipPrimitive.Root>
