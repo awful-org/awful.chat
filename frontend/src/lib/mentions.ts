@@ -4,7 +4,20 @@
  * Wire format: mentions live inside msg.content as tokens `@[<did>]`, e.g.
  * `@[did:key:z6Mk...]`. Content is covered by message signature, so mentions
  * are tamper-proof.
+ *
+ * `@[all]` is the room-wide mention: it pings every member. A client that
+ * predates it reads "all" as a DID it has no name for and shows the first 12
+ * characters of it - "@all" - so the chip still reads right there; it just
+ * does not ping.
  */
+
+/** The token body of the room-wide mention: `@[all]` on the wire. */
+export const ALL_MENTION = "all";
+
+export interface DraftOptions {
+  /** Treat a typed `@all` as the room-wide mention. Off in DMs. */
+  all?: boolean;
+}
 
 /** One run of draft text, tagged with the DID when it is a real mention. */
 export interface DraftSegment {
@@ -32,14 +45,23 @@ export interface DraftSegment {
  */
 export function segmentDraft(
   content: string,
-  nameToDidMap: Map<string, string>
+  nameToDidMap: Map<string, string>,
+  options: DraftOptions = {}
 ): DraftSegment[] {
   if (!content) return [];
+
+  // `@all` is the one name that counts when typed by hand, as on Discord: it
+  // is fixed, so there is nothing to pick. A member really named "all" who
+  // was picked from the popup keeps the name.
+  const typedAll = !!options.all && !nameToDidMap.has(ALL_MENTION);
+  const map = typedAll
+    ? new Map([...nameToDidMap, [ALL_MENTION, ALL_MENTION]])
+    : nameToDidMap;
 
   // Longest name first: a JS alternation takes the first branch that matches
   // at a position, so this order IS the collision precedence. With both "Ana"
   // and "Anna" recorded, "@Anna" must not resolve to "Ana".
-  const names = Array.from(nameToDidMap.keys()).sort(
+  const names = Array.from(map.keys()).sort(
     (a, b) => b.length - a.length
   );
   if (names.length === 0) return [{ text: content, did: null }];
@@ -54,8 +76,12 @@ export function segmentDraft(
   let cursor = 0;
 
   for (const match of content.matchAll(pattern)) {
-    const did = nameToDidMap.get(match[0].slice(1));
+    const did = map.get(match[0].slice(1));
     if (did === undefined) continue;
+    // A typed @all has to start a word: "me@all.example" is an address.
+    if (typedAll && did === ALL_MENTION && match.index > 0 && !/\s/.test(content[match.index - 1])) {
+      continue;
+    }
     if (match.index > cursor) {
       segments.push({ text: content.slice(cursor, match.index), did: null });
     }
@@ -80,9 +106,10 @@ export function segmentDraft(
  */
 export function serialize(
   content: string,
-  nameToDidMap: Map<string, string>
+  nameToDidMap: Map<string, string>,
+  options: DraftOptions = {}
 ): string {
-  return segmentDraft(content, nameToDidMap)
+  return segmentDraft(content, nameToDidMap, options)
     .map((segment) =>
       segment.did === null ? segment.text : `@[${segment.did}]`
     )
@@ -162,26 +189,33 @@ export function humanizeMentions(
   });
 }
 
+/** Every token body in content: DIDs, and `all` for the room-wide mention. */
+function mentionTargets(content: string): Set<string> {
+  if (typeof content !== "string") return new Set();
+  return new Set(Array.from(content.matchAll(/@\[([^\[\]]+)\]/g), (m) => m[1]));
+}
+
+/** True when content carries the room-wide `@[all]` mention. */
+export function mentionsAll(content: string): boolean {
+  return mentionTargets(content).has(ALL_MENTION);
+}
+
 /**
- * Check if content mentions the given DID(s).
+ * Check if content pings the given DID(s): by name, or through `@[all]`.
  * Compares against both DID forms for compatibility.
+ *
+ * Who sent it is the caller's business: your own `@all` does not ping you,
+ * and only the caller knows the sender.
  *
  * @param content The message content
  * @param selfDids One or more DIDs to check against (typically identity did + transport selfId)
+ * @param includeAll Count `@[all]` as mentioning you (default true)
  * @returns true if any of the selfDids are mentioned in content
  */
-export function mentionsMe(content: string, selfDids: string[]): boolean {
-  // Match @[did] tokens
-  const mentionedDids = new Set<string>();
-  const regex = /@\[([^\[\]]+)\]/g;
-  let match;
-
-  while ((match = regex.exec(content)) !== null) {
-    mentionedDids.add(match[1]);
-  }
-
-  // Check if any of our DIDs are mentioned
-  return selfDids.some((did) => mentionedDids.has(did));
+export function mentionsMe(content: string, selfDids: string[], includeAll = true): boolean {
+  const targets = mentionTargets(content);
+  if (includeAll && targets.has(ALL_MENTION)) return true;
+  return selfDids.some((did) => targets.has(did));
 }
 
 /** One offerable mention target. */
@@ -190,7 +224,17 @@ export interface MentionCandidate {
   name: string;
   /** Connected right now. Offline members are still offerable. */
   online: boolean;
+  /** The room-wide `@all` entry rather than a member. */
+  all?: boolean;
 }
+
+/** The popup entry for `@all`. */
+export const ALL_CANDIDATE: MentionCandidate = {
+  did: ALL_MENTION,
+  name: ALL_MENTION,
+  online: true,
+  all: true,
+};
 
 export interface MentionCandidateInput {
   /** The room roster, as DIDs. Includes members who are not connected. */
@@ -256,13 +300,22 @@ export function filterMentionCandidates(
   query: string,
 ): MentionCandidate[] {
   const lower = query.toLowerCase();
-  if (!lower) return [...candidates];
+  // A bare "@" lists everyone, `@all` last: Enter on it picks a person.
+  if (!lower) return [...candidates.filter((c) => !c.all), ...candidates.filter((c) => c.all)];
+  // `@all` leads only once typed out in full, and matches only by prefix.
+  // Short of that it goes last: "@a" + Enter means Alice or Carla, never a
+  // ping to everyone.
+  const rank = (c: MentionCandidate) => (!c.all ? 1 : c.name === lower ? 2 : 0);
   return candidates
-    .filter((candidate) => candidate.name.toLowerCase().includes(lower))
+    .filter((candidate) =>
+      candidate.all
+        ? candidate.name.startsWith(lower)
+        : candidate.name.toLowerCase().includes(lower))
     .sort((a, b) => {
       const aPrefix = a.name.toLowerCase().startsWith(lower);
       const bPrefix = b.name.toLowerCase().startsWith(lower);
-      return Number(bPrefix) - Number(aPrefix) ||
+      return rank(b) - rank(a) ||
+        Number(bPrefix) - Number(aPrefix) ||
         Number(b.online) - Number(a.online) ||
         a.name.localeCompare(b.name);
     });

@@ -263,8 +263,11 @@ export function announceMessage(
     // to be able to speak both shapes.
     const isDm = msg.roomCode.startsWith("dm-");
     // A DM is addressed to you by construction, so it counts as a mention for
-    // a conversation turned down to mentions only.
+    // a conversation turned down to mentions only. So does `@all`, as on
+    // Discord: it is for what everyone needs to see, and muting a
+    // conversation still silences it.
     const mentioned = isDm || mentionsMe(msg.content ?? "", ctx.selfIds);
+    const byName = isDm || mentionsMe(msg.content ?? "", ctx.selfIds, false);
     // A channel, the original chat included, goes by its own mode when one
     // was picked for it, and by the room's otherwise.
     const channelId = isDm ? "" : messageChannel(msg);
@@ -314,9 +317,10 @@ export function announceMessage(
     } else if (mentioned) {
       // The channel, when it is not the original chat: "mentioned you"
       // alone sends the reader to the wrong place in a busy room.
+      const who = byName ? "you" : "@all";
       title = channel
-        ? `${msg.senderName} mentioned you in #${channel.name}`
-        : `${msg.senderName} mentioned you`;
+        ? `${msg.senderName} mentioned ${who} in #${channel.name}`
+        : `${msg.senderName} mentioned ${who}`;
       preview = `${msg.senderName}: ${body}`;
     } else {
       // The message's OWN room, not the one on screen: titling a background

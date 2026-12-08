@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { renderMessageMarkdown } from "./markdown";
 import {
+  ALL_CANDIDATE,
+  ALL_MENTION,
   buildMentionCandidates,
   filterMentionCandidates,
   humanize,
+  mentionsAll,
   mentionsMe,
   segmentDraft,
   serialize,
@@ -188,6 +191,80 @@ describe("mentions", () => {
       const selfDids = ["did:key:z6MkMe"];
       const content = "@[did:key:z6MkAlice] @[did:key:z6MkMe] @[did:key:z6MkBob]";
       expect(mentionsMe(content, selfDids)).toBe(true);
+    });
+
+    it("counts @[all] as mentioning everyone, unless told not to", () => {
+      expect(mentionsMe("@[all] standup", ["did:key:z6MkMe"])).toBe(true);
+      expect(mentionsMe("@[all] standup", ["did:key:z6MkMe"], false)).toBe(false);
+      expect(mentionsAll("@[all] standup")).toBe(true);
+      expect(mentionsAll("@all standup")).toBe(false);
+      expect(mentionsAll("@\\[all\\] standup")).toBe(false);
+    });
+  });
+});
+
+describe("@all", () => {
+  const alice = new Map([["Alice", "did:key:z6MkAlice"]]);
+  const on = { all: true };
+
+  it("counts a typed @all in a room, without a pick", () => {
+    expect(segmentDraft("@all standup", alice, on)).toEqual([
+      { text: "@all", did: ALL_MENTION },
+      { text: " standup", did: null },
+    ]);
+    expect(serialize("hey @all and @Alice", alice, on)).toBe(
+      "hey @[all] and @[did:key:z6MkAlice]"
+    );
+    expect(serialize("@all.", alice, on)).toBe("@[all].");
+  });
+
+  it("leaves @all literal where it is off (a DM)", () => {
+    expect(serialize("@all standup", alice)).toBe("@all standup");
+  });
+
+  it("does not take a longer word or an address", () => {
+    expect(serialize("@allison me@all.example @all-hands", alice, on)).toBe(
+      "@allison me@all.example @all-hands"
+    );
+  });
+
+  it("lets a picked member really named 'all' keep the name", () => {
+    const map = new Map([["all", "did:key:z6MkAll"]]);
+    expect(serialize("@all hi", map, on)).toBe("@[did:key:z6MkAll] hi");
+  });
+
+  it("reads as @all on a client that predates it", () => {
+    // An older client resolves "all" as an unknown DID: its first 12 characters.
+    expect(humanize("@[all] hi", (did) => did.slice(0, 12))).toBe(
+      '<span class="font-medium text-primary">@all</span> hi'
+    );
+  });
+
+  describe("in the popup", () => {
+    const members = [
+      ALL_CANDIDATE,
+      { did: "did:alice", name: "Alice", online: true },
+      { did: "did:carla", name: "Carla", online: true },
+    ];
+    const names = (q: string) => filterMentionCandidates(members, q).map((c) => c.name);
+
+    it("goes last before anything is typed, so '@' + Enter picks a person", () => {
+      expect(names("")).toEqual(["Alice", "Carla", "all"]);
+    });
+
+    it("goes after members until typed out, so Enter on '@a' never pings everyone", () => {
+      expect(names("a")).toEqual(["Alice", "Carla", "all"]);
+      expect(names("al")).toEqual(["Alice", "all"]);
+      expect(names("all")).toEqual(["all"]);
+    });
+
+    it("leads once typed out, even ahead of a member who matches", () => {
+      const withAllie = [...members, { did: "did:allie", name: "Allie", online: true }];
+      expect(filterMentionCandidates(withAllie, "all").map((c) => c.name)).toEqual(["all", "Allie"]);
+    });
+
+    it("matches only by prefix", () => {
+      expect(names("l")).toEqual(["Alice", "Carla"]);
     });
   });
 });
