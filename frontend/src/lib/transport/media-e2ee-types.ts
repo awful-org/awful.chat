@@ -53,6 +53,14 @@ export interface WireMediaPresence {
    * earlier footage as live. It may lag the true counter, never lead it.
    */
   c?: Partial<Record<MediaKind, number>>;
+  /**
+   * Orders one sender's announcements: it goes up every time the epochs
+   * announced change, and never down. Presence travels by more than one
+   * path (gossip and direct streams), so an older frame can arrive after a
+   * newer one; a receiver keeps the announcement with the higher `n`. Absent
+   * from an older build, whose frames are taken in arrival order.
+   */
+  n?: number;
 }
 
 /**

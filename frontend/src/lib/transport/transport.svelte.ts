@@ -5331,7 +5331,9 @@ export async function connect() {
       // Waits here, for as long as it takes, when another tab has the seat.
       // An ephemeral session has a peerId of its own, so it neither needs the
       // seat nor may take it from the tab running the user's account.
-      if (!_ephemeralSession) await acquireNodeLock(_nodeLockEvents);
+      // False when the tab stopped wanting the seat while it waited (it
+      // locked): no node, and nothing to retry until the next connect().
+      if (!_ephemeralSession && (await acquireNodeLock(_nodeLockEvents)) === false) return;
       // A launch from the saved configuration may still be reading the
       // served one, and the node keeps the relay it starts with: give that
       // read a second, or a moved relay is dialled where it used to be.
