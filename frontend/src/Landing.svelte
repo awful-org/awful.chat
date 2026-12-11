@@ -488,7 +488,7 @@
   <footer class="footer">
     <div class="footer-content container">
       <div>
-        <div class="footer-logo">Awful<span class="acc">.chat</span></div>
+        <div class="footer-logo">Awful<span class="acc">.</span>chat</div>
         <div class="footer-tagline">Privacy is <u>not</u> optional.</div>
       </div>
       <div class="footer-links">
