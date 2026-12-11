@@ -129,6 +129,13 @@ describe("media presence on the wire", () => {
     expect(mediaFromPresence(frame({ inCall: true, roomCode: ROOM }))).toBeNull();
   });
 
+  it("reads the order of an announcement, and drops a malformed one without the epochs", () => {
+    expect(mediaFromPresence(frame({ media: { v: 1, n: 7 } }))).toEqual({ v: 1, n: 7 });
+    for (const n of [-1, 1.5, "7", null, 2 ** 60]) {
+      expect(mediaFromPresence(frame({ media: { v: 1, n } }))).toEqual({ v: 1 });
+    }
+  });
+
   it.each([
     ["media that is not an object", "v1"],
     ["media null", null],

@@ -212,7 +212,7 @@ describe("prepareSend", () => {
     const h = harness();
     h.deps.rootFails = true;
     expect(await h.session.prepareSend("camera")).toBe(false);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
     expect(h.deps.sendPresence).not.toHaveBeenCalled();
   });
 
@@ -224,7 +224,7 @@ describe("prepareSend", () => {
     });
     expect(await h.session.prepareSend("camera")).toBe(false);
     expect(h.deps.roots[0].every((b) => b === 0)).toBe(true);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
   });
 
   it("fails closed when setSendKey throws synchronously", async () => {
@@ -233,7 +233,7 @@ describe("prepareSend", () => {
       throw new Error("boom");
     });
     expect(await h.session.prepareSend("screen-audio")).toBe(false);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
   });
 
   it("a failed republish withdraws the kind's previous epoch", async () => {
@@ -242,7 +242,7 @@ describe("prepareSend", () => {
     h.deps.sendPresence.mockClear();
     h.manager.setSendKey.mockRejectedValueOnce(new Error("lost"));
     expect(await h.session.prepareSend("camera")).toBe(false);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
     expect(h.deps.sendPresence).toHaveBeenCalledTimes(1);
     expect(h.manager.setSendKey).toHaveBeenLastCalledWith("camera", null);
   });
@@ -255,7 +255,7 @@ describe("prepareSend", () => {
     h.session.reset();
     key.resolve();
     expect(await p).toBe(false);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
     expect(h.deps.sendPresence).not.toHaveBeenCalled();
   });
 
@@ -267,7 +267,7 @@ describe("prepareSend", () => {
     h.session.endSend("camera");
     key.resolve();
     expect(await p).toBe(false);
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
   });
 });
 
@@ -278,13 +278,17 @@ describe("presence after start and end", () => {
     await h.session.prepareSend("screen");
     await h.session.prepareSend("screen-audio");
     const media = h.session.presence()!;
-    expect(Object.keys(media).sort()).toEqual(["c", "camera", "screen", "screen-audio", "v"]);
+    expect(Object.keys(media).sort()).toEqual(["c", "camera", "n", "screen", "screen-audio", "v"]);
     h.deps.sendPresence.mockClear();
     h.session.endSend("screen");
     expect(h.manager.setSendKey).toHaveBeenLastCalledWith("screen", null);
     expect(h.deps.sendPresence).toHaveBeenCalledTimes(1);
-    expect(h.session.presence()).toEqual({
+    const after = h.session.presence()!;
+    // The epochs announced changed, so the announcement is a later one.
+    expect(after.n).toBeGreaterThan(media.n!);
+    expect(after).toEqual({
       v: 1,
+      n: after.n,
       camera: media.camera,
       "screen-audio": media["screen-audio"],
       c: { camera: 0, "screen-audio": 0 },
@@ -298,8 +302,8 @@ describe("presence after start and end", () => {
   });
 
   it("announces the version even with nothing sent, unsupported browsers too", () => {
-    expect(harness().session.presence()).toEqual({ v: 1 });
-    expect(harness(null).session.presence()).toEqual({ v: 1 });
+    expect(harness().session.presence()).toEqual({ v: 1, n: expect.any(Number) });
+    expect(harness(null).session.presence()).toEqual({ v: 1, n: expect.any(Number) });
   });
 });
 
@@ -374,6 +378,28 @@ describe("receiving", () => {
     expect(h.manager.setReceiveKey).toHaveBeenCalledTimes(1);
     expect(h.manager.setReceiveKey).toHaveBeenCalledWith("alice", "camera", e2, null);
     await flush();
+    expect(h.session.receiveReady("alice", "camera")).toBe(false);
+  });
+
+  it("an older announcement arriving after a newer one changes nothing", async () => {
+    const h = harness();
+    const live = newMediaEpoch();
+    h.session.updatePeers(peers([["alice", { v: 1, n: 5 }]]));
+    h.session.updatePeers(peers([["alice", { v: 1, n: 6, camera: live }]]));
+    await flush();
+    expect(h.session.receiveReady("alice", "camera")).toBe(true);
+    // The frame from before the camera started, late: by more than one path.
+    h.session.updatePeers(peers([["alice", { v: 1, n: 5 }]]));
+    await flush();
+    expect(h.session.receiveReady("alice", "camera")).toBe(true);
+    expect(h.manager.setReceiveKey).not.toHaveBeenCalledWith("alice", "camera", live, null);
+    // The same after a moment off the roster.
+    h.session.updatePeers(peers([]));
+    h.session.updatePeers(peers([["alice", { v: 1, n: 5 }]]));
+    await flush();
+    expect(h.session.receiveReady("alice", "camera")).toBe(true);
+    // A later one that withdraws it is still obeyed.
+    h.session.updatePeers(peers([["alice", { v: 1, n: 7 }]]));
     expect(h.session.receiveReady("alice", "camera")).toBe(false);
   });
 
@@ -582,7 +608,7 @@ describe("counter floor", () => {
     h.session.endSend("screen");
     expect(h.session.presence()!.c).toEqual({ camera: 300 });
     h.session.reset();
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
     await h.session.prepareSend("camera");
     expect(h.session.presence()!.c).toEqual({ camera: 0 });
   });
@@ -702,7 +728,7 @@ describe("reset", () => {
     expect(h.manager.reset).toHaveBeenCalledTimes(1);
     expect(h.deps.onState).toHaveBeenLastCalledWith({ mode: "off", peers: new Map() });
     h.deps.inCall = true;
-    expect(h.session.presence()).toEqual({ v: 1 });
+    expect(h.session.presence()).toEqual({ v: 1, n: expect.any(Number) });
     expect(h.session.receiveReady("alice", "camera")).toBe(false);
     // A new call: an epoch retired in the last one is a stranger again.
     h.manager.setReceiveKey.mockClear();
