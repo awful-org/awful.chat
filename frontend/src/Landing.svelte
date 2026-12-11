@@ -196,7 +196,7 @@
   <section class="hero" id="hero">
     <div class="copy">
       <div class="section-num">01 Introduction</div>
-      <h1>Privacy is <span class="not">not</span> optional.</h1>
+      <h1>Privacy <br />is <span class="not">not</span> <br />optional.</h1>
     </div>
     <div class="art" bind:this={artBox}>
       <canvas bind:this={cv} aria-hidden="true"></canvas>
@@ -653,11 +653,23 @@
       aspect-ratio: auto;
       margin: 0;
     }
-    /* The mosaic over the eyes sits between the headline's shade and its
+    /* The headline stands clear of the nav, just above the button: the
+       space between the two is where it sits, not under the nav's edge.
+       The mosaic over the eyes sits between the headline's shade and its
        letters: so the block itself is not a layer, its parts are. */
     .copy {
-      padding-top: 6.5rem;
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(100% - var(--tip-y, 46%) + 5rem);
+      padding: 0 var(--gut);
       z-index: auto;
+    }
+    .copy h1 {
+      font-size: clamp(44px, min(4.6vw, 8svh), 88px);
+    }
+    .copy .section-num {
+      display: none;
     }
     .copy > * {
       position: relative;
@@ -679,8 +691,10 @@
         0 0 28px var(--bg),
         0 0 10px var(--bg);
     }
+    /* Between the fingertips, on their row (fresco.ts sets --tip-y). */
     .cta {
-      top: 70%;
+      top: var(--tip-y, 46%);
+      transform: translate(-50%, -50%);
     }
     .desc {
       position: absolute;
@@ -704,6 +718,11 @@
     }
   }
   @media (max-width: 899px) {
+    /* One line after another as the width allows: the three-line stack is
+       for the wide hero, where the headline stands over the button. */
+    h1 br {
+      display: none;
+    }
     .art {
       aspect-ratio: auto;
       height: 340px;
