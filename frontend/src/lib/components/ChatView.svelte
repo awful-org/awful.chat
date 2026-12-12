@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import { SvelteSet } from "svelte/reactivity";
+  import { ChatDrafts } from "$lib/chat-drafts.svelte";
   import { blocks, isBlockedDid } from "$lib/blocks.svelte";
   import { foldBlocked } from "$lib/blocked-folds";
   import { foldCallCards } from "$lib/call-card";
@@ -119,6 +120,7 @@
   import {
     transportState,
     sendMessage,
+    requireComposerRoom,
     selfId,
     isSelfSender,
     peerId as myPeerId,
@@ -246,6 +248,7 @@
   });
 
   interface Props {
+    drafts?: ChatDrafts;
     roomCode: string;
     /**
      * The room's name is on screen at the top of the sidebar: the header
@@ -295,6 +298,7 @@
   }
 
   let {
+    drafts = new ChatDrafts(),
     roomCode,
     roomName,
     onLeave,
@@ -384,7 +388,13 @@
   );
   const showUserList = $derived(uiState.userListOpen);
 
-  let draft = $state("");
+  const composer = $derived(drafts.forChat(roomCode, channel));
+  let disposed = false;
+  onDestroy(() => { disposed = true; });
+  function stillHere(target: typeof composer) {
+    return !disposed && target.active && target === composer;
+  }
+  const draft = $derived(composer.text);
   let commandPopupOpen = $state(false);
   let commandSelectedIndex = $state(0);
   let commandHint = $state<string | null>(null);
@@ -398,7 +408,7 @@
    * because the composer highlight is derived from it - a plain Map would
    * leave a freshly picked mention unhighlighted until the next keystroke.
    */
-  const draftMentionMap = new SvelteMap<string, string>();
+  const draftMentionMap = $derived(composer.mentions);
   let replyTargetId = $state<string | null>(null);
   let reactionPickerFor = $state<string | null>(null);
   let reactionAnchor = $state<DOMRect | null>(null);
@@ -537,8 +547,6 @@
    */
   let sendingToken = 0;
 
-  onDestroy(() => clearSendingPreview());
-
   function beginSendingPreview(files: File[], caption: string): number {
     clearSendingPreview();
     sendingPreviews = files.map((file) => ({
@@ -663,14 +671,31 @@
     )
   );
 
-  // A reply started in one channel is not sent into the next one.
+  // Only text and its mention bindings follow the conversation.
   $effect(() => {
-    void channel;
+    void composer;
     untrack(() => {
       replyTargetId = null;
       messageMenu = null;
       editingId = null;
+      editDraft = "";
+      editMentions.clear();
+      gifPickerOpen = false;
+      composerEmojiOpen = false;
+      reactionPickerFor = null;
+      commandPopupOpen = false;
+      commandHint = null;
+      mentionPopupOpen = false;
+      mentionPrefix = "";
+      sendError = null;
+      autoResize();
     });
+    return () =>
+      untrack(() => {
+        clearTimeout(commandHintTimer);
+        clearStagedFiles();
+        clearSendingPreview();
+      });
   });
 
   /**
@@ -1133,11 +1158,11 @@
   /** The slash button: same popup as typing "/", click again to undo. */
   function toggleCommandPalette() {
     if (commandPopupOpen) {
-      draft = draft.replace(/^\//, "");
+      composer.text = draft.replace(/^\//, "");
       updateCommandState();
       return;
     }
-    if (!draft.startsWith("/")) draft = "/" + draft;
+    if (!draft.startsWith("/")) composer.text = "/" + draft;
     updateCommandState();
     requestAnimationFrame(() => {
       textareaEl?.focus();
@@ -1148,7 +1173,7 @@
   }
 
   function selectCommand(cmd: { name: string; usage: string }) {
-    draft = `/${cmd.name} `;
+    composer.text = `/${cmd.name} `;
     commandPopupOpen = false;
     requestAnimationFrame(() => {
       textareaEl?.focus();
@@ -1248,11 +1273,11 @@
     const cursor = textareaEl.selectionStart;
     const beforeText = draft.slice(0, cursor);
     const at = beforeText.lastIndexOf("@");
-    draft = `${draft.slice(0, at)}@${member.name} ${draft.slice(cursor)}`;
+    composer.text = `${draft.slice(0, at)}@${member.name} ${draft.slice(cursor)}`;
     // A typed @all already counts; a member named "all" picked earlier must
     // not take this one over.
-    if (member.all) draftMentionMap.delete(ALL_MENTION);
-    else draftMentionMap.set(member.name, member.did);
+    if (member.all) composer.setMention(ALL_MENTION, null);
+    else composer.setMention(member.name, member.did);
     mentionPopupOpen = false;
     mentionPrefix = "";
     requestAnimationFrame(() => {
@@ -1378,13 +1403,17 @@
   }
 
   async function saveEdit() {
+    const origin = composer;
     const target = editingId ? messageById.get(editingId) : null;
     const text = serialize(editDraft, editMentions).trim();
     stopEdit();
-    if (!target || !text || text === (target.content ?? "").trim()) return;
+    if (!stillHere(origin) || !target || target.roomCode !== origin.roomCode ||
+        !text || text === (target.content ?? "").trim()) return;
     try {
+      requireComposerRoom(origin.roomCode);
       await editMessage(target, text);
     } catch (err) {
+      if (!stillHere(origin)) return;
       sendError = err instanceof Error ? err.message : "Could not save the edit";
     }
   }
@@ -1413,12 +1442,17 @@
     // sending previews already carry their own generation tokens.
     const text = draft.trim();
     if (!text && stagedFiles.length === 0) return;
-    const submittedDraft = draft;
-    const submittedRoom = roomCode;
+    const submittedComposer = composer;
+    if (!stillHere(submittedComposer)) return;
+    const clearSubmitted = composer.captureSend();
+    const submittedRoom = submittedComposer.roomCode;
+    const destination = { expectedRoom: submittedRoom, channel: submittedComposer.channel };
     const submittedFiles = [...stagedFiles];
     const sentReplyId = replyTargetId;
     sendError = null;
     try {
+    requireComposerRoom(submittedRoom);
+    if (replyTarget && replyTarget.roomCode !== submittedRoom) throw new Error("Conversation changed");
 
     const salute = text === SALUTE_TRIGGER;
     if (salute) commandPopupOpen = false;
@@ -1433,6 +1467,8 @@
       for (const [pluginId, registered] of registry) {
         if (!isPluginEnabled(pluginId)) continue;
         const plugin = await getPlugin(pluginId);
+        if (!stillHere(submittedComposer)) return;
+        requireComposerRoom(submittedRoom);
         if (!plugin || !plugin.commands || !(commandName in plugin.commands))
           continue;
 
@@ -1448,17 +1484,19 @@
 
         try {
           await handler(args, hostApi);
+          if (!submittedComposer.active) return;
           dismissPluginErrors(before);
+          if (!clearSubmitted() || !stillHere(submittedComposer)) return;
           stopTyping();
-          draft = "";
           clearSentReply(sentReplyId);
           autoScroll = true;
           requestAnimationFrame(() => {
+            if (!stillHere(submittedComposer)) return;
             autoResize();
             textareaEl?.focus();
           });
         } catch (err) {
-          console.error(`[chat] command /${commandName} failed:`, err);
+          if (!submittedComposer.active) return;
           // The plugin's own words, in the chat where they were asked for;
           // the draft stays for fixing.
           // The room it was typed in, not whichever is open once it threw.
@@ -1473,6 +1511,7 @@
       }
 
       if (!found) {
+        if (!stillHere(submittedComposer)) return;
         commandHint = `Unknown command /${commandName} - type / to see what is available`;
         // Typing clears it too, but a hint left alone must fade by itself.
         clearTimeout(commandHintTimer);
@@ -1498,53 +1537,49 @@
       // hold the draft, the staged picture and a "Saving and sending" line
       // until the send finished - a second copy of the message, off to the
       // side. A send that fails hands everything back.
-      const submittedReplyId = replyTargetId;
-      const submittedMentions = new Map(draftMentionMap);
       clearStagedFiles();
       stopTyping();
-      draft = "";
+      const finish = submittedComposer.beginAttachmentSend();
       replyTargetId = null;
-      draftMentionMap.clear();
       mentionPopupOpen = false;
       autoScroll = true;
-      requestAnimationFrame(() => autoResize());
+      requestAnimationFrame(() => { if (stillHere(submittedComposer)) autoResize(); });
       try {
-        await sendFiles(submittedFiles, wireText, { replyTo });
+        await sendFiles(submittedFiles, wireText, { ...destination, replyTo });
+        finish(true);
       } catch (err) {
         // Back into the composer, unless something new was started there.
-        if (roomCode === submittedRoom && !draft && stagedFiles.length === 0) {
-          draft = submittedDraft;
-          for (const [name, did] of submittedMentions) draftMentionMap.set(name, did);
-          replyTargetId = submittedReplyId;
+        if (finish(false) && stillHere(submittedComposer) && stagedFiles.length === 0) {
+          replyTargetId ??= sentReplyId;
           stagedFiles = submittedFiles;
-          requestAnimationFrame(() => autoResize());
+          requestAnimationFrame(() => { if (stillHere(submittedComposer)) autoResize(); });
         }
         throw err;
       } finally {
         clearSendingPreview(sendToken);
       }
-      requestAnimationFrame(() => textareaEl?.focus());
+      requestAnimationFrame(() => { if (stillHere(submittedComposer)) textareaEl?.focus(); });
       return;
     } else if (replyTarget) {
-      await sendReply(wireText, replyTarget);
+      await sendReply(wireText, replyTarget, submittedRoom);
     } else {
-      await sendMessage(wireText);
+      await sendMessage(wireText, destination);
     }
 
-    if (roomCode !== submittedRoom || draft !== submittedDraft) return;
+    if (!clearSubmitted() || !stillHere(submittedComposer)) return;
     stopTyping();
-    draft = "";
     clearSentReply(sentReplyId);
-    draftMentionMap.clear();
     mentionPopupOpen = false;
     autoScroll = true;
     // The composer grew with the multiline draft; clearing the value does
     // not fire input, so shrink it back explicitly.
     requestAnimationFrame(() => {
+      if (!stillHere(submittedComposer)) return;
       autoResize();
       textareaEl?.focus();
     });
     } catch (err) {
+      if (!stillHere(submittedComposer)) return;
       sendError = err instanceof Error ? err.message : "Could not send. Your draft and files have been kept.";
     }
   }
@@ -1618,12 +1653,12 @@
   function insertEmoji(emoji: string) {
     const el = textareaEl;
     if (!el) {
-      draft += emoji;
+      composer.text += emoji;
       return;
     }
     const start = el.selectionStart;
     const end = el.selectionEnd;
-    draft = draft.slice(0, start) + emoji + draft.slice(end);
+    composer.text = draft.slice(0, start) + emoji + draft.slice(end);
     // The value lands on the next flush, so the caret has to wait for it.
     requestAnimationFrame(() => {
       if (!textareaEl) return;
@@ -1742,16 +1777,20 @@
   }
 
   async function sendOrReplyWithMessage(content: string): Promise<void> {
+    const origin = composer;
+    if (!stillHere(origin)) return;
     // Send a message (text or URL) with reply context if set. Mirrors the
     // reply branching logic from submit() so GIF selections preserve reply targets.
     const sentReplyId = replyTargetId;
     try {
-      if (replyTarget) await sendReply(content, replyTarget);
-      else await sendMessage(content);
+      if (replyTarget) await sendReply(content, replyTarget, origin.roomCode);
+      else await sendMessage(content, { expectedRoom: origin.roomCode, channel: origin.channel });
     } catch (err) {
+      if (!stillHere(origin)) return;
       sendError = err instanceof Error ? err.message : "Could not send this GIF; please try again.";
       return;
     }
+    if (!stillHere(origin)) return;
     // Clear reply state exactly as submit() does.
     clearSentReply(sentReplyId);
     autoScroll = true;
@@ -1762,11 +1801,15 @@
   }
 
   function handleGifFileSelect(file: File) {
+    const origin = composer;
+    if (!stillHere(origin) || (replyTarget && replyTarget.roomCode !== origin.roomCode)) return;
     // A saved uploaded gif re-enters as a fresh file send: re-seeded, and
     // inlined into the message when small enough.
     const sendToken = beginSendingPreview([file], "");
     const sentReplyId = replyTargetId;
     sendFiles([file], "", {
+      expectedRoom: origin.roomCode,
+      channel: origin.channel,
       replyTo: replyTarget
         ? {
             id: replyTarget.id,
@@ -1775,9 +1818,12 @@
           }
         : undefined,
     })
-      .catch((err) => { sendError = err instanceof Error ? err.message : "Could not send this GIF; please try again."; })
+      .catch((err) => {
+        if (stillHere(origin)) sendError = err instanceof Error ? err.message : "Could not send this GIF; please try again.";
+      })
       .finally(() => {
         clearSendingPreview(sendToken);
+        if (!stillHere(origin)) return;
         // Clear reply state exactly as submit() does.
         clearSentReply(sentReplyId);
         autoScroll = true;
@@ -1807,8 +1853,10 @@
   }
 
   async function addFilesToStage(files: FileList | File[]) {
+    const target = composer;
     const incoming = Array.from(files);
-    if (!incoming.length) return;
+    if (!incoming.length || !stillHere(target)) return;
+    target.changed();
 
     const dedup = new Map(stagedFiles.map((file) => [fileKey(file), file]));
     const existingFingerprints = new Set<string>();
@@ -1818,6 +1866,7 @@
       let fp = stagedFileFingerprints.get(key);
       if (!fp) {
         fp = await fingerprintFile(file);
+        if (!stillHere(target)) return;
         stagedFileFingerprints.set(key, fp);
       }
       existingFingerprints.add(fp);
@@ -1829,6 +1878,7 @@
       if (dedup.size >= MAX_MESSAGE_FILES) break;
       const key = fileKey(file);
       const fp = await fingerprintFile(file);
+      if (!stillHere(target)) return;
       if (existingFingerprints.has(fp)) continue;
       existingFingerprints.add(fp);
       stagedFileFingerprints.set(key, fp);
@@ -2021,7 +2071,7 @@
     if (untrack(() => draft).trim()) return;
     const pending = takeDroppedReplyDraft(code);
     if (!pending) return;
-    draft = pending;
+    composer.text = pending;
     void tick().then(autoResize);
   });
 
@@ -2169,7 +2219,7 @@
   $effect(() => {
     if (!incomingSharedFiles.length) return;
     void addFilesToStage(incomingSharedFiles);
-    if (incomingSharedText && !draft.trim()) draft = incomingSharedText;
+    if (incomingSharedText && !draft.trim()) composer.text = incomingSharedText;
     onConsumeIncomingShared?.();
   });
 
@@ -2470,6 +2520,7 @@
     const hasText = typingPrefs.sendTyping && !dmRequest && draft.trim().length > 0;
     typing.input(hasText, Date.now(), () => {
       if (!roomCode.startsWith("dm-")) return { roomCode, dmPeerId: null, channel };
+      if (roomCode !== transportState.roomCode) return null;
       const dmPeerId = transportState.activeDmPeerId;
       return dmPeerId ? { roomCode, dmPeerId, channel: "" } : null;
     });
@@ -4317,20 +4368,23 @@
             </Button>
           {/snippet}
         </Tip>
-        <MentionInput
-          bind:el={textareaEl}
-          bind:value={draft}
-          segments={draftSegments}
-          onkeydown={handleKeydown}
-          padLeft
-          placeholder={composerPlaceholder(heading, isMobile)}
-          oninput={() => {
-            autoResize();
-            updateMentionState();
-            updateCommandState();
-            noteDraftTyping();
-          }}
-        />
+        <!-- Keep native undo history and emoji completions in their own chat. -->
+        {#key composer}
+          <MentionInput
+            bind:el={textareaEl}
+            bind:value={composer.text}
+            segments={draftSegments}
+            onkeydown={handleKeydown}
+            padLeft
+            placeholder={composerPlaceholder(heading, isMobile)}
+            oninput={() => {
+              autoResize();
+              updateMentionState();
+              updateCommandState();
+              noteDraftTyping();
+            }}
+          />
+        {/key}
         {#if sendError}
           <p role="alert" class="mb-1 rounded border border-destructive/30 bg-background px-2 py-1 text-xs text-destructive">{sendError}</p>
         {:else if serialize(draft, draftMentionMap, draftOptions).length > MAX_CHAT_CONTENT_LENGTH}

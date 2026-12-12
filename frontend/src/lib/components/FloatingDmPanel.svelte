@@ -46,14 +46,17 @@
   import TypingIndicator from "./TypingIndicator.svelte";
   import { MessageType, type Message } from "$lib/types/message";
   import { dmReceiptIds } from "$lib/dm-receipt";
+  import type { ChatDraft } from "$lib/chat-drafts.svelte";
+  import { serialize } from "$lib/mentions";
 
   interface Props {
+    composer: ChatDraft;
     /** Focus this conversation in the DMs tab and close the panel. */
     onExpand: (peerId: string) => void;
   }
-  let { onExpand }: Props = $props();
+  let { onExpand, composer }: Props = $props();
 
-  let draft = $state("");
+  const draft = $derived(composer.text);
   let sendError = $state<string | null>(null);
   let sending = $state(false);
   /** Same warning as the DMs tab: offline, and either inbox off. */
@@ -64,11 +67,11 @@
 
   // Emoji shortcode autocomplete (":wave" -> popup -> unicode). Same pure
   // logic MentionInput.svelte drives its own popup with; this input is a
-  // single line with no mentions, so it is wired directly rather than
+  // compact with no mention picker, so it is wired directly rather than
   // pulling in MentionInput's mirror-and-highlight machinery, whose padding
   // is baked in for the composer's overlaid icon buttons and would leave a
   // large dead gap in this panel's much narrower input.
-  let inputEl = $state<HTMLInputElement | null>(null);
+  let inputEl = $state<HTMLTextAreaElement | null>(null);
   const dmInputId = $props.id();
   let caret = $state(0);
   let selectionEnd = $state(0);
@@ -96,7 +99,7 @@
     emojiSearching = true;
     let cancelled = false;
     void searchEmoji(current.query).then((results) => {
-      if (cancelled || draft !== atDraft) return;
+      if (cancelled || !composer.active || draft !== atDraft) return;
       emojiSearching = false;
       emojiSuggestions = results;
       const exact = results.find((emoji) => emoji.shortcode === current.query);
@@ -108,10 +111,10 @@
   async function chooseEmoji(emoji: EmojiSuggestion) {
     if (!emojiToken_) return;
     const next = insertEmoji(draft, emojiToken_, emoji.unicode);
-    draft = next.value;
+    composer.text = next.value;
     emojiSuggestions = [];
     await tick();
-    if (!inputEl) return;
+    if (!composer.active || !inputEl) return;
     inputEl.focus();
     inputEl.setSelectionRange(next.caret, next.caret);
     syncCaret();
@@ -229,19 +232,19 @@
   async function send(): Promise<void> {
     const body = draft.trim();
     const peerId = dmPanel.peerId;
-    if (!body || !peerId || sending) return;
+    const target = composer;
+    if (!body || !peerId || sending || !target.active || dmPanel.roomCode !== target.roomCode) return;
     sending = true;
-    const submittedDraft = draft;
+    const clearSubmitted = target.captureSend();
     sendError = null;
     try {
       // Explicit peer: the panel is not the conversation the view is on, which
       // is the entire point of it.
-      await sendDirectMessage(body, { peerId });
-      if (dmPanel.peerId === peerId && draft === submittedDraft) {
-        stopTyping();
-        draft = "";
-      }
+      const text = serialize(body, target.mentions, { all: false });
+      await sendDirectMessage(text, { peerId, expectedRoom: target.roomCode });
+      if (clearSubmitted()) stopTyping();
     } catch (err) {
+      if (!target.active || dmPanel.roomCode !== target.roomCode) return;
       sendError = err instanceof Error ? err.message : "Could not send; your draft has been kept.";
     } finally {
       sending = false;
@@ -443,9 +446,10 @@
               </div>
             </div>
           {/if}
-          <input
+          <textarea
+            rows="1"
             bind:this={inputEl}
-            bind:value={draft}
+            bind:value={composer.text}
             autocomplete="off"
             onkeydown={onKeydown}
             oninput={() => { syncCaret(); noteDraftTyping(); }}
@@ -461,8 +465,8 @@
             aria-autocomplete="list"
             aria-controls={emojiOpen ? `${dmInputId}-emojis` : undefined}
             aria-activedescendant={emojiOpen && emojiSuggestions.length ? `${dmInputId}-emoji-${emojiSelected}` : undefined}
-            class="w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs outline-none focus:border-primary"
-          />
+            class="block w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-xs outline-none focus:border-primary"
+          ></textarea>
         </div>
         <button
           type="button"

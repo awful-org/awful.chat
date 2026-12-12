@@ -407,6 +407,7 @@ export type { Message };
 // ── State shapes ──────────────────────────────────────────────────────────────
 
 interface SendMessageOptions {
+  expectedRoom?: string;
   /**
    * The channel to send into (channels.ts). Absent: the one open in the
    * room. Never set in a DM, which has none.
@@ -5854,7 +5855,7 @@ async function _sendDmBatch(
   if (!peerDid) throw new Error("Cannot send yet: still verifying who this peer is.");
   const batch = batchOf(wire);
   const peerId = didToPeerId(peerDid);
-  if (peerId && (await sendDmFrame(peerId, batch))) {
+  if (peerId && (await sendDmFrame(peerId, batch, peerDid))) {
     guard();
     applyMessageStatus(wire.id, "sent");
     return "sent";
@@ -5883,14 +5884,27 @@ async function _sendDmBatch(
   return "sent";
 }
 
+// A pane can still show A while the transport is loading B's history.
+// Refuse the submission before resolving recipients or processing files.
+export function requireComposerRoom(expectedRoom: string): void {
+  if (
+    !expectedRoom ||
+    expectedRoom !== transportState.roomCode ||
+    expectedRoom.startsWith("dm-") !== (transportState.chatMode === "dm")
+  ) {
+    throw new Error("Conversation changed. Try again when it finishes opening.");
+  }
+}
+
 export async function sendMessage(
   text: string,
   options: SendMessageOptions = {}
 ): Promise<void> {
+  if (options.expectedRoom !== undefined) requireComposerRoom(options.expectedRoom);
   requireWritableRoom(transportState.roomCode);
   const assertCurrent = captureSessionGuard();
   if (transportState.chatMode === "dm") {
-    await sendDirectMessage(text, { replyTo: options.replyTo });
+    await sendDirectMessage(text, { replyTo: options.replyTo, expectedRoom: options.expectedRoom });
     return;
   }
   const roomCode = transportState.roomCode;
@@ -5985,7 +5999,8 @@ export function sendRoomTyping(roomCode: string, typing: boolean, channel = ""):
   void _transport.broadcast(encode(frame), roomCode).catch(() => {});
 }
 
-export async function sendReply(text: string, target: Message): Promise<void> {
+export async function sendReply(text: string, target: Message, expectedRoom = target.roomCode): Promise<void> {
+  if (target.roomCode !== expectedRoom) throw new Error("Conversation changed");
   // The same helper the composer preview and the render path use. Building the
   // snapshot by hand here left an image-only target quoting an EMPTY string,
   // which is the bug this fixes - and this is the ordinary text-reply path, so
@@ -5994,6 +6009,8 @@ export async function sendReply(text: string, target: Message): Promise<void> {
   // by backfill, or on a fresh device, has only this snapshot to go on.
   const snapshot = getQuotableText(target);
   await sendMessage(text, {
+    expectedRoom: target.roomCode,
+    channel: messageChannel(target),
     type: MessageType.Reply,
     replyTo: {
       id: target.id,
@@ -6006,9 +6023,13 @@ export async function sendReply(text: string, target: Message): Promise<void> {
 export async function sendFiles(
   files: File[],
   text = "",
-  options: Pick<SendMessageOptions, "replyTo" | "channel"> & { roomCode?: string } = {}
+  options: Pick<SendMessageOptions, "replyTo" | "channel" | "expectedRoom"> & { roomCode?: string } = {}
 ): Promise<void> {
+  if (options.expectedRoom !== undefined) requireComposerRoom(options.expectedRoom);
   const roomCode = options.roomCode ?? transportState.roomCode;
+  if (options.expectedRoom !== undefined && roomCode !== options.expectedRoom) {
+    throw new Error("Conversation changed");
+  }
   requireWritableRoom(roomCode);
   if (!roomCode) throw new Error("Open a conversation before sending");
   const channel = _sendChannel(roomCode, options.channel);
@@ -6017,8 +6038,15 @@ export async function sendFiles(
     if (requireSession() !== session) throw new Error("Identity changed");
   };
   if (roomCode.startsWith("dm-")) {
+    const expectedDid = options.expectedRoom === undefined
+      ? undefined : dmPeerDid(transportState.activeDmPeerId ?? "");
     const did = await dmPeerDidForRoom(roomCode);
+    assertCurrent();
+    if (options.expectedRoom !== undefined && (!expectedDid || did !== expectedDid)) {
+      throw new Error("DM recipient changed");
+    }
     if (!did || await ensureDmRoomForPeer(did) !== roomCode) throw new Error("DM identity unavailable");
+    assertCurrent();
     // Answering a message request accepts it, files included.
     await acceptIfDmRequest(roomCode, did);
   }
@@ -6442,6 +6470,7 @@ export async function toggleReaction(
 
   if (transportState.chatMode === "dm") {
     await sendDirectMessage("", {
+      expectedRoom: roomCode,
       reaction: { to: messageId, emoji, op: reactionOp },
     });
     return;
@@ -6475,7 +6504,7 @@ export async function editMessage(target: Message, text: string): Promise<void> 
   const body = text.trim();
   if (!body || body === target.content.trim() || body.length > MAX_EDIT_LENGTH) return;
   if (transportState.chatMode === "dm") {
-    await sendDirectMessage(body, { edit: { to: target.id } });
+    await sendDirectMessage(body, { expectedRoom: target.roomCode, edit: { to: target.id } });
     return;
   }
   await sendMessage(body, {
