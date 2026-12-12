@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { notifyIdentityLock } from "./identity/lock-events";
 import {
   drainNotifyIntents,
   intentChannel,
@@ -29,6 +30,20 @@ beforeEach(async () => {
 });
 
 describe("notify intents", () => {
+  it("drops in-memory reply drafts at lock, including late drains", async () => {
+    keepDroppedReplyDraft("dm-a", "old session");
+    await storeNotifyIntent(intent({ roomCode: "dm-b", ts: 1 }));
+    let checks = 0;
+    await expect(drainNotifyIntents(() => {
+      if (++checks > 1) {
+        notifyIdentityLock();
+        throw new Error("Identity changed");
+      }
+    })).rejects.toThrow("Identity changed");
+    expect(takeDroppedReplyDraft("dm-a")).toBeNull();
+    expect(takeDroppedReplyDraft("dm-b")).toBeNull();
+  });
+
   it("keeps the channel a reply belongs in, and only a well-formed one", async () => {
     await storeNotifyIntent(intent({ channel: "gamesgames" }));
     const [drained] = await drainNotifyIntents();

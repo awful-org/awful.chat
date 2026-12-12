@@ -75,3 +75,13 @@ it("does not bind or send a room after locking during an asynchronous lookup", a
   expect(await sendDmFrame("12D3-remote-device", new Uint8Array([1]))).toBe(false);
   expect(state.transport.sendRoom).not.toHaveBeenCalled();
 });
+
+it("does not flush another identity's queued envelope over a rebound device", async () => {
+  const frame = new Uint8Array([5]);
+  const device = "12D3-remote-device";
+  expect(await sendDmFrame(device, frame, identity().did)).toBe(false);
+  const sending = sendDmFrame(device, frame, remote.did);
+  state.bindings.set(device, identity().did);
+  expect(await sending).toBe(false);
+  expect(state.transport.sendRoom).not.toHaveBeenCalled();
+});

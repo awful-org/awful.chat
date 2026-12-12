@@ -210,6 +210,7 @@ async function _activateSession(
   did: string
 ): Promise<void> {
   await initStorageCrypto(privateKey);
+  if (session) notifySessionEnd();
   session = { privateKey, publicKey, did };
   // The sweep seals with THIS identity's key, so whether it has run is a
   // property of the identity, not of the device.
@@ -518,7 +519,7 @@ export async function unlockWithImportedMnemonic(
  * Call this on logout or when the app moves to the background.
  */
 export { onIdentityLock } from "./lock-events";
-import { notifyIdentityLock } from "./lock-events";
+import { notifyIdentityLock, notifySessionEnd } from "./lock-events";
 
 export function lockIdentity(): void {
   if (session) {
