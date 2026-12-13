@@ -1,4 +1,7 @@
-FROM node:22.23-slim AS base
+# mediasoup's Linux 7 prebuild needs glibc >= 2.38 and CXXABI_1.3.15.
+# Use the same runtime libraries for its install-time check and production.
+FROM node:22.23-trixie-slim AS runtime
+FROM runtime AS base
 WORKDIR /app
 
 # mediasoup native build deps (needed if prebuilt binary is unavailable)
@@ -19,7 +22,7 @@ FROM deps AS builder
 COPY tsconfig.json *.ts ./
 RUN npm run build
 
-FROM node:22.23-slim AS runner
+FROM runtime AS runner
 WORKDIR /app
 
 # Create non-root user to avoid running node and mediasoup native worker as
@@ -36,5 +39,8 @@ EXPOSE 3000
 ENV NODE_ENV=production
 
 USER sfu
+
+# Exercise the actual pruned image, including native linking and permissions.
+RUN node -e "require('mediasoup').createWorker().then(w => w.close())"
 
 CMD ["node", "dist/index.js"]
