@@ -34,6 +34,7 @@ vi.mock("./transport.svelte", () => ({
   _transport: state.transport, _peerIdToDid: state.bindings,
   transportState: { messages: [], dmVersion: 0, dmQueuedP2POnly: new Set() },
   appendSorted: (a: unknown[], b: unknown) => [...a, b],
+  applyMessageStatus: vi.fn(),
   beginConversationOpen: () => () => true,
 }));
 import { ensureDmRoomForPeer, joinPhonebookDmRooms, sendDmFrame, sendDirectMessage } from "./dm.svelte";

@@ -386,7 +386,10 @@ export async function sendDirectMessage(
     guard();
     if (dmPeerDid(peerId) !== expectedDid) throw new Error("DM recipient changed");
   }
-  const roomCode = await ensureDmRoomForPeer(peerId);
+  // A known DID can bind the room locally. Using its device here waits for
+  // a fresh introduction during a reload, before we can even show the clock.
+  // sendDmFrame still verifies the device before any live delivery.
+  const roomCode = await ensureDmRoomForPeer(expectedDid ?? peerId);
   if (requireSession() !== session) throw new Error("Identity changed");
   if (options.expectedRoom !== undefined && roomCode !== options.expectedRoom) {
     throw new Error("DM recipient changed");
@@ -450,19 +453,70 @@ export async function sendDirectMessage(
     !looksLikeDid(resolvedPeerId) &&
     _transport.peers().includes(resolvedPeerId);
 
+  const mySenderId = identityStore.did ?? _transport.selfId();
+  const msg = signMessage({
+    id,
+    roomCode,
+    senderId: mySenderId,
+    senderName: "You",
+    timestamp: ts,
+    lamport,
+    type: options.reaction
+      ? MessageType.Reaction
+      : options.edit
+        ? MessageType.Edit
+        : options.replyTo
+          ? MessageType.Reply
+          : MessageType.Text,
+    content: options.reaction ? "" : body,
+    replyTo: options.edit ? undefined : options.replyTo,
+    reactionTo: options.reaction?.to ?? options.edit?.to,
+    reactionEmoji: options.reaction?.emoji,
+    reactionOp: options.reaction?.op,
+    attachments: [],
+    status: "sending",
+  });
+
+  // Persist before sending so even a synchronous receipt has a row to
+  // advance. Never overwrite a faster delivered/read ack with a late put.
+  await putMessage(msg, guard);
+  guard();
+  if (
+    transportState.chatMode === "dm" &&
+    transportState.roomCode === roomCode &&
+    transportState.activeDmPeerId === peerId
+  ) {
+    transportState.messages = appendSorted(transportState.messages, msg);
+  }
+  appendToDmPanel(msg);
+
   let delivered = false;
   if (isOnline) {
-    delivered = await sendDmFrame(resolvedPeerId!, envelope, peerDid);
+    // Presence can outlive the remote tab. Don't hold the offline queue
+    // and mailbox behind a full reconnect timeout. A late live send and
+    // the fallback carry the same message ID, just like a queue retry.
+    const live = sendDmFrame(resolvedPeerId!, envelope, peerDid).then((sent) => {
+      if (sent) {
+        guard();
+        applyMessageStatus(id, "sent");
+      }
+      return sent;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      delivered = await Promise.race([
+        live,
+        new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), 1500); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
     rec(ev("dm.send", { peer: resolvedPeerId, d: { delivered } }));
   }
-  if (requireSession() !== session) throw new Error("Identity changed");
-  // STARTED here, awaited after the local echo. The queue write is now a
-  // sealed read-modify-write of the whole queue (AES-GCM both ways), and
-  // awaiting it here put all of that in front of the user's own bubble - the
-  // exact send lag the echo below was reordered to remove.
-  let queued: Promise<void> | null = null;
+  guard();
   if (!delivered) {
-    queued = queueDmMessage(peerDid, envelope, id);
+    await queueDmMessage(peerDid, envelope, id);
+    guard();
     rec(
       ev("dm.queue", {
         peer:
@@ -493,57 +547,6 @@ export async function sendDirectMessage(
     }
   }
 
-  const mySenderId = identityStore.did ?? _transport.selfId();
-  let msg: Message = {
-    id,
-    roomCode,
-    senderId: mySenderId,
-    senderName: "You",
-    timestamp: ts,
-    lamport,
-    type: options.reaction
-      ? MessageType.Reaction
-      : options.edit
-        ? MessageType.Edit
-        : options.replyTo
-          ? MessageType.Reply
-          : MessageType.Text,
-    content: options.reaction ? "" : body,
-    replyTo: options.edit ? undefined : options.replyTo,
-    reactionTo: options.reaction?.to ?? options.edit?.to,
-    reactionEmoji: options.reaction?.emoji,
-    reactionOp: options.reaction?.op,
-    attachments: [],
-    // "sending" = queued locally, "sent" = handed to the transport;
-    // "delivered"/"read" arrive later via acks
-    status: delivered ? "sent" : "sending",
-  };
-
-  // Sign the message before storing
-  msg = signMessage(msg);
-
-  // Echo BEFORE the storage chain: put + watermark + seen + rooms refresh
-  // gated the local echo behind four storage operations, which read as
-  // send lag. Status updates flow into this same object via
-  // applyMessageStatus once acks arrive.
-  if (
-    transportState.chatMode === "dm" &&
-    transportState.roomCode === roomCode &&
-    transportState.activeDmPeerId === peerId
-  ) {
-    transportState.messages = appendSorted(transportState.messages, msg);
-  }
-  // The panel keys on the room code, so this is a no-op unless the panel is
-  // showing this very conversation - including when the pane behind it shows
-  // something else entirely, which is the whole reason the panel exists.
-  appendToDmPanel(msg);
-
-  // Now that the bubble is on screen, make sure the offline queue write
-  // actually landed - it is what retries this message after a reload.
-  if (queued) await queued;
-
-  if (requireSession() !== session) throw new Error("Identity changed");
-  await putMessage(msg, guard);
   await setWatermark(roomCode, mySenderId, msg.lamport, guard);
   // Sending is reading: your own message must not count as unread, and the
   // watermark - not a sender-id comparison - is what the badge trusts.

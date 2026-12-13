@@ -1540,7 +1540,7 @@
       // side. A send that fails hands everything back.
       clearStagedFiles();
       stopTyping();
-      const finish = submittedComposer.beginAttachmentSend();
+      const finish = submittedComposer.beginSend();
       replyTargetId = null;
       mentionPopupOpen = false;
       autoScroll = true;
@@ -1561,13 +1561,12 @@
       }
       requestAnimationFrame(() => { if (stillHere(submittedComposer)) textareaEl?.focus(); });
       return;
-    } else if (replyTarget) {
-      await sendReply(wireText, replyTarget, submittedRoom);
-    } else {
-      await sendMessage(wireText, destination);
     }
 
-    if (!clearSubmitted() || !stillHere(submittedComposer)) return;
+    // Consume this edit synchronously. Another Enter must see an empty
+    // composer, but a newly typed message can go out without waiting.
+    const reply = replyTarget;
+    const finish = submittedComposer.beginSend();
     stopTyping();
     clearSentReply(sentReplyId);
     mentionPopupOpen = false;
@@ -1579,6 +1578,17 @@
       autoResize();
       textareaEl?.focus();
     });
+    try {
+      if (reply) await sendReply(wireText, reply, submittedRoom);
+      else await sendMessage(wireText, destination);
+      finish(true);
+    } catch (err) {
+      if (finish(false) && stillHere(submittedComposer)) {
+        replyTargetId ??= sentReplyId;
+        requestAnimationFrame(() => { if (stillHere(submittedComposer)) autoResize(); });
+      }
+      throw err;
+    }
     } catch (err) {
       if (!stillHere(submittedComposer)) return;
       sendError = err instanceof Error ? err.message : "Could not send. Your draft and files have been kept.";

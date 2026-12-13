@@ -59,7 +59,6 @@
 
   const draft = $derived(composer.text);
   let sendError = $state<string | null>(null);
-  let sending = $state(false);
   /** Same warning as the DMs tab: offline, and either inbox off. */
   const inboxWarning = $derived(
     dmPanel.peerId ? dmInboxNoticeFor(dmPanel.peerId, !mailboxPrefs.enabled) : null
@@ -226,21 +225,20 @@
     const body = draft.trim();
     const peerId = dmPanel.peerId;
     const target = composer;
-    if (!body || !peerId || sending || !target.active || dmPanel.roomCode !== target.roomCode) return;
-    sending = true;
-    const clearSubmitted = target.captureSend();
+    if (!body || !peerId || !target.active || dmPanel.roomCode !== target.roomCode) return;
+    const text = serialize(body, target.mentions, { all: false });
+    const finish = target.beginSend();
+    stopTyping();
     sendError = null;
     try {
       // Explicit peer: the panel is not the conversation the view is on, which
       // is the entire point of it.
-      const text = serialize(body, target.mentions, { all: false });
       await sendDirectMessage(text, { peerId, expectedRoom: target.roomCode });
-      if (clearSubmitted()) stopTyping();
+      finish(true);
     } catch (err) {
+      finish(false);
       if (!target.active || dmPanel.roomCode !== target.roomCode) return;
       sendError = err instanceof Error ? err.message : "Could not send; your draft has been kept.";
-    } finally {
-      sending = false;
     }
   }
 
@@ -464,7 +462,7 @@
         <button
           type="button"
           onclick={send}
-          disabled={!draft.trim() || sending}
+          disabled={!draft.trim()}
           aria-label="Send"
           class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-primary text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
