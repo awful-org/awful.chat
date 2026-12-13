@@ -237,6 +237,8 @@ export const ALL_CANDIDATE: MentionCandidate = {
 };
 
 export interface MentionCandidateInput {
+  /** Undefined in rooms; null while a DM's participant is unresolved. */
+  dmPeerId?: string | null;
   /** The room roster, as DIDs. Includes members who are not connected. */
   roomUsers: readonly string[];
   /** Live transport peer ids. */
@@ -270,7 +272,12 @@ export function buildMentionCandidates(
   const seen = new Set<string>();
   const out: MentionCandidate[] = [];
 
-  for (const raw of [...roomUsers, ...peers]) {
+  // A DM shares the transport with rooms. Live peers determine presence,
+  // but neither they nor the last room's roster define its participants.
+  const candidates = input.dmPeerId === undefined
+    ? [...roomUsers, ...peers]
+    : [input.dmPeerId];
+  for (const raw of candidates) {
     if (!raw || mine.has(raw)) continue;
     const did = toDid(raw);
     if (!did || mine.has(did) || seen.has(did)) continue;
