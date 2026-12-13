@@ -298,18 +298,6 @@
           </div>
           <div class="bg-muted/50 rounded-lg p-3">
             <div class="flex items-center gap-2 mb-1">
-              <Users class="w-3.5 h-3.5 text-muted-foreground" />
-              <span
-                class="text-[10px] text-muted-foreground font-mono uppercase"
-                >Profiles</span
-              >
-            </div>
-            <p class="text-lg font-semibold font-mono">
-              {metrics.totalProfiles.toLocaleString()}
-            </p>
-          </div>
-          <div class="bg-muted/50 rounded-lg p-3">
-            <div class="flex items-center gap-2 mb-1">
               <File class="w-3.5 h-3.5 text-muted-foreground" />
               <span
                 class="text-[10px] text-muted-foreground font-mono uppercase"
