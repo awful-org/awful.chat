@@ -49,7 +49,7 @@ describe("restoring an account from its phrase", () => {
     try {
       const old = session.current.forChat("dm-original");
       old.text = "before logout";
-      const rollback = old.beginAttachmentSend();
+      const rollback = old.beginSend();
       lock();
       expect(old.active).toBe(false);
       await unlock(PASSWORD);
