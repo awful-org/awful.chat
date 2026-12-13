@@ -15,6 +15,30 @@ function makeVoice(dtln: unknown = null, dfn: unknown = null) {
   return { voice, internals };
 }
 
+it("recovers interrupted call audio and paused receivers when the phone returns", () => {
+  const resumeTransport = vi.fn();
+  const { internals } = makeVoice(null, { resumeTransport });
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const play = vi.fn().mockResolvedValue(undefined);
+  internals.audioCtx = { state: "interrupted", resume };
+  internals.remotePeers = new Map([["peer", { audio: { srcObject: {}, paused: true, play } }]]);
+  const tab = { hidden: true };
+  vi.stubGlobal("document", tab);
+  try {
+    const recover = internals.resumeCall as () => void;
+    recover();
+    expect(play).not.toHaveBeenCalled();
+    expect(resume).not.toHaveBeenCalled();
+    tab.hidden = false;
+    recover();
+    expect(resume).toHaveBeenCalledOnce();
+    expect(resumeTransport).toHaveBeenCalledOnce();
+    expect(play).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("isVoiceSignal", () => {
   it("accepts a well-formed offer/answer", () => {
     expect(isVoiceSignal({ type: "offer", sdp: "v=0..." })).toBe(true);
