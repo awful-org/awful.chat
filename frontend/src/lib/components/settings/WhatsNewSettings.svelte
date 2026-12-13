@@ -38,7 +38,17 @@
   </div>
 
   {#if whatsNew.status === "idle" || whatsNew.status === "loading"}
-    <p class="text-xs font-mono text-muted-foreground">Loading…</p>
+    <div role="status" class="flex flex-col gap-2 motion-safe:animate-pulse">
+      <span class="sr-only">Loading release notes…</span>
+      <div class="space-y-3 rounded-md border border-border/70 p-3">
+        <div class="h-4 w-2/3 rounded bg-muted"></div>
+        <div class="h-3 rounded bg-muted/60"></div>
+        <div class="h-3 w-4/5 rounded bg-muted/60"></div>
+      </div>
+      {#each [1, 2, 3] as row (row)}
+        <div class="h-9 rounded-md bg-muted/60"></div>
+      {/each}
+    </div>
   {:else if whatsNew.status === "none"}
     <p class="text-xs font-mono text-muted-foreground leading-relaxed">
       Nothing to show. This instance has no release notes yet: they are fetched

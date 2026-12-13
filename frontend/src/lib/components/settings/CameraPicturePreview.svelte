@@ -92,14 +92,19 @@
   });
 </script>
 
-<Button
-  variant={stream ? "destructive" : "outline"}
-  size="sm"
-  class="w-full font-mono text-xs"
-  onclick={toggle}
->
-  {stream ? "■ Stop preview" : starting ? "Opening camera…" : "▶ Preview camera"}
-</Button>
+{#if !cameras.loaded}
+  <div aria-hidden="true" class="h-8 w-full motion-safe:animate-pulse rounded-md bg-muted/60"></div>
+{:else}
+  <Button
+    variant={stream ? "destructive" : "outline"}
+    size="sm"
+    class="w-full font-mono text-xs"
+    disabled={!cameras.devices.length}
+    onclick={toggle}
+  >
+    {stream ? "■ Stop preview" : starting ? "Opening camera…" : "▶ Preview camera"}
+  </Button>
+{/if}
 
 {#if error}
   <p role="status" class="text-xs text-destructive font-mono">{error}</p>
@@ -123,7 +128,6 @@
   </div>
 {:else if !starting && !error}
   <p class="text-xs text-muted-foreground font-mono">
-    Your camera is off. Preview it to adjust its picture, and the call uses
-    what you set here.
+    Preview your camera to adjust the picture before a call. Your settings carry over.
   </p>
 {/if}
