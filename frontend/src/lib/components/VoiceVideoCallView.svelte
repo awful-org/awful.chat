@@ -3194,7 +3194,7 @@ import {
                         Number(e.currentTarget.value) / 100
                       )}
                 class="h-1 w-full cursor-pointer appearance-none rounded-full accent-primary"
-                style={`background: linear-gradient(to right, var(--primary) ${percent}%, var(--muted) ${percent}%)`}
+                style={`background: linear-gradient(to right, var(--primary) ${percent}%, var(--muted) ${percent}%) center / 100% 4px no-repeat`}
               />
               <p class="pt-1 text-[10px] text-muted-foreground">
                 Only changes what you hear

@@ -1035,13 +1035,14 @@
     <div class="space-y-2">
       {#each msg.meta?.files ?? [] as file, index (transferKey(file, index))}
         {@const transfer = fileTransfers.get(file.infoHash)}
+        {@const audioUrl = file.mimeType.startsWith("audio/") && transfer?.blobURL}
         {@const seederCount = transfer?.seeders ?? (transfer?.seeding ? 1 : 0)}
         <!-- No transfer entry while this room's stored files are still being
              read back means "not registered yet", not "nobody has it". -->
         {@const hydrating = !transfer && attachmentHydration.rooms.has(msg.roomCode)}
         {@const withheld = withheldFiles.has(file.infoHash)}
         <div class="relative rounded-md border border-border/70 bg-muted/30 p-2.5">
-          <div class="flex items-start justify-between gap-2">
+          <div class="flex justify-between gap-2 {audioUrl ? 'max-w-[372px] items-center' : 'items-start'}">
             <div class="min-w-0">
               <p class="truncate text-sm text-foreground">{file.filename}</p>
               <p class="text-xs text-muted-foreground">
@@ -1050,7 +1051,7 @@
               </p>
             </div>
 
-            <div class="flex shrink-0 items-center gap-1">
+            <div class="flex shrink-0 items-center gap-1 {audioUrl ? 'w-11 justify-center' : ''}">
             <!-- Own messages included: a file above the persistence cap is
                  gone from this device after a reload, and the only way back
                  is pulling it from a peer who still holds it. -->
@@ -1066,23 +1067,6 @@
               >
                 <Download class="size-3.5" />
               </button>
-                {/snippet}
-              </LazyTip>
-            {:else if transfer?.blobURL && file.mimeType.startsWith("audio/")}
-              <!-- Here, audio gets only the player below; other files get a
-                   Download link there. Keeping a copy stays in the corner it
-                   had before the bytes came in. -->
-              <LazyTip text="Download">
-                {#snippet children(props)}
-              <a
-                {...props}
-                href={transfer.blobURL}
-                download={file.filename}
-                class="inline-flex size-7 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:text-foreground"
-                aria-label={`Download ${file.filename}`}
-              >
-                <Download class="size-3.5" />
-              </a>
                 {/snippet}
               </LazyTip>
             {/if}
@@ -1261,12 +1245,27 @@
               class="mt-2 {box ? '' : 'min-w-56 min-h-32 max-w-xs max-h-56'} rounded-md bg-black"
             ></video>
             {/if}
-          {:else if transfer?.blobURL && file.mimeType.startsWith("audio/")}
-            <AudioPlayer
-              src={transfer.blobURL}
-              label={file.filename}
-              class="mt-2 max-w-xs"
-            />
+          {:else if audioUrl}
+            <div class="mt-2 flex max-w-[372px] items-center gap-2">
+              <AudioPlayer
+                src={audioUrl}
+                label={file.filename}
+                class="min-w-0 flex-1"
+              />
+              <LazyTip text="Download">
+                {#snippet children(props)}
+                  <a
+                    {...props}
+                    href={audioUrl}
+                    download={file.filename}
+                    aria-label={`Download ${file.filename}`}
+                    class="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <Download class="size-4" />
+                  </a>
+                {/snippet}
+              </LazyTip>
+            </div>
           {:else if transfer?.blobURL}
             <!-- A readable file gets both: reading it here and keeping a copy
                  are different intentions, and collapsing them into one link
