@@ -222,7 +222,9 @@ describe("protected quick send", () => {
     const request = { kind: "file-wt-signal", infoHash: HASH, signal: { type: "offer", sdp: "v=0\r\n" } };
     const ask = (peer: string, wantPiece: boolean) =>
       t.message({ type: "__file_signal", payload: { ...request, wantPiece } }, ROOM, peer);
+    expect(qs.hasPendingHandover()).toBe(false);
     ask("friend", true); ask("second", false);
+    expect(qs.hasPendingHandover()).toBe(true);
     expect(f.handleSignal).toHaveBeenCalledTimes(1);
     expect(f.handleSignal).toHaveBeenCalledWith("friend", expect.objectContaining({ wantPiece: true }));
     f.emit("signal", "second", { ...request, piece: "data" });
@@ -230,11 +232,13 @@ describe("protected quick send", () => {
     t.message({ type: "__qs_ack", infoHash: HASH }, ROOM, "second");
     expect(qs.quickSend.closed).toBe(false);
     t.emit("disconnect", "friend"); ask("second", true);
+    expect(qs.hasPendingHandover()).toBe(true);
     expect(f.handleSignal).toHaveBeenCalledTimes(1);
     t.emit("connect", "friend"); ask("friend", false);
     expect(f.handleSignal).toHaveBeenCalledTimes(2);
     t.message({ type: "__qs_ack", infoHash: HASH });
     expect(qs.quickSend.closed).toBe(true);
+    expect(qs.hasPendingHandover()).toBe(false);
   });
   it("invalidates a queued multi-recipient piece when the sender switches to once", async () => {
     await start(); await qs.offerFiles([new File(["secret"], "private.txt")]);

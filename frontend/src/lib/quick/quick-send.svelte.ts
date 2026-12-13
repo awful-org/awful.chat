@@ -200,8 +200,13 @@ function shouldReshare(): boolean {
 const wired = new Set<string>();
 // Claim synchronously before either ICE or the direct-piece read starts.
 // A missing ACK (even after disconnect) cannot prove bytes weren't received.
-let onceRecipient: string | null = null;
+let onceRecipient = $state<string | null>(null);
 const onceRequests = new Set<string>();
+
+/** Expose the reservation, not the recipient's identity. */
+export function hasPendingHandover(): boolean {
+  return onceRecipient !== null && !quickSend.closed;
+}
 
 function mayServe(peer: string, hash: string): boolean {
   if (localFiles.has(hash)) return quickSend.mode !== "once" ||
