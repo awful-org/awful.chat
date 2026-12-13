@@ -1320,9 +1320,9 @@
         }}
       >
         <GifImage
+          src={content}
           bind:this={messageGif}
           mobileMessage={isMobile}
-          src={content}
           alt="GIF"
           class="max-w-xs max-sm:max-w-full max-h-56 rounded-md object-contain"
           loading="lazy"
