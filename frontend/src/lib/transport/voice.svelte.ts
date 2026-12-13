@@ -365,8 +365,8 @@ export function getVoiceInputGain(): number {
 }
 
 export async function setVoiceOutputDevice(deviceId: string): Promise<void> {
-  saveAudioPrefs({ outputDevice: deviceId || null });
   await getVoice().setOutputDevice(deviceId);
+  saveAudioPrefs({ outputDevice: deviceId || null });
 }
 
 export function getVoiceOutputDevices(): Promise<MediaDeviceInfo[]> {

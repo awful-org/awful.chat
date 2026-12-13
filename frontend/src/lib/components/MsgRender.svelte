@@ -755,6 +755,7 @@
   // url written as code gets no preview.
   const linkedUrl = $derived(firstLinkedUrl(content));
   const isGifMessage = $derived(isGifUrl(content));
+  let messageGif = $state<GifImage>();
   // Plugin cards and updates carry JSON, and a poster URL inside it is not
   // a link the person posted: the preview fetch was firing for every party
   // card with the JSON's next characters glued onto the URL.
@@ -1304,21 +1305,26 @@
     <!-- Above the gif branch: a gif link is text too, and editable. -->
     {@render editor()}
   {:else if isGifMessage}
-    <div class="group relative inline-block">
+    <div class="group relative inline-block max-w-full">
       <button
         type="button"
-        onclick={() =>
+        class="max-w-full"
+        onclick={() => {
+          if (messageGif?.retryFailed()) return;
           openLightbox({
             url: content,
             filename: "gif.gif",
             mimeType: "image/gif",
             animated: true,
-          })}
+          });
+        }}
       >
         <GifImage
           src={content}
+          bind:this={messageGif}
+          mobileMessage={isMobile}
           alt="GIF"
-          class="max-w-xs max-h-56 rounded-md object-contain"
+          class="max-w-xs max-sm:max-w-full max-h-56 rounded-md object-contain"
           loading="lazy"
           animated={true}
           animate={mediaPrefs.gifAutoplay ? true : "hover"}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { canRouteCallAudio } from "$lib/audio/call-output";
   import { Label } from "$lib/components/ui/label";
   import { Slider } from "$lib/components/ui/slider";
   import CameraPicture from "./CameraPicture.svelte";
@@ -80,6 +81,12 @@
     autoGainControl: true,
   };
 
+  let { isMobile = false }: { isMobile?: boolean } = $props();
+  const canRoute = canRouteCallAudio();
+  const media = navigator.mediaDevices as (MediaDevices & {
+    selectAudioOutput?: () => Promise<MediaDeviceInfo>;
+  }) | undefined;
+  let outputError = $state("");
   let inputDevices = $state<MediaDeviceInfo[]>([]);
   let outputDevices = $state<MediaDeviceInfo[]>([]);
   // Device enumeration is async: swapping the fallback line for the taller
@@ -218,16 +225,29 @@
     activeOutput = getVoiceActiveOutputDevice();
     inputSlider = [liveInputSlider()];
     outputSlider = [liveOutputSlider()];
-    void Promise.allSettled([
-      getVoiceInputDevices().then((d) => {
-        inputDevices = d;
-      }),
-      getVoiceOutputDevices().then((d) => {
-        outputDevices = d;
-      }),
-    ]).then(() => {
+    let generation = 0;
+    async function refresh() {
+      const current = ++generation;
+      const [inputs, outputs] = await Promise.allSettled([
+        getVoiceInputDevices(), getVoiceOutputDevices(),
+      ]);
+      if (current !== generation) return;
+      if (inputs.status === "fulfilled") inputDevices = inputs.value;
+      if (outputs.status === "fulfilled") outputDevices = outputs.value;
+      activeOutput = getVoiceActiveOutputDevice();
       devicesLoaded = true;
-    });
+    }
+    function onReturn() {
+      if (!document.hidden) void refresh();
+    }
+    void refresh();
+    media?.addEventListener("devicechange", refresh);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      generation++;
+      media?.removeEventListener("devicechange", refresh);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
   });
 
   function handleInputGainChange(vals: number[]) {
@@ -259,8 +279,28 @@
   }
 
   async function handleOutputDeviceChange(deviceId: string) {
-    activeOutput = deviceId || null;
-    await setVoiceOutputDevice(deviceId);
+    outputError = "";
+    try {
+      await setVoiceOutputDevice(deviceId);
+      activeOutput = deviceId || null;
+    } catch {
+      activeOutput = getVoiceActiveOutputDevice();
+      outputError = "Couldn’t switch audio output. Check your device’s audio controls.";
+    }
+  }
+
+  async function chooseOutput() {
+    if (!media?.selectAudioOutput) return;
+    outputError = "";
+    try {
+      const choice = await media.selectAudioOutput();
+      outputDevices = [...outputDevices.filter((d) => d.deviceId !== choice.deviceId), choice];
+      await handleOutputDeviceChange(choice.deviceId);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "NotAllowedError")) {
+        outputError = "Couldn’t open the audio output picker.";
+      }
+    }
   }
 
   async function handleNoiseEngineChange(engine: NoiseEngine) {
@@ -867,11 +907,15 @@
 
     {#if !devicesLoaded}
       {@render deviceSkeleton()}
+    {:else if isMobile && (!canRoute || !outputDevices.some((d) => d.deviceId && d.deviceId !== "default"))}
+      <p class="flex min-h-9 items-center text-xs text-muted-foreground font-mono">
+        Your phone controls call audio. Use its audio controls to switch between available outputs.
+      </p>
     {:else if outputDevices.length > 0}
       <Select
         type="single"
-        value={activeOutput ?? ""}
-        onValueChange={(v) => handleOutputDeviceChange(v)}
+        value={activeOutput ?? "default"}
+        onValueChange={(v) => handleOutputDeviceChange(v === "default" ? "" : v)}
       >
         <SelectTrigger
           aria-label="Speakers"
@@ -884,10 +928,13 @@
           </span>
         </SelectTrigger>
         <SelectContent class="bg-popover border-border font-mono">
-          {#each outputDevices as dev (dev.deviceId)}
+          {#if !outputDevices.some((d) => d.deviceId === "default")}
+            <SelectItem value="default" class="font-mono text-sm">System default</SelectItem>
+          {/if}
+          {#each outputDevices.filter((d) => d.deviceId) as dev, i (dev.deviceId)}
             <SelectItem value={dev.deviceId} class="font-mono text-sm">
               <span class="block truncate">
-                {dev.label || `Speaker ${dev.deviceId.slice(0, 8)}`}
+                {dev.label || `Speaker ${i + 1}`}
               </span>
             </SelectItem>
           {/each}
@@ -897,6 +944,13 @@
       <p class="flex min-h-9 items-center text-xs text-muted-foreground font-mono">
         Join a call to select devices
       </p>
+    {/if}
+
+    {#if isMobile && canRoute && media?.selectAudioOutput}
+      <Button variant="outline" onclick={chooseOutput}>Choose audio output</Button>
+    {/if}
+    {#if outputError}
+      <p role="status" class="text-xs text-muted-foreground">{outputError}</p>
     {/if}
 
     <div class="flex flex-col gap-2">

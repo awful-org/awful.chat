@@ -10,6 +10,7 @@ import { succeededPair } from "../ice-stats";
 import { MessageType } from "$lib/types/message";
 import { encode } from "$lib/utils";
 import { CallAudioMixer } from "$lib/audio/call-audio-mixer";
+import { CallOutput } from "$lib/audio/call-output";
 import { ev } from "$lib/telemetry/event";
 import { rec } from "$lib/telemetry/recorder";
 import { probeTurn } from "$lib/telemetry/taps";
@@ -210,6 +211,8 @@ interface RemotePeer {
 export class LibP2PVoice implements VoiceTransport {
   private node: Libp2p<AppServices> | null = null;
   private audioCtx: AudioContext | null = null;
+  private callOutput: CallOutput | null = null;
+  private restoreSession?: () => void;
   private callAudioMixer: CallAudioMixer | null = null;
   /**
    * Shared playback bus: every per-peer gain feeds this compressor, which
@@ -353,6 +356,20 @@ export class LibP2PVoice implements VoiceTransport {
     this.node = this.transport.p2pNode;
     if (!this.node) throw new Error("Transport not connected");
 
+    // WebKit uses the audio session to decide how to handle interruptions
+    // and simultaneous microphone capture and playback on a phone.
+    const session = (globalThis.navigator as Navigator & {
+      audioSession?: { type: string };
+    } | undefined)?.audioSession;
+    if (session && navigator.maxTouchPoints > 0) {
+      try {
+        const previous = session.type;
+        session.type = "play-and-record";
+        this.restoreSession = () => {
+          if (session.type === "play-and-record") session.type = previous;
+        };
+      } catch { /* optional platform hint */ }
+    }
     this.audioCtx = new AudioContext();
     if (this.audioCtx.state === "suspended") {
       await this.audioCtx.resume().catch(() => {});
@@ -360,7 +377,13 @@ export class LibP2PVoice implements VoiceTransport {
     // ponytail: default compressor curve (threshold -24dB, ratio 12, with
     // implicit makeup gain per the Web Audio spec); tune only if voices pump.
     this.outputBus = this.audioCtx.createDynamicsCompressor();
-    this.outputBus.connect(this.audioCtx.destination);
+    const output = new CallOutput(this.audioCtx, this.outputBus);
+    this.callOutput = output;
+    void output.start(this.activeOutputDevice).catch(() => {
+      if (this.callOutput !== output) return;
+      this.activeOutputDevice = null;
+      void output.start(null);
+    });
     this.callAudioMixer = new CallAudioMixer(this.audioCtx);
     this.processedStream = this.callAudioMixer.outputStream();
 
@@ -402,7 +425,9 @@ export class LibP2PVoice implements VoiceTransport {
 
     this.transport.on("connect", this.onTransportConnect);
     this.transport.on("disconnect", this.onTransportDisconnect);
+    globalThis.document?.addEventListener("visibilitychange", this.resumeCall);
     if (typeof window !== "undefined") {
+      window.addEventListener("pageshow", this.resumeCall);
       window.addEventListener("online", this.onNetworkChange);
       (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener("change", this.onNetworkChange);
     }
@@ -551,19 +576,14 @@ export class LibP2PVoice implements VoiceTransport {
    * Costs nothing when everything is healthy: a set walk and a state read.
    */
   private reconcileLinks(): void {
+    // A phone can interrupt audio even before the first roster arrives.
+    if (this.audioCtx && ["suspended", "interrupted"].includes(this.audioCtx.state)) {
+      void this.audioCtx.resume().catch(() => {});
+    }
     if (!this.node || !this.rosterSeen) return;
     const self = this.transport.selfId();
     const connected = new Set(this.transport.peers());
     const now = performance.now();
-
-    // A browser or OS audio interruption suspends this context, and
-    // nothing else resumes it - the visibility handler only resumes the
-    // analyser context in speakers.svelte.ts, not this one (finding 7).
-    // Every tile keeps reading connected and every speaking ring keeps
-    // animating while the user hears nothing.
-    if (this.audioCtx?.state === "suspended") {
-      void this.audioCtx.resume().catch(() => {});
-    }
 
     // Finding 3's watchdog: sample inbound bytes for every currently-
     // connected link on this same tick. Fire-and-forget - see
@@ -947,8 +967,21 @@ export class LibP2PVoice implements VoiceTransport {
     for (const remote of this.remotePeers.values()) this.tryDirectPath(remote, "network");
   };
 
+  private resumeCall = (): void => {
+    if (globalThis.document?.hidden || !this.audioCtx) return;
+    this.dtln?.resumeTransport?.();
+    this.dfn?.resumeTransport?.();
+    this.callOutput?.resume();
+    for (const { audio } of this.remotePeers.values()) {
+      if (audio.srcObject && audio.paused) void audio.play().catch(() => {});
+    }
+    this.reconcileLinks();
+  };
+
   leave(): void {
+    globalThis.document?.removeEventListener("visibilitychange", this.resumeCall);
     if (typeof window !== "undefined") {
+      window.removeEventListener("pageshow", this.resumeCall);
       window.removeEventListener("online", this.onNetworkChange);
       (navigator as Navigator & { connection?: EventTarget }).connection?.removeEventListener("change", this.onNetworkChange);
     }
@@ -979,7 +1012,11 @@ export class LibP2PVoice implements VoiceTransport {
     this.dfn?.releaseTransport();
     this.dfn?.onFatal(null);
     this.callAudioMixer?.dispose();
+    this.callOutput?.dispose();
+    this.callOutput = null;
     this.audioCtx?.close();
+    try { this.restoreSession?.(); } catch { /* optional platform hint */ }
+    this.restoreSession = undefined;
 
     this.audioCtx = null;
     this.outputBus = null;
@@ -1133,27 +1170,8 @@ export class LibP2PVoice implements VoiceTransport {
   }
 
   async setOutputDevice(deviceId: string): Promise<void> {
-    this.activeOutputDevice = deviceId;
-    // The <audio> elements are pinned to volume=0/muted=true - they exist
-    // only to pump the receiver, not to play anything audible - so routing
-    // THEM changes nothing the user hears. All audible output leaves
-    // through outputBus -> audioCtx.destination; that is the sink that
-    // actually has to move (finding 9).
-    // [INFERENCE] AudioContext.setSinkId is Chromium-only; the feature test
-    // keeps the previous (silent) behaviour on engines without it.
-    if (this.audioCtx && "setSinkId" in this.audioCtx) {
-      await (this.audioCtx as any).setSinkId(deviceId).catch(() => {});
-    }
-    for (const remote of this.remotePeers.values()) {
-      if (!("setSinkId" in remote.audio)) continue;
-      try {
-        await (remote.audio as any).setSinkId(deviceId);
-      } catch (err) {
-        // A vanished or permission-denied device must not abort the loop
-        // and skip deviceChanged for every peer after it (finding 9).
-        console.warn(`[voice] setSinkId failed for ${remote.peerId}:`, err);
-      }
-    }
+    if (this.callOutput) await this.callOutput.select(deviceId);
+    this.activeOutputDevice = deviceId || null;
     this.emit("deviceChanged", "output", deviceId);
   }
 
@@ -1747,9 +1765,6 @@ export class LibP2PVoice implements VoiceTransport {
 
     const audio = new Audio();
     audio.autoplay = true;
-    if (this.activeOutputDevice && "setSinkId" in audio) {
-      (audio as any).setSinkId(this.activeOutputDevice).catch(() => {});
-    }
 
     const remote: RemotePeer = {
       peerId,

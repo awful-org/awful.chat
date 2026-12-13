@@ -1750,6 +1750,9 @@ if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       _hiddenSince = Date.now();
+      // Mobile browsers can throttle the next heartbeat beyond the roster
+      // expiry. Give the call a full heartbeat window before suspension.
+      if (transportState.inCall) _sendCallPresence();
       rec(ev("session.visibility", { d: { hidden: true } }));
       return;
     }
@@ -1758,7 +1761,7 @@ if (typeof document !== "undefined") {
     rec(ev("session.visibility", { d: { hidden: false, hiddenMs: away } }));
     // A glance away only needs history reconciled. A long absence means the
     // connections themselves may be stale, so re-announce and re-dial too.
-    if (away > AWAY_FULL_RESYNC_MS) _resyncEverything();
+    if (transportState.inCall || away > AWAY_FULL_RESYNC_MS) _resyncEverything();
     else _syncAllPeers();
   });
 }
