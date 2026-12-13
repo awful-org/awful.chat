@@ -85,10 +85,16 @@ jobs:
           check sfu sfu/
           check dashboard dashboard/
 
-  frontend:
+  # Run the production build and type checks alongside two disjoint halves
+  # of the suite. Keep each runner's checkout and dependency tree isolated.
+  frontend-work:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [build, '1/2', '2/2']
     defaults: { run: { working-directory: frontend } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -103,13 +109,16 @@ jobs:
       - name: install SFU dependencies for auth interoperability checks
         run: npm ci --ignore-scripts
         working-directory: sfu
-      - run: pnpm check
-      - run: pnpm test
+      - if: matrix.task != 'build'
+        run: pnpm test --shard=${{ matrix.task }}
+      - if: matrix.task == 'build'
+        run: pnpm check
       # The real build, plugin fetch included, so a broken Dockerfile input
       # fails here and not on the VPS.
       # Builds the way a deploy does, so the commit is resolved from .git by
       # frontend/scripts/git-commit.mjs and that path is exercised here.
-      - run: pnpm build
+      - if: matrix.task == 'build'
+        run: pnpm build
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
@@ -127,6 +136,7 @@ jobs:
       # Fetched plugins are checked at fetch time instead, in
       # scripts/fetch-plugins.mjs, since PLUGIN_SOURCES is empty here.
       - name: no build-time env reads outside runtime-config
+        if: matrix.task == 'build'
         run: |
           # Whole-line comments are dropped so the code that documents this
           # hazard does not trip the check that enforces it. Only whole
@@ -140,11 +150,22 @@ jobs:
           fi
 
       - name: no instance configuration in the bundle
+        if: matrix.task == 'build'
         run: |
           if grep -rl 'VITE_API_URL\|VITE_RELAY_MULTIADDR\|VITE_SFU_URL' dist/; then
             echo "::error::build-time env leaked into the bundle - see src/lib/runtime-config.ts"
             exit 1
           fi
+
+  # Keep the branch-protected check name. A failed matrix leg must fail
+  # this job, not skip it (GitHub treats skipped checks as passing).
+  frontend:
+    needs: [changes, frontend-work]
+    if: ${{ always() && needs.changes.outputs.frontend != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the build and both test shards
+        run: test "${{ needs.frontend-work.result }}" = success
 
   relay:
     needs: changes

@@ -12,10 +12,10 @@ FROM base AS deps
 # pnpm-workspace.yaml carries the build-script approvals - without it pnpm
 # refuses to run postinstall scripts and the install fails
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store
 
-FROM base AS builder
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS builder
 COPY frontend/ .
 
 # No instance configuration reaches this build, on purpose: vite would inline
@@ -42,34 +42,39 @@ RUN node scripts/fetch-plugins.mjs
 # /app and holds the frontend, so /.git is the repo root's .git exactly as
 # ../.git is in a checkout: one code path, both places.
 #
-# Late on purpose: .git changes with every commit, and copying it earlier
-# would invalidate the plugin fetch above on every single build.
-COPY .git /.git
-
-RUN pnpm build
+# Mount only for the build: revision changes don't invalidate plugin fetch,
+# and .git/config (potentially credentialed) never lands in an image layer.
+RUN --mount=type=bind,source=.git,target=/.git pnpm build
 
 # A gzip -9 copy beside each script and stylesheet, which nginx serves as is
 # (gzip_static) instead of compressing every request at level 1. Here, not in
 # `pnpm build`: the copies are for this image's nginx, and dist/ itself stays
 # what the reproducibility check hashes. See scripts/precompress.mjs for what
 # is left out (index.html, JSON) and why.
-RUN node scripts/precompress.mjs dist
+# Keep the large, rarely changing audio models in their own runtime layer.
+# An ordinary UI update then ships only the rest of dist, not the same
+# worklet, WASM and model archive (including their compressed copies).
+RUN node scripts/precompress.mjs dist \
+    && mkdir -p audio/assets \
+    && mv dist/audio-worklet.js* audio/ \
+    && mv dist/assets/df_bg-*.wasm* dist/assets/DeepFilterNet3_*.gz audio/assets/
 
 # Pinned minor: a floating :alpine changes what runs on every build with no
 # diff to review.
-FROM nginx:1.30-alpine AS runner
+FROM nginx:1.30-alpine-slim AS runner
 # jq: docker-entrypoint.d/41-awful-whats-new.sh trims GitHub's answer to the
 # few fields Settings > What's new shows.
 RUN apk add --no-cache jq
-COPY --from=builder /app/dist /usr/share/nginx/html
 # frontend/ prefixes here too: the context is the repo root (see the top of
-# this file). Only the --from=builder copy above is relative to the image.
+# this file). Only the --from=builder copies below are relative to the image.
+COPY --from=builder /app/audio/ /usr/share/nginx/html/
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 # The /qs and /qc link cards, put in use at start by 42-awful-cards.sh.
 COPY frontend/nginx-cards/ /etc/nginx/awful-cards/
 # nginx runs everything here before it starts, which is where /config.json
 # gets written from the container's environment.
 COPY frontend/docker-entrypoint.d/ /docker-entrypoint.d/
+COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80
 

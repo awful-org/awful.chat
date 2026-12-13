@@ -4,8 +4,8 @@
  * `git rev-parse` cannot answer inside the docker build: node:alpine ships
  * no git binary. Reading the refs directly costs about twenty lines and
  * works anywhere the repository is present, which includes the image build -
- * the frontend's build context is the repo root and the Dockerfile copies
- * .git in. So no deployment has to supply the commit by hand.
+ * the frontend's build context is the repo root and the Dockerfile mounts
+ * the Git metadata. So no deployment has to supply the commit by hand.
  *
  */
 import { existsSync, readFileSync } from "node:fs";

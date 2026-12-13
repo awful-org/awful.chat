@@ -396,6 +396,32 @@ describe("a message request makes no sound until accepted (S08.2)", () => {
 });
 
 describe("composer recipient binding", () => {
+  it("shows one pending DM during a reload and deposits it before a stalled introduction finishes", async () => {
+    const a = await dmPeer();
+    await openDmConversation(a.who.did);
+    s.connected = [a.device];
+    s.roomPeers.clear();
+    let resume!: (ok: boolean) => void;
+    s.introduce.mockImplementationOnce(() => new Promise<boolean>(resolve => { resume = resolve; }));
+    const sending = sendMessage("reload", { expectedRoom: a.code });
+    try {
+      await vi.waitFor(() => expect(resume).toBeDefined());
+      expect(transportState.messages).toMatchObject([{ content: "reload", status: "sending" }]);
+      const id = transportState.messages[0]!.id;
+      expect(await getMessage(id)).toMatchObject({ status: "sending" });
+      await sending;
+      expect(s.deposits).toHaveLength(1);
+      expect(s.deposits[0]?.to).toBe(a.who.did);
+      expect(transportState.messages).toMatchObject([{ id, status: "sent" }]);
+      resume(true);
+      await vi.waitFor(() => expect(s.sent.some(f => f.room === a.code)).toBe(true));
+      expect(s.sent.find(f => f.room === a.code)?.data).toEqual(s.deposits[0]?.envelope);
+      expect(transportState.messages).toHaveLength(1);
+    } finally {
+      resume?.(false);
+    }
+  });
+
   it("refuses stale pane text, replies and files while another DM opens", async () => {
     const a = await dmPeer("12D3-a");
     const b = await dmPeer("12D3-b");

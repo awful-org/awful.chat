@@ -225,6 +225,12 @@ Traefik. One VPS is enough; give it swap before the first deploy, the
 frontend build is memory-hungry. Copy [.env.example](.env.example) to `.env`
 as a starting point.
 
+Use Docker BuildKit (the default with current Docker Engine and the Buildx
+plugin) for the production images. Keep the same builder between deploys:
+it caches Go compilation and package downloads. A source-only SFU update
+also reuses the native mediasoup worker. Build from a Git checkout so the
+frontend can identify its repository and commit.
+
 Before the first `docker compose up`, disable docker's userland proxy by setting
 `{"userland-proxy": false}` in `/etc/docker/daemon.json` and restarting docker.
 Without this, docker spawns one proxy process per published port per protocol.

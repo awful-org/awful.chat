@@ -1,0 +1,7 @@
+# Keep the private relay identity, mailbox and local binaries off the builder.
+*
+!go.mod
+!go.sum
+!*.go
+*_test.go
+!.air.toml

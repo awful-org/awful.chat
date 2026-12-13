@@ -7,9 +7,21 @@
 # anybody passing APP_COMMIT by hand (see frontend/scripts/git-commit.mjs).
 # Everything else is trimmed back out here.
 
-# 569 MB, and installed inside the image anyway. There was no .dockerignore
-# at all before this, so every build shipped it to the daemon.
+# Only the revision and origin are used. Never send history, hooks, logs,
+# index or the package store to the builder.
+*
+!frontend/
+!.git/
+.git/*
+!.git/HEAD
+!.git/config
+!.git/packed-refs
+!.git/refs/
+.git/refs/*
+!.git/refs/heads/
+
 **/node_modules
+**/.pnpm-store
 
 # Build output, rebuilt in the image.
 frontend/dist
@@ -18,14 +30,5 @@ frontend/dev-dist
 
 # Secrets have no business in a build context, even unreferenced: the whole
 # context is uploaded to the daemon and any RUN can read it.
-.env
-.env.*
-!.env.example
-
-# Not an input to the frontend image.
-relay/
-sfu/
-deploy/
-docs/
-.github/
-dashboard/
+**/.env
+**/.env.*

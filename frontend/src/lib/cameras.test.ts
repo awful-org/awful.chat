@@ -138,11 +138,24 @@ describe("cameras", () => {
     expect(prefs.cameraDevice).toBe("cam-2");
   });
 
+  it("distinguishes a pending camera list from blocked enumeration", async () => {
+    const m = await load();
+    vi.spyOn(navigator.mediaDevices, "enumerateDevices").mockRejectedValueOnce(
+      new Error("blocked"),
+    );
+    const pending = m.refreshCameras();
+    expect(m.cameras.loaded).toBe(false);
+    await pending;
+    expect(m.cameras.loaded).toBe(true);
+    expect(m.cameras.devices).toEqual([]);
+  });
+
   it("survives a browser with no media devices at all", async () => {
     vi.resetModules();
     vi.stubGlobal("navigator", {});
     const m = await import("./cameras.svelte");
-    await expect(m.refreshCameras()).resolves.toBeUndefined();
     expect(() => m.watchCameras()).not.toThrow();
+    expect(m.cameras.loaded).toBe(true);
+    await expect(m.refreshCameras()).resolves.toBeUndefined();
   });
 });

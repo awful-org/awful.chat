@@ -74,10 +74,10 @@ describe("chat drafts", () => {
     const drafts = new ChatDrafts();
     const a = drafts.forChat("dm-a");
     a.text = "old";
-    const old = a.beginAttachmentSend();
+    const old = a.beginSend();
     a.text = "@Sam";
     a.setMention("Sam", "did:a");
-    const latest = a.beginAttachmentSend();
+    const latest = a.beginSend();
     drafts.forChat("dm-b").text = "other";
     expect(old(false)).toBe(false);
     expect(a.text).toBe("");
@@ -94,7 +94,7 @@ describe("chat drafts", () => {
       const a = drafts.forChat("dm-a");
       a.text = "@Sam";
       a.setMention("Sam", "did:a");
-      const finish = a.beginAttachmentSend();
+      const finish = a.beginSend();
       if (action === "edit then erase") a.text = "new";
       if (action === "clear" || action === "edit then erase") a.text = "";
       if (action === "stage another file") a.changed();
@@ -116,7 +116,7 @@ describe("chat drafts", () => {
       a.setMention("Sam", "did:a");
       b.setMention("Sam", "did:b");
       const sent = a.captureSend();
-      const rollback = b.beginAttachmentSend();
+      const rollback = b.beginSend();
       end();
       const fresh = session.current.forChat("dm-a");
       expect(fresh.text).toBe("");

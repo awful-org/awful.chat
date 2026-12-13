@@ -59,15 +59,15 @@ export class ChatDraft {
 
   // Keep the rollback data on the draft, not in an async callback that can
   // outlive the session. A subsequent edit, send or lock drops it immediately.
-  beginAttachmentSend() {
+  beginSend() {
     const pending = { text: this.text, mentions: new Map(this.#mentions) };
     this.text = "";
     if (this.#active) this.#pending = pending;
     const revision = this.#revision;
-    return (success: boolean) => this.#finishAttachment(revision, success);
+    return (success: boolean) => this.#finishSend(revision, success);
   }
 
-  #finishAttachment(revision: number, success: boolean) {
+  #finishSend(revision: number, success: boolean) {
     if (!this.#active || this.#revision !== revision || !this.#pending) return false;
     const { text, mentions } = this.#pending;
     this.#pending = undefined;

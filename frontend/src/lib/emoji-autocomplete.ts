@@ -41,6 +41,28 @@ export function commonEmoji(query: string): EmojiSuggestion[] {
   return COMMON.filter((emoji) => emoji.shortcode.includes(query)).slice(0, 8);
 }
 
+// Keep the last list painted during a normal IndexedDB lookup. Only show
+// the smaller offline list if loading the database actually takes a while.
+export function suggestEmoji(
+  query: string,
+  show: (results: EmojiSuggestion[], pending: boolean) => void,
+) {
+  if (!query) {
+    show(commonEmoji(""), false);
+    return;
+  }
+  let cancelled = false;
+  const fallback = setTimeout(() => show(commonEmoji(query), true), 150);
+  void searchEmoji(query).then((results) => {
+    clearTimeout(fallback);
+    if (!cancelled) show(results, false);
+  });
+  return () => {
+    cancelled = true;
+    clearTimeout(fallback);
+  };
+}
+
 export async function searchEmoji(query: string): Promise<EmojiSuggestion[]> {
   if (!query) return commonEmoji("");
   try {
