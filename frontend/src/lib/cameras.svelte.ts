@@ -31,6 +31,8 @@ import {
 import { transportState } from "$lib/transport/transport.svelte";
 
 interface CameraState {
+  /** Keep the last result visible during subsequent device changes. */
+  loaded: boolean;
   /** Video inputs, newest listing. Empty before the first refresh. */
   devices: MediaDeviceInfo[];
   /** The remembered choice, or null for the browser's default. */
@@ -44,6 +46,7 @@ interface CameraState {
 }
 
 export const cameras = $state<CameraState>({
+  loaded: false,
   devices: [],
   selected: loadAudioPrefs().cameraDevice,
   unnamed: false,
@@ -51,8 +54,8 @@ export const cameras = $state<CameraState>({
 
 /** Read the current video inputs. Safe to call often; it is a cheap query. */
 export async function refreshCameras(): Promise<void> {
-  if (typeof navigator === "undefined" || !navigator.mediaDevices) return;
   try {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) return;
     const all = await navigator.mediaDevices.enumerateDevices();
     const video = all.filter((d) => d.kind === "videoinput");
     cameras.devices = video;
@@ -66,6 +69,8 @@ export async function refreshCameras(): Promise<void> {
     }
   } catch {
     // Blocked or unsupported: no list, and the default camera still works.
+  } finally {
+    cameras.loaded = true;
   }
 }
 
@@ -77,7 +82,9 @@ let watching = false;
  * otherwise register their own.
  */
 export function watchCameras(): void {
-  if (watching || typeof navigator === "undefined" || !navigator.mediaDevices) {
+  if (watching) return;
+  if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+    cameras.loaded = true;
     return;
   }
   watching = true;

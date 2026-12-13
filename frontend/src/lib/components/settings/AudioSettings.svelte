@@ -462,9 +462,14 @@
   );
 </script>
 
+{#snippet deviceSkeleton()}
+  <div aria-hidden="true" class="h-9 w-full motion-safe:animate-pulse rounded-md bg-muted/60"></div>
+{/snippet}
+
 <div class="flex flex-col gap-6">
   <!-- Camera Section -->
   <div
+    aria-busy={!cameras.loaded}
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
@@ -475,7 +480,9 @@
       >
     </div>
 
-    {#if cameras.devices.length > 0}
+    {#if !cameras.loaded}
+      {@render deviceSkeleton()}
+    {:else if cameras.devices.length > 0}
       <Select
         type="single"
         value={cameras.selected ?? ""}
@@ -498,37 +505,39 @@
           {/each}
         </SelectContent>
       </Select>
-      {#if cameras.unnamed}
-        <p class="text-xs text-muted-foreground font-mono">
-          Turn your camera on once and these get their real names - a browser
-          withholds them until it has been allowed a camera.
-        </p>
-      {:else}
-        <p class="text-xs text-muted-foreground font-mono">
-          Changes take effect at once if your camera is on. A phone offering
-          itself as a camera appears here as soon as it does.
-        </p>
-      {/if}
     {:else}
-      <p class="text-xs text-muted-foreground font-mono">
+      <p class="flex min-h-9 items-center text-xs text-muted-foreground font-mono">
         No cameras found on this device.
       </p>
     {/if}
 
-    {#if cameras.devices.length > 0}
-      <div class="flex flex-col gap-3 pt-3 border-t border-border/50">
-        <Label class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
-          >Picture</Label
-        >
-        {#if cameraTrack}
-          {#key cameraTrack}
-            <CameraPicture track={cameraTrack} />
-          {/key}
-        {:else}
+    <!-- Let the longest hint set the height at the current font and width. -->
+    <div class="grid text-xs text-muted-foreground font-mono" class:invisible={!cameras.loaded}>
+      <p class="col-start-1 row-start-1" class:invisible={!cameras.unnamed}>
+        Allow camera access to see device names.
+      </p>
+      <p class="col-start-1 row-start-1" class:invisible={cameras.unnamed || !cameras.devices.length}>
+        You can switch cameras during a call.
+      </p>
+      <p class="col-start-1 row-start-1" class:invisible={cameras.devices.length > 0}>
+        Connect a camera to enable preview.
+      </p>
+    </div>
+
+    <div class="flex flex-col gap-3 pt-3 border-t border-border/50">
+      <Label class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
+        >Picture</Label
+      >
+      {#if cameraTrack}
+        {#key cameraTrack}
+          <CameraPicture track={cameraTrack} />
+        {/key}
+      {:else}
+        {#key cameras.devices.length > 0}
           <CameraPicturePreview />
-        {/if}
-      </div>
-    {/if}
+        {/key}
+      {/if}
+    </div>
   </div>
 
   <!-- Microphone Section -->
@@ -544,7 +553,7 @@
     </div>
 
     {#if !devicesLoaded}
-      <div class="h-9 w-full animate-pulse rounded-md bg-muted/60"></div>
+      {@render deviceSkeleton()}
     {:else if inputDevices.length > 0}
       <Select
         type="single"
@@ -572,7 +581,7 @@
         </SelectContent>
       </Select>
     {:else}
-      <p class="text-xs text-muted-foreground font-mono">
+      <p class="flex min-h-9 items-center text-xs text-muted-foreground font-mono">
         Join a call to select devices
       </p>
     {/if}
@@ -857,7 +866,7 @@
     </div>
 
     {#if !devicesLoaded}
-      <div class="h-9 w-full animate-pulse rounded-md bg-muted/60"></div>
+      {@render deviceSkeleton()}
     {:else if outputDevices.length > 0}
       <Select
         type="single"
@@ -885,7 +894,7 @@
         </SelectContent>
       </Select>
     {:else}
-      <p class="text-xs text-muted-foreground font-mono">
+      <p class="flex min-h-9 items-center text-xs text-muted-foreground font-mono">
         Join a call to select devices
       </p>
     {/if}
