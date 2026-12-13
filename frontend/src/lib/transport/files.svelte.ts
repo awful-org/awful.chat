@@ -386,7 +386,9 @@ async function routeFileSignal(peerId: string, envelope: FileSignalEnvelope): Pr
   if (envelope.kind === "file-wt-signal" && envelope.piece !== undefined) {
     await _withheldReady();
     guard();
-    if (!withheldFiles.has(infoHash)) await _transport.sendDirectPiece(peerId, room, frame);
+    const epoch = _fileEpoch;
+    const allowed = () => epoch === _fileEpoch && !withheldFiles.has(infoHash);
+    if (allowed()) await _transport.sendDirectPiece(peerId, room, frame, allowed);
   } else _transport.sendRoom(peerId, room, frame);
 }
 

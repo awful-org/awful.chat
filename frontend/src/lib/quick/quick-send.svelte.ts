@@ -198,6 +198,16 @@ function shouldReshare(): boolean {
 
 /** Peers we have wired into the file transport, so teardown is exact. */
 const wired = new Set<string>();
+// Claim synchronously before either ICE or the direct-piece read starts.
+// A missing ACK (even after disconnect) cannot prove bytes weren't received.
+let onceRecipient: string | null = null;
+const onceRequests = new Set<string>();
+
+function mayServe(peer: string, hash: string): boolean {
+  if (localFiles.has(hash)) return quickSend.mode !== "once" ||
+    (onceRecipient === peer && onceRequests.has(hash));
+  return completed.has(hash) && mayReshare();
+}
 
 function isRoomPeer(peerId: string): boolean {
   return !quickSend.closed && !!transport && transport.isRoomPeer(room, peerId);
@@ -237,7 +247,13 @@ function announceMode(): void {
 export function setQuickSendMode(mode: QuickSendMode): void {
   if (quickSend.mode === mode) return;
   quickSend.mode = mode;
-  if (mode === "once") quickSend.heardMode = "once";
+  onceRecipient = null;
+  onceRequests.clear();
+  if (mode === "once") {
+    quickSend.heardMode = "once";
+    // Existing multi-recipient links must not keep serving past the switch.
+    for (const hash of localFiles) files?.disconnectFilePeers(hash);
+  }
   announceMode();
 }
 
@@ -284,7 +300,7 @@ function noteIncoming(file: FileDescriptor): boolean {
   return true;
 }
 
-function handleQuickWire(msg: QuickWire): void {
+function handleQuickWire(peer: string, msg: QuickWire): void {
   if (msg.type === "__qs_mode") {
     // Strictest wins and never relaxes - see heardMode.
     if (msg.mode === "once") {
@@ -296,7 +312,7 @@ function handleQuickWire(msg: QuickWire): void {
   // An ack for something WE offered, on a one-time link: delivered, so the
   // link is done. An ack for anything else is somebody else's business.
   if (quickSend.mode !== "once" || quickSend.closed) return;
-  if (!quickSend.offered.some((f) => f.infoHash === msg.infoHash)) return;
+  if (peer !== onceRecipient || !onceRequests.has(msg.infoHash) || !localFiles.has(msg.infoHash)) return;
   closeLink();
 }
 
@@ -359,7 +375,8 @@ export async function startQuickSend(joinCode?: string): Promise<void> {
     if (completed.has(hash) && !localFiles.has(hash) && !mayReshare()) return;
     const frame = encode({ type: "__file_signal", payload: envelope } satisfies FileSignalWireMessage);
     if (envelope.kind === "file-wt-signal" && envelope.piece !== undefined) {
-      void t.sendDirectPiece(peerId, scope, frame).catch(() => {});
+      const allowed = () => current() && isRoomPeer(peerId) && mayServe(peerId, hash);
+      if (allowed()) void t.sendDirectPiece(peerId, scope, frame, allowed).catch(() => {});
     } else void t.sendRoom(peerId, scope, frame);
   });
   f.on("transfer", (snapshot) => {
@@ -404,7 +421,7 @@ export async function startQuickSend(joinCode?: string): Promise<void> {
       return; // not ours; this page speaks three message types
     }
     if (isQuickWire(decoded)) {
-      handleQuickWire(decoded);
+      handleQuickWire(peerId, decoded);
       return;
     }
     if (!isFileSignalWireMessage(decoded)) return;
@@ -418,6 +435,14 @@ export async function startQuickSend(joinCode?: string): Promise<void> {
       const hash = decoded.payload.infoHash;
       if (!localFiles.has(hash) && (!accepted.has(hash) || (completed.has(hash) && !mayReshare()))) return;
       if (!decoded.payload.signal || typeof decoded.payload.signal !== "object") return;
+      if (quickSend.mode === "once" && localFiles.has(hash)) {
+        if (onceRecipient !== null && onceRecipient !== peerId) return;
+        const signal = decoded.payload.signal as { type?: unknown; sdp?: unknown };
+        if (signal.type === "offer" && typeof signal.sdp === "string" && signal.sdp.startsWith("v=0")) {
+          onceRecipient = peerId;
+          onceRequests.add(hash);
+        } else if (!onceRequests.has(hash)) return;
+      }
     } else return;
     f.handleSignal(peerId, decoded.payload);
   });
@@ -502,6 +527,7 @@ export async function removeOfferedFile(infoHash: string): Promise<void> {
   const owner = files;
   // Withdraw it immediately: no fresh peer announcements while teardown runs.
   localFiles.delete(infoHash);
+  onceRequests.delete(infoHash);
   // Somebody who already has it serves it on and announces it back to us:
   // what this person withdrew must not come back as an offer to them.
   declined.add(infoHash);
@@ -573,6 +599,8 @@ export function stopQuickSend(): void {
   transport = null;
   files = null;
   localFiles.clear();
+  onceRecipient = null;
+  onceRequests.clear();
   accepted.clear();
   completed.clear();
   declined.clear();

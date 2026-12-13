@@ -16,6 +16,8 @@ import type { SecureRoomChannel } from "$lib/room-security/channel";
 import { attachDmIntroduction, DM_INTRODUCTION_PROTOCOL } from "$lib/room-security/dm-introduction-stream";
 import { LobbyDialBudget } from "./dm-lobby-budget";
 import { FrameAssembler, FrameTooLargeError } from "./frame-assembler";
+import { isFileSignalWireMessage } from "$lib/types/message";
+import { decode } from "$lib/utils";
 import { RoomOpenings } from "./room-openings";
 import type { DmPqState } from "$lib/room-security/pq-dm";
 import { ROOM_SECURITY_V2_RELEASED } from "$lib/room-security/invitation-release";
@@ -62,6 +64,9 @@ const RELAY_RESERVATION_TIMEOUT_MS = 20_000;
 /** Reservation attempts per relay reconnect before the node is rebuilt. */
 const RELAY_RESERVATION_ATTEMPTS = 3;
 const DIRECT_MSG_PROTOCOL = "/app/direct/1.0.0";
+const PIECE_PROTOCOL = "/awful/file-piece/1.0.0";
+const PIECE_MESSAGE_LIMIT = 180 * 1024; // 128 KiB ciphertext, base64 and signaling
+const PIECE_STREAM_LIMIT = 4;
 const RENDEZVOUS_PROTOCOL = "/awful/rendezvous/2.0.0";
 // Upper bound on a single length-prefixed frame. A peer declares the length
 // up front, so without a cap a malicious 4-byte length forces us to buffer
@@ -803,15 +808,86 @@ export class LibP2PTransport implements PeerTransport {
     console.warn(`[LibP2PTransport] room channel refused (${reason}) for ${peer.slice(-8)}`);
   }
 
-  /** An optional file shortcut. Pin the write to this proven direct stream:
-   * unlike sendRoom, never dial or retry on a replacement relay circuit. */
-  async sendDirectPiece(peerId: string, room: string, data: Uint8Array): Promise<boolean> {
+  private readonly pieceStreams = new Set<() => void>();
+  private pieceOpenings = 0;
+
+  /** Keep chat on its proven channel. A room proven over a circuit can
+   * use a second, already-open direct connection only after a fresh room
+   * proof there. Never dial or replace the original room stream. */
+  async sendDirectPiece(peerId: string, room: string, data: Uint8Array, allowed = () => true): Promise<boolean> {
+    if (data.length > PIECE_MESSAGE_LIMIT || !allowed()) return false;
     if (!this.dmCurrent(room) || !this.isRoomPeer(room, peerId)) return false;
     const wire = this.wireRoom(room);
     if (!wire.startsWith("rd2_")) return false;
-    const live = this.liveRoomChannel(wire as DiscoveryId, peerId);
-    if (!live?.connection.direct || !live.channel) return false;
-    return await live.channel.trySend(data) === "sent";
+    const id = wire as DiscoveryId;
+    const live = this.liveRoomChannel(id, peerId);
+    if (!live?.channel) return false;
+    const current = () => allowed() && this.dmCurrent(room) && this.liveRoomChannel(id, peerId) === live;
+    if (live.connection.direct) {
+      this.debugStats.pieceRoomDirect++;
+      return await live.channel.trySend(data, () => live.connection.direct && current()) === "sent";
+    }
+    const keys = this.secureRooms.get(id);
+    const direct = this.openConnections(peerId).find(c => c.direct);
+    if (!direct || !keys) { this.debugStats.pieceCircuitOnly++; return false; }
+    this.debugStats.pieceMixed++;
+    if (this.pieceOpenings + this.pieceStreams.size >= PIECE_STREAM_LIMIT) return false;
+    this.pieceOpenings++;
+    try {
+      const stream = await direct.newStream(PIECE_PROTOCOL, { signal: AbortSignal.timeout(3000) });
+      if (!current() || this.secureRooms.get(id) !== keys) {
+        stream.abort(new Error("Piece no longer authorized"));
+        return false;
+      }
+      const side = this.attachPieceStream(stream, direct, keys);
+      const channel = side?.getChannel();
+      if (!side || !channel) return false;
+      await channel.ready;
+      if (await channel.trySend(data, () => current() && direct.direct && direct.status === "open") === "sent") {
+        this.debugStats.pieceMixedSent++;
+        return true; // Receiver closes after decrypting the one message.
+      }
+      side.close();
+    } catch { /* Unsupported protocol or connection lost: WebTorrent is racing. */ }
+    finally { this.pieceOpenings--; }
+    return false;
+  }
+
+  /** One authenticated reply, never a replacement chat channel. No new
+   * membership or room roster changes. Only file-piece replies pass. */
+  private attachPieceStream(stream: Stream, connection: Connection, initiate?: RoomKeys) {
+    const peer = connection.remotePeer.toString();
+    if (!connection.direct || connection.status !== "open" ||
+        this.pieceStreams.size + (initiate ? 0 : this.pieceOpenings) >= PIECE_STREAM_LIMIT) {
+      stream.abort(new Error("Direct piece unavailable"));
+      return null;
+    }
+    let parent: RoomStreamEntry | null = null;
+    const side = attachRoomStream({
+      stream, connection, initiate, local: this.selfId(), rooms: this.secureRooms,
+      maxMessage: PIECE_MESSAGE_LIMIT,
+      admit: room => {
+        parent = this.liveRoomChannel(room, peer);
+        return !!parent && this.dmCurrent(room);
+      },
+      onReady: () => {},
+      onData: (room, data) => {
+        side.close();
+        if (initiate || !parent || this.liveRoomChannel(room, peer) !== parent ||
+            !connection.direct || connection.status !== "open" || !this.dmCurrent(room)) return;
+        const msg = decode(data);
+        if (!isFileSignalWireMessage(msg) || msg.payload.kind !== "file-wt-signal" ||
+            typeof msg.payload.piece !== "string" || typeof msg.payload.session !== "string" ||
+            !msg.payload.session.length || msg.payload.session.length > 64 ||
+            typeof msg.payload.infoHash !== "string" || !/^[a-f0-9]{40}$/.test(msg.payload.infoHash) ||
+            (msg.payload.signal as { type?: unknown } | null)?.type !== "piece") return;
+        this.emit("message", peer, data, this.localRoom(room));
+      },
+      onClose: () => { clearTimeout(timer); this.pieceStreams.delete(side.close); },
+    });
+    const timer = setTimeout(side.close, 5000);
+    this.pieceStreams.add(side.close);
+    return side;
   }
 
   async sendSecureRoom(peerId: string, room: DiscoveryId, data: Uint8Array): Promise<boolean> {
@@ -1229,6 +1305,10 @@ export class LibP2PTransport implements PeerTransport {
     suppressedStreamErrors: 0,
     roomChannelRefusals: 0,
     roomChannelsClosedIdle: 0,
+    pieceRoomDirect: 0,
+    pieceCircuitOnly: 0,
+    pieceMixed: 0,
+    pieceMixedSent: 0,
   };
 
   // set to true only by disconnect() - prevents any reconnect logic from firing
@@ -1373,6 +1453,7 @@ export class LibP2PTransport implements PeerTransport {
       try { void Promise.resolve(startingNode?.stop()).catch(() => {}); } catch {}
       throw new Error("Transport connection cancelled");
     };
+    for (const close of this.pieceStreams) close();
     for (const entry of this.secureStreams) entry.close();
     this.secureOpening.clear();
     // A new node means new connections to everyone: rooms are proven afresh
@@ -1717,6 +1798,9 @@ export class LibP2PTransport implements PeerTransport {
    * exactly what a real node does.
    */
   private async handleRoomStreams(node: Libp2p<AppServices>): Promise<void> {
+    await node.handle(PIECE_PROTOCOL, (stream, connection) => {
+      this.attachPieceStream(stream, connection);
+    }, { force: true, maxInboundStreams: 2, maxOutboundStreams: 2 });
     const limit = ROOM_CHANNELS_PER_CONNECTION + ROOM_HANDSHAKES_PER_CONNECTION;
     await node.handle(ROOM_PROTOCOL, (stream: Stream, connection: Connection) => {
       this.attachSecureStream(stream, connection);
@@ -1794,6 +1878,7 @@ export class LibP2PTransport implements PeerTransport {
     for (const handle of this.dmIntroductions.values()) handle.close();
     this.dmOpening.clear();
     this.dmSessions.clear();
+    for (const close of this.pieceStreams) close();
     for (const entry of this.secureStreams) entry.close();
     this.secureOpening.clear();
     this.secureRooms.clear();

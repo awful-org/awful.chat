@@ -7,6 +7,7 @@ import { yamux } from "@libp2p/yamux";
 import type { Connection } from "@libp2p/interface";
 import { LibP2PTransport } from "./transport";
 import { newRoomSecret } from "$lib/room-security/keys";
+import { encode } from "$lib/utils";
 
 // The room-stream dedup (admitRoomStream) when the two ends of a pair open
 // their streams over DIFFERENT connections - the glare the transport calls
@@ -109,6 +110,37 @@ async function twoConnections() {
   large.internal.connectedPeers.add(smallId);
   return { small, large, smallId, largeId, c1, c2, c2AtSmall };
 }
+
+it("delivers a piece over a second libp2p connection without migrating or dialing chat", async () => {
+  const { small, large, largeId, smallId, c1, c2AtSmall } = await twoConnections();
+  // Real loopback Noise/yamux connections; model the first as the circuit.
+  Object.defineProperty(c1, "direct", { value: false });
+  const secret = newRoomSecret();
+  const room = small.transport.joinSecureRoom(secret);
+  large.transport.joinSecureRoom(secret);
+  small.internal.verifyDiscoveredRoomPeer(room, largeId);
+  await vi.waitFor(() => {
+    expect(small.internal.liveRoomChannel(room, largeId)?.connection).toBe(c1);
+    expect(large.transport.isRoomPeer(room, smallId)).toBe(true);
+  });
+  const dial = vi.spyOn(small.node, "dial");
+  const open = vi.spyOn(c2AtSmall, "newStream");
+  const received = vi.fn();
+  large.transport.on("message", received);
+  const data = encode({ type: "__file_signal", payload: {
+    kind: "file-wt-signal", infoHash: "b".repeat(40), signal: { type: "piece" },
+    piece: "A".repeat(174764), session: "s",
+  } });
+  expect(await small.transport.sendDirectPiece(largeId, room, data)).toBe(true);
+  await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+  expect(received.mock.calls[0][0]).toBe(smallId);
+  expect(Buffer.compare(received.mock.calls[0][1], data)).toBe(0);
+  expect(received.mock.calls[0][2]).toBe(room);
+  expect(open).toHaveBeenCalledOnce();
+  expect(dial).not.toHaveBeenCalled();
+  expect(small.internal.liveRoomChannel(room, largeId).connection).toBe(c1);
+  await vi.waitFor(() => expect(small.internal.pieceStreams.size + large.internal.pieceStreams.size).toBe(0));
+});
 
 it("keeps one working channel when both ends open a room at once over different connections", async () => {
   const { small, large, smallId, largeId, c2AtSmall } = await twoConnections();

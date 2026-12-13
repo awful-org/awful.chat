@@ -803,6 +803,16 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     });
   }
 
+  /** End only this offer's links when /qs tightens delivery permissions.
+   * Keep the seed and any unrelated incoming downloads alive. */
+  disconnectFilePeers(infoHash: string): void {
+    for (const [key, peer] of this.wtPeers) {
+      if (!key.startsWith(`${infoHash}:`)) continue;
+      this.wtPeers.delete(key);
+      peer.destroy();
+    }
+  }
+
   private forgetFile(infoHash: string): void {
     this.directFinish.delete(infoHash);
     this.publicationAbort.get(infoHash)?.abort();
@@ -817,11 +827,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     this.plaintext.delete(infoHash);
     for (const seeded of this.peerSeeded.values()) seeded.delete(infoHash);
 
-    for (const [key, peer] of this.wtPeers) {
-      if (!key.startsWith(`${infoHash}:`)) continue;
-      this.wtPeers.delete(key);
-      peer.destroy();
-    }
+    this.disconnectFilePeers(infoHash);
     const keys = new Set([
       ...this.wtNextTry.keys(), ...this.wtBackoff.keys(),
       ...this.wtAttempts.keys(), ...this.wtLastActivity.keys(),

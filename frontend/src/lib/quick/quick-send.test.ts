@@ -25,6 +25,7 @@ class FakeTransport extends Events {
   joinSecureRoom = vi.fn();
   leaveRoom = vi.fn();
   sendRoom = vi.fn(async (_peer: string, _room: string, _data: Uint8Array) => true);
+  sendDirectPiece = vi.fn(async (_peer: string, _room: string, _data: Uint8Array, _allowed: () => boolean) => true);
   isRoomPeer(room: string, peer: string) { return room === ROOM && this.members.has(peer); }
   peersInRoom() { return [...this.members]; }
   selfId() { return "self"; }
@@ -36,6 +37,7 @@ class FakeFiles extends Events {
   seedEncryptedFiles = vi.fn(async (_files: File[], _onProgress?: PreparationReport) => [FILE]);
   seedStoredFile = vi.fn(async () => true);
   stopSeeding = vi.fn(async (_hash: string) => {});
+  disconnectFilePeers = vi.fn();
   onPeerConnect = vi.fn();
   onPeerDisconnect = vi.fn();
   handleSignal = vi.fn();
@@ -207,10 +209,42 @@ describe("protected quick send", () => {
   });
   it("closes a once link only for an authenticated acknowledgement of its offer", async () => {
     await start(); qs.setQuickSendMode("once"); await qs.offerFiles([new File(["secret"], "private.txt")]);
+    t.message({ type: "__qs_ack", infoHash: HASH }); expect(qs.quickSend.closed).toBe(false);
+    t.message({ type: "__file_signal", payload: { kind: "file-wt-signal", infoHash: HASH, signal: { type: "offer", sdp: "v=0\r\n" } } });
     t.message({ type: "__qs_ack", infoHash: HASH }, "wrong"); expect(qs.quickSend.closed).toBe(false);
     t.message({ type: "__qs_ack", infoHash: "b".repeat(40) }); expect(qs.quickSend.closed).toBe(false);
     t.message({ type: "__qs_ack", infoHash: HASH }); expect(qs.quickSend.closed).toBe(true);
     expect(t.leaveRoom).toHaveBeenCalledWith(ROOM); expect(f.onPeerDisconnect).toHaveBeenCalledWith("friend");
+  });
+  it("reserves a once link across competing offers, direct replies and a lost acknowledgement", async () => {
+    await start(); qs.setQuickSendMode("once"); await qs.offerFiles([new File(["secret"], "private.txt")]);
+    t.members.add("second"); t.emit("roomPeers", ROOM, ["second"]);
+    const request = { kind: "file-wt-signal", infoHash: HASH, signal: { type: "offer", sdp: "v=0\r\n" } };
+    const ask = (peer: string, wantPiece: boolean) =>
+      t.message({ type: "__file_signal", payload: { ...request, wantPiece } }, ROOM, peer);
+    ask("friend", true); ask("second", false);
+    expect(f.handleSignal).toHaveBeenCalledTimes(1);
+    expect(f.handleSignal).toHaveBeenCalledWith("friend", expect.objectContaining({ wantPiece: true }));
+    f.emit("signal", "second", { ...request, piece: "data" });
+    expect(t.sendDirectPiece).not.toHaveBeenCalled();
+    t.message({ type: "__qs_ack", infoHash: HASH }, ROOM, "second");
+    expect(qs.quickSend.closed).toBe(false);
+    t.emit("disconnect", "friend"); ask("second", true);
+    expect(f.handleSignal).toHaveBeenCalledTimes(1);
+    t.emit("connect", "friend"); ask("friend", false);
+    expect(f.handleSignal).toHaveBeenCalledTimes(2);
+    t.message({ type: "__qs_ack", infoHash: HASH });
+    expect(qs.quickSend.closed).toBe(true);
+  });
+  it("invalidates a queued multi-recipient piece when the sender switches to once", async () => {
+    await start(); await qs.offerFiles([new File(["secret"], "private.txt")]);
+    f.emit("signal", "friend", { kind: "file-wt-signal", infoHash: HASH, piece: "data" });
+    const allowed = t.sendDirectPiece.mock.calls[0][3];
+    expect(allowed()).toBe(true);
+    qs.setQuickSendMode("once");
+    expect(f.disconnectFilePeers).toHaveBeenCalledWith(HASH);
+    expect(allowed()).toBe(false);
+    expect(f.onPeerDisconnect).not.toHaveBeenCalled();
   });
   it("unwires revoked members and rejects their subsequent frames", async () => {
     await start(); t.members.clear(); t.emit("roomPeers", ROOM, []); t.message(offer());
