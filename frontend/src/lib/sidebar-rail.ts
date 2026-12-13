@@ -68,6 +68,31 @@ export function timeAgo(ts: number, now = Date.now()): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** One timer for the whole sidebar, aligned to the next label that changes. */
+export function watchSidebarTime(timestamps: number[], update: (now: number) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function refresh() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const now = Date.now();
+    update(now);
+    let next = Infinity;
+    for (const ts of timestamps) {
+      if (!Number.isFinite(ts)) continue;
+      const age = Math.max(0, now - ts);
+      const unit = age < 3_600_000 ? 60_000 : age < 86_400_000 ? 3_600_000 : 86_400_000;
+      next = Math.min(next, unit - (age % unit));
+    }
+    if (next < Infinity) timer = setTimeout(refresh, next);
+  }
+  refresh();
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}
+
 export interface DmListEntry {
   peerId: string;
   request?: boolean;

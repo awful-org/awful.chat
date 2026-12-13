@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HOLD_SLOP_PX,
   RoomPictureUrls,
@@ -19,6 +19,7 @@ import {
   roomInitials,
   sidebarColumn,
   timeAgo,
+  watchSidebarTime,
   withOpenConversation,
 } from "./sidebar-rail";
 
@@ -97,6 +98,37 @@ describe("badges and the rail pill", () => {
 
 describe("time since activity", () => {
   const now = 1_000_000_000;
+  it("ages idle DMs and rooms independently and catches up on tab return", () => {
+    const tab = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal("document", tab);
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const timestamps = [now, now - 59 * 60_000 - 30_000];
+    let labels: string[] = [];
+    const stop = watchSidebarTime(timestamps, (at) => {
+      labels = timestamps.map((ts) => timeAgo(ts, at));
+    });
+    try {
+      expect(labels).toEqual(["just now", "59m ago"]);
+      vi.advanceTimersByTime(30_000);
+      expect(labels).toEqual(["just now", "1h ago"]);
+      vi.advanceTimersByTime(10 * 60_000 + 30_000);
+      expect(labels).toEqual(["11m ago", "1h ago"]);
+      tab.hidden = true;
+      tab.dispatchEvent(new Event("visibilitychange"));
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(86_400_000);
+      tab.hidden = false;
+      tab.dispatchEvent(new Event("visibilitychange"));
+      expect(labels).toEqual(["1d ago", "1d ago"]);
+      expect(vi.getTimerCount()).toBe(1);
+    } finally {
+      stop();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("reads in minutes, hours, then days", () => {
     expect(timeAgo(now - 10_000, now)).toBe("just now");
     expect(timeAgo(now - 5 * 60_000, now)).toBe("5m ago");

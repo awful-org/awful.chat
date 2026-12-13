@@ -38,6 +38,7 @@
     roomInitials,
     sidebarColumn,
     timeAgo,
+    watchSidebarTime,
     withOpenConversation,
     type DmContextAction,
     type SidebarView,
@@ -267,10 +268,19 @@
 
   const roomName = (room: Room): string => room.name || room.roomCode;
 
+  let sidebarNow = $state(Date.now());
+  $effect(() => {
+    const timestamps = rooms.map((room) => roomActivity.get(room.roomCode) ?? room.createdAt);
+    if (view === "dms") {
+      for (const preview of dmPreviews.values()) timestamps.push(preview.ts);
+    }
+    return watchSidebarTime(timestamps, (now) => (sidebarNow = now));
+  });
+
   function roomTip(room: Room): string {
     const pinned = room.pinnedAt != null ? " · pinned" : "";
     const muted = roomMuted(room.roomCode) ? " · muted" : "";
-    return `${roomName(room)} · ${timeAgo(roomActivity.get(room.roomCode) ?? room.createdAt)}${pinned}${muted}`;
+    return `${roomName(room)} · ${timeAgo(roomActivity.get(room.roomCode) ?? room.createdAt, sidebarNow)}${pinned}${muted}`;
   }
 
   // ── Drag to reorder: rooms on the rail, channels in the column ────────────
@@ -2180,7 +2190,7 @@
                     <span class="sr-only">, {unread} unread</span>
                   </span>
                 {:else if !entry.blocked && ts}
-                  <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">{timeAgo(ts)}</span>
+                  <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">{timeAgo(ts, sidebarNow)}</span>
                 {/if}
               </button>
             </li>
@@ -2250,7 +2260,7 @@
                   <Pin class="size-3 shrink-0" aria-hidden="true" />
                   <span class="sr-only">Pinned,</span>
                 {/if}
-                <span class="truncate">{timeAgo(roomActivity.get(code) ?? room.createdAt)}</span>
+                <span class="truncate">{timeAgo(roomActivity.get(code) ?? room.createdAt, sidebarNow)}</span>
               </span>
             </span>
             {#if muted}
