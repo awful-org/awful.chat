@@ -20,6 +20,8 @@ import { adoptCiphertext, consumeCiphertext, readCiphertext, writeCiphertext, re
 import { CiphertextChunkStore, OPFSChunkStore } from "./opfs-store";
 import { OPFSLease, STAGING_DIR } from "./opfs-lease";
 import { safeBlobType } from "../../safe-mime";
+import { boostStartupWindow, type DownloadWire } from "./startup-window";
+import { base64ToBytes, bytesToBase64 } from "../../utils";
 
 export type FilePreparationPhase = "encrypting" | "hashing" | "caching";
 export type FilePreparationProgress = (
@@ -59,6 +61,33 @@ const WT_PROGRESS_MS = 250;
  * covers, so a file seeded again must be cut exactly the same way. Keep this
  * compatible with attachments stored by earlier versions. */
 const ENCRYPTED_PIECE_LENGTH = 256 * 1024;
+// Stay below a single room fragment even with base64 + JSON. Larger files
+// belong on the swarm, not in front of text on the ordered room stream.
+const DIRECT_PIECE_MAX = 128 * 1024;
+
+function smallProtected(file?: FileEntry): file is FileEntry {
+  return !!file?.encryption && encryptedFileSize(file) <= DIRECT_PIECE_MAX;
+}
+
+/** Rebuild exactly create-torrent's single-file private info dictionary.
+ * SHA-1 here is the BitTorrent identifier only. The normal publication path
+ * still requires AES-GCM authentication with the signed descriptor. */
+async function verifiedPiece(file: FileEntry, encoded: string): Promise<Uint8Array | null> {
+  const size = encryptedFileSize(file);
+  if (encoded.length !== 4 * Math.ceil(size / 3)) return null;
+  const bytes = base64ToBytes(encoded);
+  if (bytes.length !== size) return null;
+  const name = opaqueFileName(file); // validated ASCII
+  const encoder = new TextEncoder();
+  const prefix = encoder.encode(`d6:lengthi${size}e4:name${name.length}:${name}12:piece lengthi${ENCRYPTED_PIECE_LENGTH}e6:pieces20:`);
+  const suffix = encoder.encode("7:privatei1ee");
+  const info = new Uint8Array(prefix.length + 20 + suffix.length);
+  info.set(prefix);
+  info.set(new Uint8Array(await crypto.subtle.digest("SHA-1", bytes)), prefix.length);
+  info.set(suffix, prefix.length + 20);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-1", info));
+  return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("") === file.infoHash ? bytes : null;
+}
 /** Ceiling on the per-pair retry wait. */
 const WT_RETRY_MAX_MS = 60_000;
 /**
@@ -290,7 +319,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
   /** Which dial each live link belongs to, and whether we made it. */
   private wtLinkMeta = new WeakMap<
     SimplePeerInstance,
-    { session: string | undefined; initiator: boolean }
+    { session: string | undefined; initiator: boolean; wantPiece: boolean; pieceAnswered?: boolean }
   >();
   /** Sessions of links that have ended, per pair: their signals are stale. */
   private wtRetired = new Map<string, Set<string>>();
@@ -325,6 +354,8 @@ export class WebTorrentFileTransport implements FileTransferTransport {
   private wtRequestSeq = 0;
   private iceUnsubscribe: (() => void) | null = null;
   private attachedTorrents = new Set<string>();
+  private directFinish = new Map<string, (piece: Uint8Array) => void>();
+  private pieceReads = 0;
   /**
    * infoHashes whose torrent is being added right now. ensureDownload reads
    * client.get() and calls client.add() on the far side of an await, so two
@@ -650,6 +681,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
    * cannot currently reach is not worth a link. False when nothing was built.
    */
   private dial(infoHash: string, peerId: string, now: number): boolean {
+    if (this.publishing.has(infoHash)) return false;
     if (peerId === this.selfId()) return false;
     if (!this.connectedPeers.has(peerId)) return false;
     const key = wtKey(infoHash, peerId);
@@ -772,6 +804,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
   }
 
   private forgetFile(infoHash: string): void {
+    this.directFinish.delete(infoHash);
     this.publicationAbort.get(infoHash)?.abort();
     this.publicationAbort.delete(infoHash);
     this.localSeedHashes.delete(infoHash);
@@ -1043,6 +1076,26 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     for (const peerId of seeders) this.dial(file.infoHash, peerId, now);
   }
 
+  /** Race the normal negotiation, never delay it. Only an admitted offer
+   * for an actively shared file buys a read, once per link. */
+  private async sendPiece(infoHash: string, peerId: string, peer: SimplePeerInstance, session: string) {
+    const file = this.knownFiles.get(infoHash);
+    const meta = this.wtLinkMeta.get(peer);
+    if (!meta || meta.initiator || meta.session !== session || meta.pieceAnswered || this.pieceReads >= 4 ||
+        !smallProtected(file) || !this.localSeedHashes.has(infoHash) || this.withheld.has(infoHash)) return;
+    meta.pieceAnswered = true;
+    this.pieceReads++;
+    try {
+      const bytes = await this.persistableCiphertext(infoHash, DIRECT_PIECE_MAX);
+      if (!bytes || bytes.byteLength !== encryptedFileSize(file) || this.withheld.has(infoHash) ||
+          this.wtPeers.get(wtKey(infoHash, peerId)) !== peer || peer.connected) return;
+      this.emit("signal", peerId, {
+        kind: "file-wt-signal", infoHash, session, signal: { type: "piece" },
+        piece: bytesToBase64(new Uint8Array(bytes)),
+      });
+    } finally { this.pieceReads--; }
+  }
+
   handleSignal(fromPeerId: string, envelope: FileSignalEnvelope): void {
     if (envelope.kind === "file-seeder") {
       this.registerSeeder(envelope.file, fromPeerId);
@@ -1062,6 +1115,32 @@ export class WebTorrentFileTransport implements FileTransferTransport {
 
     let peer = this.wtPeers.get(key);
     const meta = peer && this.wtLinkMeta.get(peer);
+    if ((envelope.signal as { type?: unknown } | null)?.type === "piece-received") {
+      // The receiver closed its end before ICE completed. Release our serve
+      // slot now rather than waiting for the 30-second connection deadline.
+      if (peer && meta?.pieceAnswered && !meta.initiator && session && session === meta.session) {
+        this.wtPeers.delete(key);
+        this.retireSession(key, session);
+        peer.destroy();
+      }
+      return;
+    }
+    if (envelope.piece !== undefined) {
+      const { infoHash, piece } = envelope;
+      const file = this.knownFiles.get(infoHash);
+      const finish = this.directFinish.get(infoHash);
+      if (!peer || !meta?.wantPiece || !session || session !== meta.session || meta.pieceAnswered ||
+          typeof piece !== "string" || !smallProtected(file) || !finish) return;
+      meta.pieceAnswered = true;
+      void verifiedPiece(file, piece).then(bytes => {
+        if (!bytes || this.wtPeers.get(key) !== peer || this.directFinish.get(infoHash) !== finish) return;
+        finish(bytes);
+        this.emit("signal", fromPeerId, {
+          kind: "file-wt-signal", infoHash, session, signal: { type: "piece-received" },
+        });
+      }).catch(() => {}); // Invalid or unavailable: the swarm is already running.
+      return;
+    }
     if (peer && meta) {
       if (meta.initiator) {
         // Our own dial: only its own session belongs on it.
@@ -1127,6 +1206,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       peer = this.wtPeers.get(key);
     }
     peer?.signal(envelope.signal as never);
+    if (peer && session && envelope.wantPiece === true && isOffer(envelope.signal)) {
+      void this.sendPiece(envelope.infoHash, fromPeerId, peer, session).catch(() => {});
+    }
   }
 
   private retireSession(key: string, session: string | undefined): void {
@@ -1223,6 +1305,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
   }
 
   resetTransfers(): void {
+    this.directFinish.clear();
     this.lifecycle.abort();
     this.lifecycle = new AbortController();
     this.wtReconcileQueued = false;
@@ -1459,9 +1542,11 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       },
     });
 
+    // One speculative copy per file, even if two holders race.
+    const wantPiece = initiator && smallProtected(this.knownFiles.get(infoHash)) && !this.dialledHolders(infoHash);
     this.wtPeers.set(key, peer);
     const session = initiator ? newSession() : answering;
-    this.wtLinkMeta.set(peer, { session, initiator });
+    this.wtLinkMeta.set(peer, { session, initiator, wantPiece });
     this.wtLastActivity.set(key, Date.now());
 
     peer.on("signal", (signal: unknown) => {
@@ -1469,6 +1554,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
         kind: "file-wt-signal",
         infoHash,
         signal,
+        ...(wantPiece && isOffer(signal) ? { wantPiece: true } : {}),
         ...(session !== undefined ? { session } : {}),
       });
     });
@@ -1558,6 +1644,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       if (typeof actual !== "number") return false;
       const expected = encryptedFileSize(descriptor);
       if (encrypted ? actual === expected && (!torrent.files || (torrent.files.length === 1 && torrent.files[0].name === opaqueFileName(descriptor))) : actual <= expected) return false;
+      this.directFinish.delete(infoHash);
       this.attachedTorrents.delete(infoHash);
       try {
         torrent.destroy?.();
@@ -1674,12 +1761,30 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     if (enforceSignedLength()) return;
     torrent.on("download", pushProgress);
     torrent.on("upload", pushProgress);
-    torrent.on("wire", pushProgress);
+    torrent.on("wire", (raw) => {
+      pushProgress();
+      // We dialled this holder to fetch the whole file. Express interest
+      // alongside the metadata exchange rather than one RTT after it. Only
+      // WebTorrent selects/requests blocks, after verifying the metadata.
+      const wire = raw as (DownloadWire & { interested?: () => void; destroyed?: boolean }) | undefined;
+      if (!encrypted || seeding || torrent.done || !wire?.interested) return;
+      boostStartupWindow(wire);
+      queueMicrotask(() => {
+        if (!signal.aborted && !wire.destroyed && !torrent.done && this.attachedTorrents.has(infoHash)) {
+          wire.interested?.();
+        }
+      });
+    });
 
-    torrent.on("done", () => {
+    const finish = (piece?: Uint8Array) => {
       if (signal.aborted || !this.attachedTorrents.has(infoHash) || enforceSignedLength()) return;
+      this.directFinish.delete(infoHash);
       pushUpdate();
       if (this.seedingByHash.get(infoHash)) return;
+      if (piece) {
+        this.upsertTransfer({ ...this.transfers.get(infoHash)!, progress: 0.99, finishing: true });
+        torrent.destroy?.();
+      }
       // Manual WebRTC peers have no tracker to rotate idle connections for
       // us. Finished downloads otherwise occupy the per-peer cap forever,
       // starving every subsequent image above the inline limit. Keep the
@@ -1691,7 +1796,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       }
       this.reconcileWtPeers();
       const file = torrent.files?.[0];
-      if (!file) return;
+      if (!file && !piece) return;
       if (encrypted) {
         if (this.publishing.has(infoHash)) return;
         this.publishing.add(infoHash);
@@ -1699,8 +1804,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
         this.publicationAbort.set(infoHash, controller);
         const publicationSignal = AbortSignal.any([signal, controller.signal]);
         void (async () => {
-          if (!file.createReadStream) throw new Error("Streaming torrent support required");
-          const plain = await consumeCiphertext(infoHash, file.createReadStream(), publicationSignal, source =>
+          const stream = piece ? (async function* () { yield piece; })() : file?.createReadStream?.();
+          if (!stream) throw new Error("Streaming torrent support required");
+          const plain = await consumeCiphertext(infoHash, stream, publicationSignal, source =>
             stageDecryptedFile(source, descriptor.encryption!, descriptor.filename, descriptor.mimeType, publicationSignal));
           if (signal.aborted) return;
           // Stopped (stopSeeding) while it was being written and decrypted:
@@ -1710,6 +1816,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
             return;
           }
           this.plaintext.set(infoHash, plain);
+          if (piece) this.attachedTorrents.delete(infoHash);
           this.localSeedHashes.add(infoHash);
           this.seedingByHash.set(infoHash, true);
           this.upsertTransfer({ ...descriptor, status: "seeding", done: true, seeding: true,
@@ -1728,7 +1835,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
         });
         return;
       }
-      file.getBlob((_err, blob) => {
+      file?.getBlob((_err, blob) => {
         if (!blob) return;
         const prev = this.transfers.get(infoHash);
         if (prev?.blobURL) URL.revokeObjectURL(prev.blobURL);
@@ -1751,7 +1858,9 @@ export class WebTorrentFileTransport implements FileTransferTransport {
         });
         this.emit("downloaded", infoHash, blob);
       });
-    });
+    };
+    if (!seeding && smallProtected(descriptor)) this.directFinish.set(infoHash, finish);
+    torrent.on("done", () => finish());
 
     torrent.on("error", (...args: unknown[]) => {
       if (!this.attachedTorrents.has(infoHash)) return;

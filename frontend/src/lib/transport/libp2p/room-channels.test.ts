@@ -36,6 +36,26 @@ function roomStream(fields: Record<string, unknown> = {}) {
   };
 }
 
+it("sends file pieces only on the proven direct channel, never redialling on failure", async () => {
+  const { t, internal, room } = transport();
+  const connection = { status: "open", direct: false };
+  const channel = { verified: true, trySend: vi.fn().mockResolvedValue("sent") };
+  internal.roomMembers.set(room, new Map([["bob", connection]]));
+  internal.secureStreams.add(roomStream({ room, connection, channel }));
+  const dial = vi.spyOn(internal, "ensureSecureRoom");
+  const data = new Uint8Array([1]);
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  connection.direct = true;
+  channel.verified = false;
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  channel.verified = true;
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(true);
+  channel.trySend.mockResolvedValue("unsent");
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  expect(channel.trySend).toHaveBeenCalledTimes(2);
+  expect(dial).not.toHaveBeenCalled();
+});
+
 /** A promise and the function that resolves it. */
 function later() {
   let resolve!: () => void;

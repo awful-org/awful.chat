@@ -24,7 +24,7 @@
  * What is honestly true about "no relay": the relay introduces the two peers
  * and may carry the first hop, and TURN may carry WebRTC when both sides are
  * behind symmetric NAT. The FILE never touches a server - it goes over the
- * WebRTC link WebTorrent builds, peer to peer.
+ * WebRTC link WebTorrent builds or an existing direct WebRTC room link.
  */
 
 import { LibP2PTransport } from "$lib/transport/libp2p/transport";
@@ -341,23 +341,26 @@ export async function startQuickSend(joinCode?: string): Promise<void> {
   transport = t;
   files = f;
 
-  // The torrent layer retains ciphertext. Never offer plaintext via fallback lookup.
-  f.setLocalFileLookup(async () => null);
   const current = () => generation === attempt && transport === t;
+  // A direct piece has durable ciphertext but no running torrent. Older
+  // receivers may still need us to serve it over the regular swarm.
+  f.setLocalFileLookup(async hash => {
+    if (current() && !quickSend.closed && completed.has(hash) && mayReshare()) {
+      const desc = quickSend.incoming.find(file => file.infoHash === hash);
+      if (desc?.encryption) await f.seedStoredFile(desc);
+    }
+    return null;
+  });
 
   f.on("signal", (peerId, envelope) => {
     if (!current() || !isRoomPeer(peerId)) return;
     const hash = envelope.kind === "file-seeder" ? envelope.file.infoHash : envelope.infoHash;
     if (envelope.kind === "file-seeder" && !localFiles.has(hash) && !mayReshare()) return;
     if (completed.has(hash) && !localFiles.has(hash) && !mayReshare()) return;
-    void t.sendRoom(
-      peerId,
-      scope,
-      encode({
-        type: "__file_signal",
-        payload: envelope,
-      } satisfies FileSignalWireMessage)
-    );
+    const frame = encode({ type: "__file_signal", payload: envelope } satisfies FileSignalWireMessage);
+    if (envelope.kind === "file-wt-signal" && envelope.piece !== undefined) {
+      void t.sendDirectPiece(peerId, scope, frame).catch(() => {});
+    } else void t.sendRoom(peerId, scope, frame);
   });
   f.on("transfer", (snapshot) => {
     // A late report from a torrent this page dropped must not bring it back.

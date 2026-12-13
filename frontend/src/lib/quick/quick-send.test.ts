@@ -34,6 +34,7 @@ class FakeFiles extends Events {
   lookup?: (hash: string) => Promise<File | null>;
   setLocalFileLookup(fn: typeof this.lookup) { this.lookup = fn; }
   seedEncryptedFiles = vi.fn(async (_files: File[], _onProgress?: PreparationReport) => [FILE]);
+  seedStoredFile = vi.fn(async () => true);
   stopSeeding = vi.fn(async (_hash: string) => {});
   onPeerConnect = vi.fn();
   onPeerDisconnect = vi.fn();
@@ -189,6 +190,7 @@ describe("protected quick send", () => {
     f.emit("downloaded", HASH, new Blob(["secret"]));
     expect(sent()).toContainEqual({ room: ROOM, msg: offer() });
     expect(f.seedEncryptedFiles).not.toHaveBeenCalled(); expect(await f.lookup?.(HASH)).toBeNull();
+    expect(f.seedStoredFile).toHaveBeenCalledWith(FILE);
   });
   it.each(["once", "save-data"])("does not reshare received ciphertext under %s", async mode => {
     await start();
@@ -198,6 +200,8 @@ describe("protected quick send", () => {
     f.emit("signal", "friend", { kind: "file-seeder", file: FILE });
     expect(sent().map(s => s.msg)).toEqual([{ type: "__qs_ack", infoHash: HASH }]);
     expect(f.onPeerDisconnect).toHaveBeenCalledWith("friend");
+    expect(await f.lookup?.(HASH)).toBeNull();
+    expect(f.seedStoredFile).not.toHaveBeenCalled();
     f.handleSignal.mockClear(); t.message({ type: "__file_signal", payload: { kind: "file-wt-signal", infoHash: HASH, signal: {} } });
     expect(f.handleSignal).not.toHaveBeenCalled();
   });

@@ -803,6 +803,17 @@ export class LibP2PTransport implements PeerTransport {
     console.warn(`[LibP2PTransport] room channel refused (${reason}) for ${peer.slice(-8)}`);
   }
 
+  /** An optional file shortcut. Pin the write to this proven direct stream:
+   * unlike sendRoom, never dial or retry on a replacement relay circuit. */
+  async sendDirectPiece(peerId: string, room: string, data: Uint8Array): Promise<boolean> {
+    if (!this.dmCurrent(room) || !this.isRoomPeer(room, peerId)) return false;
+    const wire = this.wireRoom(room);
+    if (!wire.startsWith("rd2_")) return false;
+    const live = this.liveRoomChannel(wire as DiscoveryId, peerId);
+    if (!live?.connection.direct || !live.channel) return false;
+    return await live.channel.trySend(data) === "sent";
+  }
+
   async sendSecureRoom(peerId: string, room: DiscoveryId, data: Uint8Array): Promise<boolean> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const channel = await this.ensureSecureRoom(peerId, room);
