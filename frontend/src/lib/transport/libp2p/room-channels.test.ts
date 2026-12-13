@@ -12,6 +12,7 @@ vi.mock("$lib/telemetry/recorder", async (original) => ({
 import { LibP2PTransport } from "./transport";
 import { RoomOpenings } from "./room-openings";
 import { newRoomSecret } from "$lib/room-security/keys";
+import { encode } from "$lib/utils";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -35,6 +36,113 @@ function roomStream(fields: Record<string, unknown> = {}) {
     settled: Promise.resolve(), close: vi.fn(), getChannel: () => null, ...fields,
   };
 }
+
+it("sends file pieces only on the proven direct channel, never redialling on failure", async () => {
+  const { t, internal, room } = transport();
+  const connection = { status: "open", direct: false };
+  const channel = { verified: true, trySend: vi.fn().mockResolvedValue("sent") };
+  internal.roomMembers.set(room, new Map([["bob", connection]]));
+  internal.secureStreams.add(roomStream({ room, connection, channel }));
+  const dial = vi.spyOn(internal, "ensureSecureRoom");
+  const data = new Uint8Array([1]);
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  connection.direct = true;
+  channel.verified = false;
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  channel.verified = true;
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(true);
+  channel.trySend.mockResolvedValue("unsent");
+  expect(await t.sendDirectPiece("bob", room, data)).toBe(false);
+  expect(channel.trySend).toHaveBeenCalledTimes(2);
+  expect(dial).not.toHaveBeenCalled();
+});
+
+it("refuses an inbound piece stream on a circuit before reading any bytes", () => {
+  const { internal } = transport();
+  const stream = { abort: vi.fn() };
+  internal.attachPieceStream(stream, { remotePeer: "bob", direct: false, status: "open" });
+  expect(stream.abort).toHaveBeenCalledOnce();
+  expect(internal.pieceStreams.size).toBe(0);
+});
+
+it("keeps all piece slots free for room members when direct strangers open streams", () => {
+  const { internal, room } = transport();
+  internal.secureStreams.add(roomStream({ room, channel: { verified: true } }));
+  for (const peer of ["eve", "mallory", "eve", "mallory"]) {
+    const stream = { abort: vi.fn() };
+    internal.attachPieceStream(stream, { remotePeer: peer, direct: true, status: "open" });
+    expect(stream.abort).toHaveBeenCalledOnce();
+  }
+  expect(internal.pieceStreams.size).toBe(0);
+});
+
+it("rejects chat injection and revocation during a direct piece handshake", async () => {
+  const secret = newRoomSecret();
+  const setup = (local: string, peer: string) => {
+    const t = new LibP2PTransport();
+    const internal = t as any;
+    internal.rendezvousSend = vi.fn();
+    const room = t.joinSecureRoom(secret);
+    const circuit = { direct: false, status: "open", timeline: { open: 2 }, newStream: vi.fn() };
+    const direct = { direct: true, status: "open", timeline: { open: 1 }, remotePeer: peer, newStream: vi.fn() };
+    const channel = { verified: true, trySend: vi.fn() };
+    internal.secureStreams.add(roomStream({ room, peer, connection: circuit, channel }));
+    const dial = vi.fn();
+    internal.node = { peerId: local, getConnections: () => [circuit, direct], dial };
+    return { t, internal, room, circuit, direct, channel, dial };
+  };
+  const a = setup("alice", "bob"), b = setup("bob", "alice");
+  const arrived = vi.fn();
+  b.t.on("message", arrived);
+  const pair = [new EventTarget(), new EventTarget()];
+  const streams = pair.map((end, i) => Object.assign(end, {
+    send(data: Uint8Array) {
+      queueMicrotask(() => pair[1-i].dispatchEvent(Object.assign(new Event("message"), { data })));
+      return true;
+    },
+    abort() { for (const target of pair) target.dispatchEvent(new Event("close")); },
+  }));
+  a.direct.newStream.mockImplementation(async () => {
+    b.internal.attachPieceStream(streams[1], b.direct);
+    return streams[0];
+  });
+  const data = encode({ type: "__file_signal", payload: {
+    kind: "file-wt-signal", infoHash: "a".repeat(40), signal: { type: "piece" }, session: "one", piece: "AQ==",
+  } });
+  expect(await a.t.sendDirectPiece("bob", a.room, encode({ type: "chat" }))).toBe(true);
+  await vi.waitFor(() => expect(a.internal.pieceStreams.size).toBe(0));
+  expect(arrived).not.toHaveBeenCalled();
+  // Hold the encrypted payload beyond the original 5s handshake deadline.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const write = streams[0].send;
+  streams[0].send = bytes => {
+    if (bytes.length < 2048) return write(bytes);
+    setTimeout(() => write(bytes), 10_000);
+    return true;
+  };
+  const slow = encode({ type: "__file_signal", payload: {
+    kind: "file-wt-signal", infoHash: "a".repeat(40), signal: { type: "piece" }, session: "two", piece: "A".repeat(174764),
+  } });
+  expect(await a.t.sendDirectPiece("bob", a.room, slow)).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.waitFor(() => expect(arrived).toHaveBeenCalledOnce());
+  arrived.mockClear();
+  vi.useRealTimers();
+  streams[0].send = write;
+  let sharing = true;
+  const send = streams[1].send;
+  streams[1].send = (bytes) => { sharing = false; return send(bytes); };
+  expect(await a.t.sendDirectPiece("bob", a.room, data, () => sharing)).toBe(false);
+  expect(sharing).toBe(false);
+  expect(arrived).not.toHaveBeenCalled();
+  for (const side of [a, b]) {
+    expect(side.dial).not.toHaveBeenCalled();
+    expect(side.circuit.newStream).not.toHaveBeenCalled();
+    expect(side.channel.trySend).not.toHaveBeenCalled();
+    expect(side.internal.pieceStreams.size).toBe(0);
+    expect(side.internal.secureStreams.size).toBe(1);
+  }
+});
 
 /** A promise and the function that resolves it. */
 function later() {

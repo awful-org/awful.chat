@@ -333,6 +333,10 @@ export type FileSignalEnvelope =
       kind: "file-wt-signal";
       infoHash: string;
       signal: unknown;
+      /** Offer only: accept a single verified piece over an existing direct channel. */
+      wantPiece?: boolean;
+      /** Separate, session-bound response. Never route this over a relay circuit. */
+      piece?: string;
       /**
        * Which dial this signal belongs to, chosen by the side that dialled
        * (webtorrent.ts). Optional: older clients send none, and are handled

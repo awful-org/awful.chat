@@ -1192,9 +1192,17 @@ THREE VANTAGES ON ONE SESSION
   dashboard/src/lib/analysis/merge.ts
 
 FILE TRANSFER SLOTS
-  Files travel over WebTorrent, whatever their size or MIME type: no sender
-  attaches inline bytes, and received ones are dropped in secure rooms and
-  DMs. Only a legacy room's history push still carries a held file of
+  Secure rooms and DMs drop inline bytes. An accepted WebTorrent download
+  (including /qs) can request a single ciphertext piece up to 128 KiB on
+  its offer. The first holder can race negotiation with a session-bound
+  reply on an already proven direct room stream, never a relay circuit.
+  The receiver checks the exact length and torrent info hash, then uses
+  the usual AES-GCM publication path. Missing or invalid replies do not
+  delay the swarm. Encrypted downloads express interest during metadata
+  exchange. After the first block, WebTorrent's startup rate estimate
+  allows up to 16 outstanding blocks (subject to the peer request limit)
+  until measured throughput catches up, 1 MiB arrives or 1.5 seconds pass.
+  Only a legacy room's history push carries a held file of
   512 KiB or less inline. Completed downloads release their WebRTC links so
   queued files can use the bounded connection slots. The torrent and bytes
   remain available to serve new inbound requests. Late close/error callbacks

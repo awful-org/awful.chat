@@ -101,6 +101,14 @@ export async function gifContentId(data: ArrayBuffer): Promise<string> {
   return "sha256:" + hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
 }
 
+/** Borrow exactly this byte range until the storage write resolves.
+ * Browser file APIs don't accept shared backing buffers. */
+export function storageView(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   if (codecs.toBase64) return codecs.toBase64.call(bytes);
   let bin = "";

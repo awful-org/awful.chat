@@ -1,5 +1,6 @@
 import { decryptFileTo, encryptFileTo, type EncryptedFileDescriptor } from "./file-crypto";
 import { safeBlobType } from "$lib/safe-mime";
+import { storageView } from "$lib/utils";
 
 /** Staged ciphertext. The owner must release it once the transfer holds its
  * durable copy. Only ciphertext is ever staged, so decrypted bytes can never
@@ -36,7 +37,7 @@ async function stage(
     const output = new WritableStream<Uint8Array>({
       async write(chunk) {
         signal?.throwIfAborted();
-        await writer!.write(new Uint8Array(chunk));
+        await writer!.write(storageView(chunk));
       },
       async close() {
         signal?.throwIfAborted();

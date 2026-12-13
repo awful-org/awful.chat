@@ -1,4 +1,5 @@
 import { fileStorageRoot } from "./file-storage";
+import { storageView } from "../../utils";
 import type { StagedFile } from "../../room-security/file-staging";
 
 /** Opaque ciphertext; durable in OPFS, page-local when storage is unavailable.
@@ -38,7 +39,7 @@ export async function writeCiphertext(
     } else {
       for await (const chunk of source) {
         signal?.throwIfAborted();
-        await writer.write(new Uint8Array(chunk));
+        await writer.write(storageView(chunk));
         written += chunk.byteLength;
         onProgress?.(written);
       }
@@ -84,7 +85,7 @@ export async function consumeCiphertext<T>(
   async function* cached() {
     for await (const chunk of source) {
       signal.throwIfAborted();
-      await writer.write(new Uint8Array(chunk));
+      await writer.write(storageView(chunk));
       yield chunk;
     }
     exhausted = true;

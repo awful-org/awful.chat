@@ -380,9 +380,16 @@ async function routeFileSignal(peerId: string, envelope: FileSignalEnvelope): Pr
   const room = await fileRoomForPeer(peerId, infoHash);
   guard();
   if (!room) return;
-  _transport.sendRoom(peerId, room, encode({
+  const frame = encode({
     type: "__file_signal", payload: envelope,
-  } satisfies FileSignalWireMessage));
+  } satisfies FileSignalWireMessage);
+  if (envelope.kind === "file-wt-signal" && envelope.piece !== undefined) {
+    await _withheldReady();
+    guard();
+    const epoch = _fileEpoch;
+    const allowed = () => epoch === _fileEpoch && !withheldFiles.has(infoHash);
+    if (allowed()) await _transport.sendDirectPiece(peerId, room, frame, allowed);
+  } else _transport.sendRoom(peerId, room, frame);
 }
 
 /** Incoming v2 requests must arrive on the file's authenticated room channel,

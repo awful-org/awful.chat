@@ -16,6 +16,7 @@ export function attachRoomStream(options: {
   local: string;
   rooms: ReadonlyMap<DiscoveryId, RoomKeys>;
   initiate?: RoomKeys;
+  maxMessage?: number;
   /** Asked when an inbound stream names a room we hold, before any reply: false refuses it. */
   admit?: (room: DiscoveryId) => boolean;
   onReady: (room: DiscoveryId, channel: SecureRoomChannel) => void;
@@ -70,7 +71,7 @@ export function attachRoomStream(options: {
 
   function create(keys: RoomKeys, role: "initiator" | "responder") {
     channel = new SecureRoomChannel(keys, options.local, connection.remotePeer.toString(), role,
-      write, (data) => options.onData(keys.discoveryId, data), close);
+      write, (data) => options.onData(keys.discoveryId, data), close, options.maxMessage);
     const current = channel;
     void current.ready.then(() => {
       if (closed || connection.status !== "open") { close(); return; }
