@@ -24,7 +24,7 @@ export function attachRoomStream(options: {
 }): { close: () => void; getChannel: () => SecureRoomChannel | null } {
   const { stream, connection } = options;
   let channel: SecureRoomChannel | null = null;
-  // Each byte copied once, and a frame refused at its header: merging every
+  // Linear copying, and a frame refused at its header: merging every
   // chunk into one growing buffer cost a full copy per chunk, so one 2 MB frame
   // sent in tiny pieces held the main thread for seconds.
   let frames = new FrameAssembler(() => (channel ? LIMIT : HELLO_LIMIT));

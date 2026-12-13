@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  base64ToBytes,
+  bytesToBase64,
   decode,
   encode,
   hex,
@@ -10,6 +12,23 @@ import {
   sniffImageMime,
   unhex,
 } from "./utils";
+
+describe("binary wire codecs", () => {
+  it("encodes only the view and preserves standard base64 padding and alphabet", () => {
+    const bytes = new Uint8Array([0, 251, 255, 0]).subarray(1, 3);
+    expect(hex(bytes)).toBe("fbff");
+    expect(bytesToBase64(bytes)).toBe("+/8=");
+    for (const text of ["+/8=", "+/8", " +/\n8= "]) {
+      expect(base64ToBytes(text)).toEqual(bytes);
+    }
+  });
+
+  it("rejects malformed padding, truncated groups and the URL-safe alphabet", () => {
+    for (const text of ["+/8==", "A", "-_8=", "AA=A"]) {
+      expect(() => base64ToBytes(text)).toThrow();
+    }
+  });
+});
 
 describe("hex codec", () => {
   it("round-trips bytes", () => {

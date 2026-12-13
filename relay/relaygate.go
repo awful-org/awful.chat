@@ -20,8 +20,8 @@ package main
 // ACL in main.go.
 
 import (
+	"container/list"
 	"net/netip"
-	"slices"
 	"sync"
 	"time"
 
@@ -42,14 +42,16 @@ const (
 )
 
 type gateEntry struct {
-	keys    []string
+	id      peer.ID
+	addr    netip.Addr
 	expires time.Time
 }
 
 type reservationGate struct {
 	mu     sync.Mutex
 	ttl    time.Duration
-	byPeer map[peer.ID]gateEntry
+	byPeer map[peer.ID]*list.Element
+	expiry list.List // *gateEntry, earliest expiry first
 	counts map[string]int
 	now    func() time.Time
 }
@@ -61,7 +63,7 @@ type reservationGate struct {
 func newReservationGate(ttl time.Duration) *reservationGate {
 	return &reservationGate{
 		ttl:    ttl,
-		byPeer: map[peer.ID]gateEntry{},
+		byPeer: map[peer.ID]*list.Element{},
 		counts: map[string]int{},
 		now:    time.Now,
 	}
@@ -90,32 +92,26 @@ func (g *reservationGate) AllowReserve(p peer.ID, a ma.Multiaddr) bool {
 		g.dropLocked(p)
 		return true
 	}
-	own, agg := clientBuckets(addr.String())
-	keys := []string{own}
-	limits := []int{maxReservationsPerAddr}
-	if agg != "" {
-		keys = append(keys, agg)
-		limits = append(limits, maxReservationsPerAggregate)
-	}
-
-	if e, ok := g.byPeer[p]; ok {
-		if slices.Equal(e.keys, keys) {
-			// A refresh of a reservation this address already holds.
+	if elem := g.byPeer[p]; elem != nil {
+		e := elem.Value.(*gateEntry)
+		if e.addr == addr {
 			e.expires = now.Add(g.ttl)
-			g.byPeer[p] = e
+			g.expiry.MoveToBack(elem)
 			return true
 		}
+		// Release the old share before checking the new address, even
+		// when both addresses draw from the same IPv6 aggregate.
 		g.dropLocked(p)
 	}
-	for i, k := range keys {
-		if g.counts[k] >= limits[i] {
-			return false
-		}
+	own, agg := clientBuckets(addr.String())
+	if g.counts[own] >= maxReservationsPerAddr || (agg != "" && g.counts[agg] >= maxReservationsPerAggregate) {
+		return false
 	}
-	for _, k := range keys {
-		g.counts[k]++
+	g.counts[own]++
+	if agg != "" {
+		g.counts[agg]++
 	}
-	g.byPeer[p] = gateEntry{keys: keys, expires: now.Add(g.ttl)}
+	g.byPeer[p] = g.expiry.PushBack(&gateEntry{id: p, addr: addr, expires: now.Add(g.ttl)})
 	return true
 }
 
@@ -133,25 +129,33 @@ func (g *reservationGate) forget(p peer.ID) {
 }
 
 func (g *reservationGate) dropLocked(p peer.ID) {
-	e, ok := g.byPeer[p]
+	elem, ok := g.byPeer[p]
 	if !ok {
 		return
 	}
 	delete(g.byPeer, p)
-	for _, k := range e.keys {
+	e := g.expiry.Remove(elem).(*gateEntry)
+	// Rebuild the keys once on release rather than retaining a second
+	// representation of every address throughout the reservation.
+	own, agg := clientBuckets(e.addr.String())
+	for _, k := range [...]string{own, agg} {
+		if k == "" {
+			continue
+		}
 		if g.counts[k]--; g.counts[k] <= 0 {
 			delete(g.counts, k)
 		}
 	}
 }
 
-// expireLocked drops entries whose reservation has lapsed without a
-// refresh. The map is bounded by connected peers, so a walk per request is
-// cheap.
+// Every grant and refresh uses the same TTL and samples the monotonic
+// clock under mu, so the first live entry ends the sweep.
 func (g *reservationGate) expireLocked(now time.Time) {
-	for p, e := range g.byPeer {
-		if now.After(e.expires) {
-			g.dropLocked(p)
+	for g.expiry.Len() > 0 {
+		e := g.expiry.Front().Value.(*gateEntry)
+		if !now.After(e.expires) {
+			return
 		}
+		g.dropLocked(e.id)
 	}
 }

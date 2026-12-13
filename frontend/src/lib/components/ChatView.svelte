@@ -115,6 +115,7 @@
   import { resolveSplit } from "$lib/call-split";
   import SplitHandle from "./SplitHandle.svelte";
   import { resolveChatFontStack } from "$lib/chat-font";
+  import { formatTime } from "$lib/chat-time";
   import { nameEffectStyle } from "$lib/name-effect";
   import { viewportHeight } from "$lib/actions/viewport-height";
   import {
@@ -2380,14 +2381,6 @@
     return (
       new Date(current).toDateString() !== new Date(previous).toDateString()
     );
-  }
-
-  function formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
   }
 
   function formatDate(ts: number): string {
