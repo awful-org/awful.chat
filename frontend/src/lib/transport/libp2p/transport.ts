@@ -67,6 +67,10 @@ const DIRECT_MSG_PROTOCOL = "/app/direct/1.0.0";
 const PIECE_PROTOCOL = "/awful/file-piece/1.0.0";
 const PIECE_MESSAGE_LIMIT = 180 * 1024; // 128 KiB ciphertext, base64 and signaling
 const PIECE_STREAM_LIMIT = 4;
+const PIECE_PROOF_MS = 5_000;
+// A full piece takes ~10s at 256 kbit/s after room framing. Grant this
+// separate, non-renewable budget only after the room proof succeeds.
+const PIECE_DELIVERY_MS = 15_000;
 const RENDEZVOUS_PROTOCOL = "/awful/rendezvous/2.0.0";
 // Upper bound on a single length-prefixed frame. A peer declares the length
 // up front, so without a cap a malicious 4-byte length forces us to buffer
@@ -832,9 +836,14 @@ export class LibP2PTransport implements PeerTransport {
     if (!direct || !keys) { this.debugStats.pieceCircuitOnly++; return false; }
     this.debugStats.pieceMixed++;
     if (this.pieceOpenings + this.pieceStreams.size >= PIECE_STREAM_LIMIT) return false;
-    this.pieceOpenings++;
     try {
-      const stream = await direct.newStream(PIECE_PROTOCOL, { signal: AbortSignal.timeout(3000) });
+      let stream: Stream;
+      this.pieceOpenings++;
+      try {
+        stream = await direct.newStream(PIECE_PROTOCOL, { signal: AbortSignal.timeout(3000) });
+      } finally {
+        this.pieceOpenings--;
+      }
       if (!current() || this.secureRooms.get(id) !== keys) {
         stream.abort(new Error("Piece no longer authorized"));
         return false;
@@ -849,7 +858,14 @@ export class LibP2PTransport implements PeerTransport {
       }
       side.close();
     } catch { /* Unsupported protocol or connection lost: WebTorrent is racing. */ }
-    finally { this.pieceOpenings--; }
+    return false;
+  }
+
+  private hasPieceParent(peer: string): boolean {
+    for (const entry of this.secureStreams) {
+      if (entry.peer === peer && entry.channel?.verified && entry.connection.status === "open" &&
+          entry.room && this.dmCurrent(entry.room)) return true;
+    }
     return false;
   }
 
@@ -857,8 +873,12 @@ export class LibP2PTransport implements PeerTransport {
    * membership or room roster changes. Only file-piece replies pass. */
   private attachPieceStream(stream: Stream, connection: Connection, initiate?: RoomKeys) {
     const peer = connection.remotePeer.toString();
+    // An inbound reply requires a room already proven with this peer.
+    // Reject strangers before allocating a slot, timer or frame assembler.
+    // The hello below still has to prove the *specific* room independently.
     if (!connection.direct || connection.status !== "open" ||
-        this.pieceStreams.size + (initiate ? 0 : this.pieceOpenings) >= PIECE_STREAM_LIMIT) {
+        this.pieceStreams.size + this.pieceOpenings >= PIECE_STREAM_LIMIT ||
+        (!initiate && !this.hasPieceParent(peer))) {
       stream.abort(new Error("Direct piece unavailable"));
       return null;
     }
@@ -870,7 +890,10 @@ export class LibP2PTransport implements PeerTransport {
         parent = this.liveRoomChannel(room, peer);
         return !!parent && this.dmCurrent(room);
       },
-      onReady: () => {},
+      onReady: () => {
+        clearTimeout(timer);
+        timer = setTimeout(side.close, PIECE_DELIVERY_MS);
+      },
       onData: (room, data) => {
         side.close();
         if (initiate || !parent || this.liveRoomChannel(room, peer) !== parent ||
@@ -885,7 +908,7 @@ export class LibP2PTransport implements PeerTransport {
       },
       onClose: () => { clearTimeout(timer); this.pieceStreams.delete(side.close); },
     });
-    const timer = setTimeout(side.close, 5000);
+    let timer = setTimeout(side.close, PIECE_PROOF_MS);
     this.pieceStreams.add(side.close);
     return side;
   }

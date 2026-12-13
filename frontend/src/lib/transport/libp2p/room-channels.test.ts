@@ -65,6 +65,17 @@ it("refuses an inbound piece stream on a circuit before reading any bytes", () =
   expect(internal.pieceStreams.size).toBe(0);
 });
 
+it("keeps all piece slots free for room members when direct strangers open streams", () => {
+  const { internal, room } = transport();
+  internal.secureStreams.add(roomStream({ room, channel: { verified: true } }));
+  for (const peer of ["eve", "mallory", "eve", "mallory"]) {
+    const stream = { abort: vi.fn() };
+    internal.attachPieceStream(stream, { remotePeer: peer, direct: true, status: "open" });
+    expect(stream.abort).toHaveBeenCalledOnce();
+  }
+  expect(internal.pieceStreams.size).toBe(0);
+});
+
 it("rejects chat injection and revocation during a direct piece handshake", async () => {
   const secret = newRoomSecret();
   const setup = (local: string, peer: string) => {
@@ -100,6 +111,24 @@ it("rejects chat injection and revocation during a direct piece handshake", asyn
   } });
   expect(await a.t.sendDirectPiece("bob", a.room, encode({ type: "chat" }))).toBe(true);
   await vi.waitFor(() => expect(a.internal.pieceStreams.size).toBe(0));
+  expect(arrived).not.toHaveBeenCalled();
+  // Hold the encrypted payload beyond the original 5s handshake deadline.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const write = streams[0].send;
+  streams[0].send = bytes => {
+    if (bytes.length < 2048) return write(bytes);
+    setTimeout(() => write(bytes), 10_000);
+    return true;
+  };
+  const slow = encode({ type: "__file_signal", payload: {
+    kind: "file-wt-signal", infoHash: "a".repeat(40), signal: { type: "piece" }, session: "two", piece: "A".repeat(174764),
+  } });
+  expect(await a.t.sendDirectPiece("bob", a.room, slow)).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.waitFor(() => expect(arrived).toHaveBeenCalledOnce());
+  arrived.mockClear();
+  vi.useRealTimers();
+  streams[0].send = write;
   let sharing = true;
   const send = streams[1].send;
   streams[1].send = (bytes) => { sharing = false; return send(bytes); };
