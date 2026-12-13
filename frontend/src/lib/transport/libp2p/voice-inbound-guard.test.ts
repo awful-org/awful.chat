@@ -533,8 +533,42 @@ describe("noise-suppression fallback chain", () => {
     expect(notices[1]).toMatch(/DTLN.*browser/);
   });
 
+  it.each([8000, 16000, 44100, 88200, 96000, 192000])(
+    "runs DeepFilterNet3 with a %i Hz output device",
+    async (rate) => {
+      const { voice, internals, dfn, dtln, notices } = setup();
+      joinable(internals, rate);
+      await voice.join("room");
+      expect(dfn.attachedTo).toBe(voice.getMicStream());
+      expect(dfn.processed).toBe(1);
+      expect(dtln.loads).toBe(0);
+      expect(notices).toEqual([]);
+      voice.leave();
+    }
+  );
+
+  it("retries with DTLN if the call context rejects the model's output", async () => {
+    const { voice, internals, dfn, dtln, changed, notices } = setup();
+    joinable(internals, 44100);
+    const connect = vi.spyOn(FakeCallCtx.prototype, "createMediaStreamSource")
+      .mockImplementationOnce(() => { throw new Error("Cannot resample audio"); });
+    try {
+      await voice.join("room");
+      expect(connect).toHaveBeenCalledTimes(2);
+      expect(dfn.attachedTo).toBeNull();
+      expect(dtln.attachedTo).toBe(voice.getMicStream());
+      expect(asked).toHaveLength(1);
+      expect(changed).toHaveBeenCalledWith("dtln", "Cannot resample audio", false);
+      expect(notices[0]).toMatch(/DeepFilterNet.*DTLN/);
+    } finally {
+      connect.mockRestore();
+      voice.leave();
+    }
+  });
+
   // The only test here to hit the skip: the once-a-session flag is module state.
-  it("skips DeepFilterNet3 up front off 48 kHz, reporting it every call but saying so once", async () => {
+  it("skips DeepFilterNet3 without AudioWorklet, reporting it every call but saying so once", async () => {
+    vi.stubGlobal("AudioWorkletNode", undefined);
     const { voice, internals, dfn, dtln, changed, notices } = setup();
     joinable(internals, 44100);
     await voice.join("room");
@@ -547,10 +581,10 @@ describe("noise-suppression fallback chain", () => {
 
     expect(dfn.loads).toBe(0);
     expect(dtln.processed).toBe(3);
-    const skip = ["dtln", "the audio hardware runs at 44100 Hz, not 48 kHz", true];
+    const skip = ["dtln", "this browser has no AudioWorklet", true];
     expect(changed.mock.calls.filter(([, , unsupported]) => unsupported)).toEqual([skip, skip, skip]);
     expect(notices).toHaveLength(1);
-    // The toast stays plain; the 44100 Hz reason rides on processingChanged.
+    // The toast stays plain; the reason rides on processingChanged.
     expect(notices[0]).toBe("Using lighter noise suppression on this device.");
   });
 

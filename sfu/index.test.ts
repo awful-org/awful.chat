@@ -237,6 +237,24 @@ function testPeer(label: string) {
   return identities.get(label)!;
 }
 
+test("Ed25519 peer ID bounds and signed noncanonical identities", () => {
+  const header = Buffer.from([0, 36, 8, 1, 18, 32]);
+  for (const fill of [0, 255]) {
+    const id = bs58.encode(Buffer.concat([header, Buffer.alloc(32, fill)]));
+    assert.equal(id.length, 52);
+    assert.ok(id.startsWith("12D3KooW"));
+  }
+
+  const { peerId, privateKey } = makeTestPeer();
+  const wrongHeader = bs58.decode(peerId);
+  wrongHeader[5]++;
+  for (const id of [peerId.slice(1), "1" + peerId, peerId.padEnd(128, "z"),
+    peerId.slice(0, -1) + "0", bs58.encode(wrongHeader)]) {
+    const signature = sign(null, Buffer.from(joinPayload("nonce", "room", id)), privateKey).toString("base64");
+    assert.equal(verifyJoin("nonce", "room", id, signature), false);
+  }
+});
+
 test("join signature binds nonce, room and peer identity", () => {
   const a = testPeer("auth-a"), b = testPeer("auth-b");
   const signature = sign(null, Buffer.from(joinPayload("nonce-a", "room-a", a.peerId)), a.privateKey).toString("base64");

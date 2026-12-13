@@ -123,6 +123,60 @@ func TestReservationGateExpires(t *testing.T) {
 	}
 }
 
+func TestReservationGateRefreshOrder(t *testing.T) {
+	g := newReservationGate(time.Hour)
+	start := time.Now()
+	now := start
+	g.now = func() time.Time { return now }
+	host := wsAddr(t, "198.51.100.30")
+	proxy := wsAddr(t, "10.0.1.5")
+	for _, id := range []peer.ID{"renew", "expire", "forget", "expire2"} {
+		if !g.AllowReserve(id, host) {
+			t.Fatal("initial grant refused")
+		}
+	}
+	now = start.Add(time.Minute)
+	for range 100 {
+		if !g.AllowReserve("renew", host) {
+			t.Fatal("refresh refused")
+		}
+	}
+	g.forget("forget")
+	check := func(want int) {
+		t.Helper()
+		// A proxy request runs expiry without adding a reservation.
+		g.AllowReserve("proxy", proxy)
+		if len(g.byPeer) != want || g.expiry.Len() != want || g.counts["198.51.100.30"] != want {
+			t.Fatalf("peers=%d queued=%d counts=%v, want %d", len(g.byPeer), g.expiry.Len(), g.counts, want)
+		}
+	}
+	now = start.Add(time.Hour)
+	check(3) // exact deadline is still live
+	now = now.Add(time.Nanosecond)
+	check(1)
+	if g.byPeer["renew"] == nil {
+		t.Fatal("renewed peer expired early")
+	}
+	now = now.Add(time.Minute)
+	check(0)
+}
+
+func TestReservationGateAddressMoves(t *testing.T) {
+	g := newReservationGate(time.Hour)
+	for _, ip := range []string{"2001:db8:7:1::1", "2001:db8:7:1::2", "2001:db8:7:2::1"} {
+		if !g.AllowReserve("mobile", wsAddr(t, ip)) {
+			t.Fatal("move refused")
+		}
+		own, agg := clientBuckets(ip)
+		if len(g.counts) != 2 || g.counts[own] != 1 || g.counts[agg] != 1 || g.expiry.Len() != 1 {
+			t.Fatalf("stale reservation after move to %s: %v", ip, g.counts)
+		}
+	}
+	if !g.AllowReserve("mobile", wsAddr(t, "10.0.1.5")) || len(g.counts) != 0 || g.expiry.Len() != 0 {
+		t.Fatal("move to proxy did not release public reservation")
+	}
+}
+
 // A public address is one client's network and gets a realistic connection
 // allowance; a proxy's address is everyone and is held only to the global
 // ceiling (TestResourceManagerAllowsManyConnsFromOneIP covers that side).

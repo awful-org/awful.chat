@@ -211,23 +211,25 @@ export class MediaE2ee {
 
   reset(): void {
     this.workerUnusable = false;
-    this.receiveEpochs.clear();
-    this.sendKeyCalls.clear();
-    this.sendKeysHeld.clear();
-    // Fire and forget: the worker applies it after every key change posted
-    // before it, and no caller waits on a wipe.
-    this.worker?.postMessage({ op: "reset", id: 0 } satisfies MainToWorker);
+    // The SFU transports are already closed. Release the transforms and
+    // their heap with the keys; a new call creates a worker on first use.
+    this.stopWorker("Media encryption reset");
   }
 
   dispose(): void {
     this.disposed = true;
+    this.stopWorker("Media encryption disposed");
+  }
+
+  private stopWorker(reason: string): void {
     this.receiveEpochs.clear();
+    this.sendKeyCalls.clear();
     this.sendKeysHeld.clear();
     const worker = this.worker;
     this.worker = null;
     this.workerReady = false;
     worker?.terminate();
-    this.failPending(new Error("Media encryption disposed"));
+    this.failPending(new Error(reason));
   }
 
   private attach(

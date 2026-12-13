@@ -11,6 +11,10 @@ export function joinPayload(nonce: string, roomCode: string, peerId: string): st
 
 export function verifyJoin(nonce: string, roomCode: string, peerId: string, signature: unknown): boolean {
   try {
+    // Both extremes of the 32-byte key encode to 52 Base58 characters
+    // starting with 12D3KooW. Reject impossible IDs before quadratic decoding;
+    // the decoded header and signature checks below remain authoritative.
+    if (peerId.length !== 52 || !peerId.startsWith("12D3KooW")) return false;
     if (typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return false;
     // The application uses Ed25519 identity-multihash peer IDs: 00 24 followed
     // by the canonical protobuf PublicKey (08 01 12 20 + 32 raw bytes).

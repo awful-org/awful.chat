@@ -273,6 +273,28 @@ describe("DfnProcessor fatal mapping", () => {
 });
 
 describe("DfnProcessor graph wiring", () => {
+  it("reuses a warm model, then retires it without letting stale reports interrupt a new call", async () => {
+    vi.useFakeTimers();
+    try {
+      const d = new DfnProcessor();
+      await d.processStream(micStream);
+      d.releaseTransport();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await d.processStream(micStream);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(contexts).toHaveLength(1);
+      expect(contexts[0].state).toBe("running");
+      d.releaseTransport();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(contexts[0].state).toBe("closed");
+      await d.processStream(micStream);
+      options[0].onOverload!(0.99);
+      await Promise.resolve();
+      expect(contexts[1].state).toBe("running");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("a mic test shares the node and does not tear down the call's path", async () => {
     const d = new DfnProcessor();
     const callStream = await d.processStream(micStream);
@@ -395,17 +417,15 @@ describe("dfnUnsupportedReason", () => {
     vi.restoreAllMocks();
   });
 
-  it("needs 48 kHz hardware, AudioWorklet and SIMD, and names the one missing", () => {
+  it("needs AudioWorklet and SIMD, and names the one missing", () => {
     (globalThis as any).AudioWorkletNode = class {};
-    expect(dfnUnsupportedReason(48000)).toBeNull();
-    expect(dfnUnsupportedReason(44100)).toMatch(/44100 Hz, not 48 kHz/);
-    expect(dfnUnsupportedReason(undefined)).not.toBeNull();
+    expect(dfnUnsupportedReason()).toBeNull();
 
     vi.spyOn(WebAssembly, "validate").mockReturnValue(false);
-    expect(dfnUnsupportedReason(48000)).toMatch(/SIMD/);
+    expect(dfnUnsupportedReason()).toMatch(/SIMD/);
     vi.restoreAllMocks();
 
     delete (globalThis as any).AudioWorkletNode;
-    expect(dfnUnsupportedReason(48000)).toMatch(/AudioWorklet/);
+    expect(dfnUnsupportedReason()).toMatch(/AudioWorklet/);
   });
 });

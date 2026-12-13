@@ -144,6 +144,17 @@ it("stores nothing for a file read back from storage, and still stores a real do
   expect(files.persistableCiphertext).toHaveBeenCalledOnce();
 });
 
+it("shares a single ciphertext read across repeated messages but persists every row", async () => {
+  rows = rows.map(r => ({ ...r, infoHash: "h-new" }));
+  files.persistableCiphertext.mockResolvedValue(new ArrayBuffer(8));
+  files.handlers.downloaded("h-new", new Blob(["x"]));
+  await settle();
+  expect(files.persistableCiphertext).toHaveBeenCalledOnce();
+  expect(calls.filter(c => c.startsWith("write-data:"))).toEqual([
+    "write-data:old", "write-data:new", "write-data:mid",
+  ]);
+});
+
 it("serves a peer's request from the ciphertext, never decrypting it", async () => {
   expect(await files.lookup!("h-new")).toBeNull();
   expect(await files.lookup!("h-mid")).toBeNull();

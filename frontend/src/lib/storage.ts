@@ -1545,9 +1545,35 @@ export async function getMessagesAboveWatermarks(
 
 /** Whether `did` wrote anything in the room: clear fields only, no decrypt. */
 export async function roomHasMessageFrom(roomCode: string, did: string): Promise<boolean> {
-  const rows = await _rawRoomMessages(roomCode);
-  const blinded = await blindValue(did);
-  return rows.some((r) => r.senderId === blinded || r.senderId === did);
+  const database = await getDB();
+  const [ranges, blinded] = await Promise.all([
+    _roomLamportRanges(roomCode, 0, Number.MAX_SAFE_INTEGER, false),
+    blindValue(did),
+  ]);
+  // A move announcer missing from the roster may have written only once,
+  // or never. Probe by sender before copying the entire archive. Bound the
+  // probe because this index also covers every OTHER room on the device.
+  const store = database.transaction("messages").store;
+  const bySender = store.index("bySender");
+  const limit = 8;
+  const keys = blinded === did ? [blinded] : [blinded, did as Blinded];
+  const batches = await Promise.all(keys.map((key) => bySender.getAll(key, limit)));
+  for (const rows of batches) {
+    if (rows.some((row) =>
+      typeof row.lamport === "number" && row.lamport >= 0 &&
+      row.lamport <= Number.MAX_SAFE_INTEGER &&
+      ranges.some((range) => range.lower[0] === row.roomCode)
+    )) return true;
+  }
+  if (batches.every((rows) => rows.length < limit)) return false;
+
+  // A full batch is inconclusive. Check the room in the same snapshot.
+  const byRoom = store.index("byRoomLamport");
+  for (const range of ranges) {
+    const rows = await byRoom.getAll(range);
+    if (rows.some((r) => r.senderId === blinded || r.senderId === did)) return true;
+  }
+  return false;
 }
 
 export async function getMessage(id: string): Promise<Message | undefined> {

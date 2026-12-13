@@ -1,5 +1,6 @@
 import { AUDIO_PREF_DEFAULTS } from "$lib/transport/audio-prefs";
 import { WORKLET_URL } from "./worklet-url";
+import { DenoiserIdle } from "./denoiser-idle";
 import bridgeUrl from "./dtln-bridge-worklet.ts?worker&url";
 
 export interface DtlnMessage {
@@ -25,6 +26,7 @@ export interface MicDenoiser {
 }
 
 export class DtlnProcessor implements MicDenoiser {
+  private readonly idle = new DenoiserIdle();
   private audioCtx: AudioContext | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private worker: Worker | null = null;
@@ -168,6 +170,8 @@ export class DtlnProcessor implements MicDenoiser {
       node.port.postMessage({
         noise_gate: this.noiseGate,
       } satisfies DtlnMessage);
+      // A call can be cancelled while the model is still loading.
+      this.scheduleRetirement();
       this.resolveReady();
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
@@ -192,7 +196,6 @@ export class DtlnProcessor implements MicDenoiser {
     console.error("[DTLN]", err);
     this.releaseTransport();
     this.releaseMonitor();
-    this.workletNode = null;
     this.discardContext();
     this.ready = false;
     this.initializing = false;
@@ -206,6 +209,14 @@ export class DtlnProcessor implements MicDenoiser {
    * that recovery gets a fresh heap instead of reusing a failed instance.
    */
   private discardContext(): void {
+    this.idle.cancel();
+    if (this.workletNode) {
+      this.workletNode.onprocessorerror = null;
+      this.workletNode.port.onmessage = null;
+      this.workletNode.port.close();
+      this.workletNode = null;
+    }
+    if (this.worker) this.worker.onerror = null;
     this.processingLoad = null;
     this.worker?.terminate();
     this.worker = null;
@@ -435,6 +446,16 @@ export class DtlnProcessor implements MicDenoiser {
       // Do not replay the bridge's buffered samples when a later call starts.
       this.workletNode?.port.postMessage({ reset: true });
       void this.audioCtx?.suspend().catch(() => {});
+      if (this.ready) this.scheduleRetirement();
     }
+  }
+
+  private scheduleRetirement(): void {
+    this.idle.schedule(() => {
+      if (this.txSource || this.monSource) return;
+      this.discardContext();
+      this.ready = false;
+      this.armReadyPromise();
+    });
   }
 }

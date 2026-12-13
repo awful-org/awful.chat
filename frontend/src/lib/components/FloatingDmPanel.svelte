@@ -29,6 +29,7 @@
   import { mailboxPrefs } from "$lib/transport/mailbox.svelte";
   import { displayPrefs } from "$lib/display-prefs.svelte";
   import { resolveChatFontStack } from "$lib/chat-font";
+  import { formatTime } from "$lib/chat-time";
   import {
     requestFileDownload,
     isSelfSender,
@@ -151,14 +152,6 @@
     if (!previous) return true;
     if (current.senderId !== previous.senderId) return true;
     return current.timestamp - previous.timestamp > 2 * 60 * 1000;
-  }
-
-  function formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
   }
 
   let width = $state(panelWidth());

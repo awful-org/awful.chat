@@ -17,8 +17,18 @@ export type WithElementRef<T, U extends HTMLElement = HTMLElement> = T & {
   ref?: U | null;
 };
 
+// Older browsers and the ES2022 type library predate the typed-array codecs.
+const codecs = Uint8Array.prototype as Uint8Array & {
+  toHex?: () => string;
+  toBase64?: () => string;
+};
+const decoder = Uint8Array as typeof Uint8Array & {
+  fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
+};
+
 /** Encode a Uint8Array to a lowercase hex string. */
 export function hex(bytes: Uint8Array): string {
+  if (codecs.toHex) return codecs.toHex.call(bytes);
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
@@ -92,6 +102,7 @@ export async function gifContentId(data: ArrayBuffer): Promise<string> {
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  if (codecs.toBase64) return codecs.toBase64.call(bytes);
   let bin = "";
   const CHUNK = 0x8000; // String.fromCharCode blows the arg limit past ~64k
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -101,6 +112,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  if (decoder.fromBase64) return decoder.fromBase64(b64);
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);

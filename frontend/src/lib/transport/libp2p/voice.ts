@@ -1299,8 +1299,8 @@ export class LibP2PVoice implements VoiceTransport {
       if (dfnUnsupportedNoticeShown) return;
       dfnUnsupportedNoticeShown = true;
     }
-    // The toast for a device limit stays plain. Its reason (a sample rate, a
-    // missing API) travels with processingChanged above into diagnostics,
+    // The toast for a device limit stays plain. The missing capability
+    // travels with processingChanged above into diagnostics,
     // and Settings > Camera & audio names it next to the engine choice.
     this.emit("status", {
       type: "app-warning",
@@ -1351,11 +1351,7 @@ export class LibP2PVoice implements VoiceTransport {
     this.inputSource?.disconnect();
     this.inputGain?.disconnect();
 
-    // Before anything downloads: the call's context runs at the hardware
-    // rate, and DFN3 runs only where that is 48 kHz (see dfnUnsupportedReason).
-    const unsupported =
-      this.activeNoiseEngine() === "dfn3" &&
-      dfnUnsupportedReason(this.audioCtx?.sampleRate);
+    const unsupported = this.activeNoiseEngine() === "dfn3" && dfnUnsupportedReason();
     if (unsupported) this.fallBack("dfn3", unsupported, true);
     let engine = this.activeNoiseEngine();
     // Any model: browser noise suppression goes off only when one runs.
@@ -1403,13 +1399,17 @@ export class LibP2PVoice implements VoiceTransport {
           if (gen === this.micGen) this.setModelLoading(false);
         }
         if (superseded(mic)) return;
-        processed = await denoiser.processStream(mic, this.currentInputGain);
+        const stream = await denoiser.processStream(mic, this.currentInputGain);
         if (superseded(mic)) {
           // A newer run on this same model has replaced (or will replace)
           // this graph itself; releasing here could cut its graph instead.
           if (this.activeNoiseEngine() !== engine) denoiser.releaseTransport();
           return;
         }
+        // The browser can reject a cross-rate stream on either side of
+        // the model. Only accept it once the call graph can consume it.
+        this.callAudioMixer?.connectMicrophone(stream);
+        processed = stream;
       } catch (err) {
         // An abandoned run has no failure to report or fall back from.
         if (superseded(mic)) return;
@@ -1454,10 +1454,7 @@ export class LibP2PVoice implements VoiceTransport {
     // stopped) previous mic.
     if (engine !== "dtln") this.dtln?.releaseTransport();
     if (engine !== "dfn3") this.dfn?.releaseTransport();
-    let microphoneProcessed: MediaStream;
-    if (processed) {
-      microphoneProcessed = processed;
-    } else {
+    if (!processed) {
       // No model: peers are fed by the plain path only.
       const ctx = this.audioCtx!;
       this.inputSource = ctx.createMediaStreamSource(this.micStream);
@@ -1466,12 +1463,11 @@ export class LibP2PVoice implements VoiceTransport {
       const dest = ctx.createMediaStreamDestination();
       this.inputSource.connect(this.inputGain);
       this.inputGain.connect(dest);
-      microphoneProcessed = dest.stream;
+      processed = dest.stream;
+      this.callAudioMixer?.connectMicrophone(processed);
     }
 
-    this.callAudioMixer?.connectMicrophone(microphoneProcessed);
-    this.processedStream =
-      this.callAudioMixer?.outputStream() ?? microphoneProcessed;
+    this.processedStream = this.callAudioMixer?.outputStream() ?? processed;
 
     const newTrack = this.processedStream.getAudioTracks()[0] ?? null;
     if (newTrack) {
