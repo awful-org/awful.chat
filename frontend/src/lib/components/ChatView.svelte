@@ -1235,6 +1235,9 @@
     // picked, the draft could not tell the two apart. Where @all is offered
     // they are not.
     ...buildMentionCandidates({
+      dmPeerId: roomCode.startsWith("dm-")
+        ? (transportState.roomCode === roomCode ? transportState.activeDmPeerId : null)
+        : undefined,
       roomUsers,
       peers,
       toDid: senderDid,

@@ -36,10 +36,9 @@
     transportState,
   } from "$lib/transport/transport.svelte";
   import {
-    commonEmoji,
     emojiToken,
     insertEmoji,
-    searchEmoji,
+    suggestEmoji,
     type EmojiSuggestion,
   } from "$lib/emoji-autocomplete";
   import MsgRender from "./MsgRender.svelte";
@@ -82,6 +81,7 @@
   let emojiSuggestions = $state<EmojiSuggestion[]>([]);
   let emojiSelected = $state(0);
   let emojiSearching = $state(false);
+  let emojiStale = $state(false);
   const emojiToken_ = $derived(focused && !composing ? emojiToken(draft, caret, selectionEnd) : null);
   const emojiOpen = $derived(!!emojiToken_ && dismissedAt !== emojiToken_.start && !emojiToken_.closed);
 
@@ -92,21 +92,21 @@
 
   $effect(() => {
     const current = emojiToken_;
-    if (!current) { dismissedAt = null; return; }
+    if (!current) { dismissedAt = null; emojiSuggestions = []; return; }
     if (dismissedAt === current.start) return;
     const atDraft = draft;
-    emojiSuggestions = commonEmoji(current.query);
     emojiSelected = 0;
     emojiSearching = true;
-    let cancelled = false;
-    void searchEmoji(current.query).then((results) => {
-      if (cancelled || !composer.active || draft !== atDraft) return;
-      emojiSearching = false;
+    emojiStale = true;
+    return suggestEmoji(current.query, (results, pending) => {
+      if (!composer.active || draft !== atDraft) return;
+      emojiSearching = pending;
+      emojiStale = false;
+      emojiSelected = 0;
       emojiSuggestions = results;
       const exact = results.find((emoji) => emoji.shortcode === current.query);
-      if (current.closed && exact) void chooseEmoji(exact);
+      if (!pending && current.closed && exact) void chooseEmoji(exact);
     });
-    return () => { cancelled = true; };
   });
 
   async function chooseEmoji(emoji: EmojiSuggestion) {
@@ -254,7 +254,7 @@
         return;
       }
       if (["ArrowDown", "ArrowUp", "Enter", "Tab"].includes(e.key) && !e.shiftKey) {
-        if (emojiSuggestions.length) {
+        if (!emojiStale && emojiSuggestions.length) {
           e.preventDefault();
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             emojiSelected = (emojiSelected + (e.key === "ArrowDown" ? 1 : -1) + emojiSuggestions.length) % emojiSuggestions.length;
@@ -426,7 +426,7 @@
               <div class="px-3 py-2 text-[10px] font-mono text-muted-foreground">Emojis · ↑↓ navigate · Enter select · Esc cancel</div>
               <div id={`${dmInputId}-emojis`} role="listbox" aria-label="Emoji suggestions" class="max-h-36 overflow-y-auto">
                 {#each emojiSuggestions as emoji, index (emoji.unicode)}
-                  <button type="button" role="option" aria-selected={emojiSelected === index}
+                  <button type="button" role="option" aria-selected={emojiSelected === index} disabled={emojiStale}
                     id={`${dmInputId}-emoji-${index}`}
                     class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted {emojiSelected === index ? 'bg-muted' : ''}"
                     onpointerdown={(event) => event.preventDefault()}

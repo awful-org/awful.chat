@@ -389,6 +389,17 @@ describe("buildMentionCandidates", () => {
     expect(build().map((c) => c.name)).toEqual(["Alice", "Bob", "Carol"]);
   });
 
+  it("uses only the DM participant, even with stale room members and live peers", () => {
+    const peers = ["peer-alice", "did:carol"];
+    expect(build({ peers, dmPeerId: "did:bob" })).toEqual([
+      { did: "did:bob", name: "Bob", online: false },
+    ]);
+    expect(build({ peers, dmPeerId: "peer-alice" })).toEqual([
+      { did: "did:alice", name: "Alice", online: true },
+    ]);
+    expect(build({ peers, dmPeerId: null })).toEqual([]);
+  });
+
   it("marks a connected member online and an absent one offline", () => {
     const out = build({ peers: ["peer-alice"] });
     expect(out.find((c) => c.name === "Alice")?.online).toBe(true);
