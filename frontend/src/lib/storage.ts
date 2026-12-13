@@ -4450,7 +4450,6 @@ export interface StorageMetrics {
   totalMessages: number;
   totalRooms: number;
   totalDMs: number;
-  totalProfiles: number;
   seedingAttachments: number;
   totalAttachments: number;
   storedDataSize: number;
@@ -4465,7 +4464,6 @@ export async function getStorageMetrics(): Promise<StorageMetrics> {
     "rooms",
     await database.getAll("rooms")
   );
-  const totalProfiles = await database.count("profiles");
 
   // A cursor, never getAll: materializing every attachment's bytes at once
   // just to sum their lengths stalled phones long enough that the Data tab
@@ -4517,7 +4515,6 @@ export async function getStorageMetrics(): Promise<StorageMetrics> {
     quota,
     totalMessages,
     ...conversationMetrics(rooms, roomCounts),
-    totalProfiles,
     seedingAttachments: seedingCount,
     totalAttachments,
     storedDataSize: storedSize,
