@@ -24,7 +24,7 @@
     clampDfnAttenuation,
     type NoiseEngine,
   } from "$lib/transport/audio-prefs";
-  import { pickMicTestEngine } from "./mic-test-engine";
+  import { connectMicTestMonitor, pickMicTestEngine } from "./mic-test-engine";
   import {
     cameraLabel,
     cameras,
@@ -301,25 +301,22 @@
       // Deafen when starting test (mutes both input and output)
       setDeafened(true);
 
-      // Plays the test. A default context, as a call's is, so its rate is
-      // the hardware's: what decides whether DeepFilterNet3 can run.
+      // Play at the default output rate, just like a call.
       const ctx = (testCtx = new AudioContext());
       // The model in use right now, or the one a call would fall back to,
       // so the test plays what peers get.
-      const picked = await pickMicTestEngine(voiceProcessing.engine, ctx.sampleRate, DENOISERS);
+      const picked = await pickMicTestEngine(voiceProcessing.engine, DENOISERS);
       bailIfDestroyed();
-      const model = (denoiser = picked.engine ? DENOISERS[picked.engine] : null);
-      micTestEngine = picked.engine ?? "browser";
-      micTestNotice = picked.notice;
+      const hasModel = picked.engine !== null;
 
       // A model handles noise suppression, so we disable native ones if one runs
       const constraints: MediaStreamConstraints = {
         audio: activeInput
           ? {
-              ...(model ? AUDIO_CONSTRAINTS : AUDIO_CONSTRAINTS_NO_DTLN),
+              ...(hasModel ? AUDIO_CONSTRAINTS : AUDIO_CONSTRAINTS_NO_DTLN),
               deviceId: { exact: activeInput },
             }
-          : model
+          : hasModel
             ? AUDIO_CONSTRAINTS
             : AUDIO_CONSTRAINTS_NO_DTLN,
         video: false,
@@ -329,14 +326,18 @@
       testStream = stream;
       bailIfDestroyed();
 
-      if (model) {
-        model.disconnectFromTransport();
+      micTestEngine = picked.engine ?? "browser";
+      micTestNotice = picked.notice;
+      if (picked.engine) {
         _dtln.setNoiseGate(noiseGateThreshold);
-        const { processedStream, cleanup } = await model.monitorStream(stream);
-        dtlnCleanup = cleanup;
+        const monitor = await connectMicTestMonitor(picked.engine, DENOISERS, stream, ctx);
+        const model = (denoiser = monitor.model);
+        dtlnCleanup = monitor.cleanup;
         bailIfDestroyed();
+        micTestEngine = monitor.engine;
+        micTestNotice = monitor.notice ?? picked.notice;
 
-        let source = ctx.createMediaStreamSource(processedStream);
+        let source = monitor.source;
         source.connect(ctx.destination); // plays processed audio
 
         const analyser = ctx.createAnalyser();
@@ -362,7 +363,7 @@
           source.connect(ctx.destination);
           source.connect(analyser);
         };
-        if (picked.engine === "dfn3") rebuildMicTest = rebuild;
+        if (monitor.engine === "dfn3") rebuildMicTest = rebuild;
 
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
         micLevelInterval = setInterval(() => {

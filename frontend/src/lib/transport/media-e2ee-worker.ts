@@ -1,7 +1,7 @@
 /**
  * The media encryption worker: seals the encoded frames this client sends
  * through the SFU and opens the ones it receives (docs/design/video-e2ee.md).
- * Loaded once per app session by media-e2ee.ts. The logic is in
+ * Loaded on demand for the current call by media-e2ee.ts. The logic is in
  * media-e2ee-worker-core.ts; this file only connects it to the worker scope.
  *
  * Frames arrive two ways, one per browser API: as an `rtctransform` event

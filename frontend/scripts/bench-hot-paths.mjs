@@ -1,6 +1,7 @@
 // From frontend/: node scripts/bench-hot-paths.mjs [trusted baseline revision]
 // PLAYWRIGHT_MODULE and CHROME_PATH can point to local installations.
 // Set MEMORY=1 to measure retained V8 heap and backing stores after GC.
+// Set MEDIA=1 to count explicit typed-array slice copies in media crypto.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -9,6 +10,7 @@ import { build } from "vite";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
 const baseline = process.argv[2] ?? "b12bda5";
 const modules = ["utils", "transport/libp2p/frame-assembler", "transport/backup", "storage", "storage-crypto"];
+if (process.env.MEDIA) modules.push("room-security/media-crypto");
 
 async function bundle(name) {
   const result = await build({
@@ -41,7 +43,41 @@ try {
   const page = await browser.newPage();
   await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
   await page.goto("http://localhost/");
-  if (process.env.MEMORY) {
+  if (process.env.MEDIA) {
+    for (const content of scripts) await page.addScriptTag({ content });
+    console.table(await page.evaluate(async () => {
+      const results = [];
+      for (const revision of ["before", "after"]) {
+        const api = window[revision];
+        const key = await api.importMediaKey(crypto.getRandomValues(new Uint8Array(32)));
+        const sealer = new api.FrameSealer(key);
+        const opener = new api.FrameOpener(key);
+        for (const [kind, size] of [["screen", 65536], ["camera", 8192], ["screen-audio", 240]]) {
+          const input = crypto.getRandomValues(new Uint8Array(size));
+          const slice = Uint8Array.prototype.slice;
+          let copied = 0;
+          try {
+            Uint8Array.prototype.slice = function (...args) {
+              const result = slice.apply(this, args);
+              copied += result.byteLength;
+              return result;
+            };
+            for (let i = 0; i < 300; i++) {
+              const clear = api.clearHeaderLength(kind, i % 60 ? "delta" : "key");
+              const output = await opener.open(await sealer.seal(input, clear), clear);
+              if (output?.length !== size || !input.every((b, j) => output[j] === b)) {
+                throw new Error("Frame mismatch");
+              }
+            }
+          } finally {
+            Uint8Array.prototype.slice = slice;
+          }
+          results.push({ revision, kind, frameBytes: size, rounds: 300, sliceBytes: copied });
+        }
+      }
+      return results;
+    }));
+  } else if (process.env.MEMORY) {
     const cdp = await page.context().newCDPSession(page);
     async function liveBytes() {
       await cdp.send("HeapProfiler.collectGarbage");
