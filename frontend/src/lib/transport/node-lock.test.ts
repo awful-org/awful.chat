@@ -226,6 +226,54 @@ describe("node lock", () => {
     expect(locks.holder).toBeNull();
   });
 
+  it("a waiter that releases leaves the queue and is told it has no seat", async () => {
+    await tabA.acquireNodeLock(evA);
+    const wait = tabB.acquireNodeLock(evB);
+    await flush();
+    expect(evB.onWaiting).toHaveBeenLastCalledWith(true);
+
+    // The waiting tab locks.
+    tabB.releaseNodeLock();
+    expect(await wait).toBe(false);
+    expect(evB.onWaiting).toHaveBeenLastCalledWith(false);
+
+    tabA.releaseNodeLock();
+    await flush();
+    expect(tabB.holdsNodeLock()).toBe(false);
+    expect(locks.holder).toBeNull();
+  });
+
+  it("a takeover is called off when the tab releases before it fires", async () => {
+    vi.useFakeTimers();
+    await tabA.acquireNodeLock(evA);
+    // Frozen, so only the takeover could move the seat.
+    [...FakeChannel.all][0].frozen = true;
+    void tabB.acquireNodeLock(evB);
+    await vi.advanceTimersByTimeAsync(0);
+    tabB.claimNodeLock();
+    tabB.releaseNodeLock();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(tabB.holdsNodeLock()).toBe(false);
+    expect(tabA.holdsNodeLock()).toBe(true);
+    expect(evA.onRelease).not.toHaveBeenCalled();
+  });
+
+  it("asking twice takes the seat once", async () => {
+    vi.useFakeTimers();
+    await tabA.acquireNodeLock(evA);
+    [...FakeChannel.all][0].frozen = true;
+    void tabB.acquireNodeLock(evB);
+    await vi.advanceTimersByTimeAsync(0);
+    tabB.claimNodeLock();
+    tabB.claimNodeLock();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(tabB.holdsNodeLock()).toBe(true);
+    expect(evB.onRelease).not.toHaveBeenCalled();
+    tabB.releaseNodeLock();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.holder).toBeNull();
+  });
+
   it("behaves as before without a Lock Manager", async () => {
     vi.stubGlobal("navigator", {});
     vi.resetModules();

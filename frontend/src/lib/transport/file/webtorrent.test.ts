@@ -125,6 +125,40 @@ describe("WebTorrentFileTransport", () => {
     torrents.clear();
   });
 
+  it("keeps the swarm running after stale, unsolicited or corrupt direct pieces", async () => {
+    const t = new WebTorrentFileTransport(() => "me");
+    const protectedFile = { ...file, encryption: {
+      version: 2 as const, chunkSize: 1024 * 1024, size: file.size,
+      key: "A".repeat(43), id: "A".repeat(22),
+    } };
+    const signals = vi.fn();
+    const downloaded = vi.fn();
+    t.on("signal", signals);
+    t.on("downloaded", downloaded);
+    t.onPeerConnect("alice");
+    t.registerSeeder(protectedFile, "alice");
+    t.ensureDownload(protectedFile);
+    await vi.waitFor(() => expect(torrents.has(HASH)).toBe(true));
+    const peer = livePeers[0] as EventEmitter & { destroyed: boolean; signals: unknown[] };
+    peer.emit("signal", { type: "offer" });
+    const offer = signals.mock.calls[0][1];
+    expect(offer.wantPiece).toBe(true);
+    const reply = { kind: "file-wt-signal" as const, infoHash: HASH, signal: { type: "piece" },
+      session: offer.session, piece: btoa("x".repeat(file.size + 16)) };
+    t.handleSignal("mallory", reply);
+    t.handleSignal("alice", { ...reply, session: "old" });
+    t.handleSignal("alice", reply);
+    await tick();
+    await tick();
+    expect(peer.signals).toEqual([]);
+    expect(peer.destroyed).toBe(false);
+    expect(torrents.get(HASH)?.destroyed).toBe(false);
+    expect(t.getTransfer(HASH)?.status).toBe("downloading");
+    expect(signals).toHaveBeenCalledTimes(1);
+    expect(downloaded).not.toHaveBeenCalled();
+    t.destroy();
+  });
+
   it("stops and forgets a removed seed without announcing it to new peers", async () => {
     const t = new WebTorrentFileTransport(() => "me");
     await t.seedFiles([new File(["0123456789"], "cat.png", { type: "image/png" })]);

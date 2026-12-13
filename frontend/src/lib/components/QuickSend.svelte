@@ -28,6 +28,7 @@
   import {
     acceptFile,
     declineFile,
+    hasPendingHandover,
     offerFiles,
     quickSend,
     removeOfferedFile,
@@ -298,11 +299,13 @@
   const peopleText = $derived(
     alone ? "Just you" : `${quickSend.peers + 1} in the room`
   );
+  const claimed = $derived(quickSend.isHost && hasPendingHandover());
 
   function yoursStatus(file: FileDescriptor): string {
     const t = quickSend.transfers.get(file.infoHash);
     // The seeder set counts this device too.
     const others = Math.max(0, (t?.seeders ?? 0) - 1);
+    if (claimed) return "Reserved for one recipient";
     if (alone) return "Offered · waiting for someone to join";
     if (others >= quickSend.peers) return "Everyone here has it";
     // Only people who share it on announce it, so no announcement is not proof
@@ -426,7 +429,15 @@
             <QrCode class="size-4" />
           </Button>
         </div>
-        {#if fresh}
+        {#if claimed}
+          <div role="status" class="space-y-1 text-xs leading-relaxed">
+            <p class="font-medium">One recipient has claimed this link. Delivery isn’t confirmed yet.</p>
+            <p class="text-muted-foreground">
+              They can retry in the same tab. If they reload or close it, leave this room
+              and open Quick send again to share a new link.
+            </p>
+          </div>
+        {:else if fresh}
           <form
             autocomplete="off"
             class="flex flex-wrap items-center gap-x-3 gap-y-2"
@@ -722,7 +733,7 @@
       {#if quickSend.status === "ready" && quickSend.isHost}
         <label
           class="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer min-h-8"
-          title="The link closes as soon as one person has the file, and they do not share it on. Use it when the link might outlive the handover."
+          title="The first person to request a file reserves the link. It closes when they confirm delivery."
         >
           <input
             type="checkbox"
@@ -734,7 +745,8 @@
         </label>
       {:else if quickSend.status === "ready" && quickSend.heardMode === "once"}
         <span class="text-xs text-muted-foreground">
-          One-time link · this page will not share the file on
+          One-time link · keep this tab open without reloading until the download finishes.
+          This page won’t share the file with others.
         </span>
       {:else}
         <span></span>
@@ -767,9 +779,14 @@
         introduces you and TURN may carry the connection when two sides cannot
         reach each other directly · the file is never stored on a server, and none
         can read it.
-        Everyone holding the link is in one swarm and serves what they have
-        finished, so the sender can leave once somebody has it - which also
-        means anyone with the link can join. Send it to the people you mean to.
+        {#if quickSend.heardMode === "once"}
+          Anyone with the link can join. The first person to request a file
+          reserves the link, even if they disconnect. The room closes when
+          their browser confirms delivery.
+        {:else}
+          Anyone with the link can join. Recipients can share completed files
+          with others in the room, so the sender can leave once somebody has a copy.
+        {/if}
       </p>
     {/if}
   </main>

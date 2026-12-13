@@ -117,9 +117,22 @@ export class MediaE2eeSession implements MediaE2eeHooks {
    * it, so a value too high would drop real frames.
    */
   private readonly sendCounterCache = new Map<MediaKind, number>();
+  /**
+   * The `n` of our announcement: raised whenever the epochs we announce
+   * change. Never below the clock, so a reload (a new session, counting
+   * from nothing) still announces above what this peer id sent before.
+   */
+  private presenceSeq = 0;
 
   /** Peers in our call and what they announce; null for nothing (an older build). */
   private readonly announced = new Map<string, WireMediaPresence | null>();
+  /**
+   * Per peer, the announcement with the highest `n` heard this call. An
+   * older one arriving late is answered with this instead: taken at its
+   * word it would retire the epoch the peer is sending under, for good.
+   * Kept across a drop off the roster, like the keys. Only reset() wipes it.
+   */
+  private readonly newest = new Map<string, WireMediaPresence>();
   /**
    * Receive keys by `${peer}\n${kind}`. A peer that drops off the roster keeps
    * its keys, and with them the worker's replay window: it drops off for a
@@ -197,6 +210,7 @@ export class MediaE2eeSession implements MediaE2eeHooks {
     // over, while the key travelled: that one decides what is announced.
     if (generation !== this.generation || this.sendTokens.get(kind) !== token) return false;
     this.sendEpochs.set(kind, epoch);
+    this.bumpPresenceSeq();
     // A new epoch is a new sealer, which starts counting at 0.
     this.sendCounterCache.set(kind, 0);
     this.deps.sendPresence();
@@ -243,7 +257,8 @@ export class MediaE2eeSession implements MediaE2eeHooks {
   presence(): WireMediaPresence | undefined {
     const mode = this.mode();
     if (mode === "off") return undefined;
-    const media: WireMediaPresence = { v: MEDIA_E2EE_VERSION };
+    if (!this.presenceSeq) this.bumpPresenceSeq();
+    const media: WireMediaPresence = { v: MEDIA_E2EE_VERSION, n: this.presenceSeq };
     const counters: Partial<Record<MediaKind, number>> = {};
     let anyCounter = false;
     for (const kind of MEDIA_KINDS) {
@@ -307,7 +322,8 @@ export class MediaE2eeSession implements MediaE2eeHooks {
       changed = true;
     }
     let returned = false;
-    for (const [peerId, media] of peers) {
+    for (const [peerId, heard] of peers) {
+      const media = this.inOrder(peerId, heard);
       const before = this.announced.get(peerId);
       if (before === undefined) {
         changed = true;
@@ -377,6 +393,8 @@ export class MediaE2eeSession implements MediaE2eeHooks {
       // A manager that cannot reset holds nothing worth keeping either.
     }
     this.sendEpochs.clear();
+    this.bumpPresenceSeq();
+    this.newest.clear();
     this.sendTokens.clear();
     this.sendCounterCache.clear();
     this.announced.clear();
@@ -403,8 +421,26 @@ export class MediaE2eeSession implements MediaE2eeHooks {
     this.deps.onState(this.state());
   }
 
+  private bumpPresenceSeq(): void {
+    this.presenceSeq = Math.max(this.presenceSeq + 1, Date.now());
+  }
+
+  /** What a peer announces, an older frame arriving late set aside. */
+  private inOrder(peerId: string, heard: WireMediaPresence | null): WireMediaPresence | null {
+    if (heard?.n === undefined) {
+      // No order to go by (an older build, or nothing at all): as it comes.
+      this.newest.delete(peerId);
+      return heard;
+    }
+    const newest = this.newest.get(peerId);
+    if (newest?.n !== undefined && newest.n > heard.n) return newest;
+    this.newest.set(peerId, heard);
+    return heard;
+  }
+
   private withdrawSend(kind: MediaKind): void {
     const had = this.sendEpochs.delete(kind);
+    if (had) this.bumpPresenceSeq();
     this.sendCounterCache.delete(kind);
     if (had || this.mode() === "enforce") {
       void attempt(() => this.manager.setSendKey(kind, null)).catch(() => {});

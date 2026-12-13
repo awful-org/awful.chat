@@ -16,6 +16,7 @@ export function attachRoomStream(options: {
   local: string;
   rooms: ReadonlyMap<DiscoveryId, RoomKeys>;
   initiate?: RoomKeys;
+  maxMessage?: number;
   /** Asked when an inbound stream names a room we hold, before any reply: false refuses it. */
   admit?: (room: DiscoveryId) => boolean;
   onReady: (room: DiscoveryId, channel: SecureRoomChannel) => void;
@@ -24,7 +25,7 @@ export function attachRoomStream(options: {
 }): { close: () => void; getChannel: () => SecureRoomChannel | null } {
   const { stream, connection } = options;
   let channel: SecureRoomChannel | null = null;
-  // Each byte copied once, and a frame refused at its header: merging every
+  // Linear copying, and a frame refused at its header: merging every
   // chunk into one growing buffer cost a full copy per chunk, so one 2 MB frame
   // sent in tiny pieces held the main thread for seconds.
   let frames = new FrameAssembler(() => (channel ? LIMIT : HELLO_LIMIT));
@@ -70,7 +71,7 @@ export function attachRoomStream(options: {
 
   function create(keys: RoomKeys, role: "initiator" | "responder") {
     channel = new SecureRoomChannel(keys, options.local, connection.remotePeer.toString(), role,
-      write, (data) => options.onData(keys.discoveryId, data), close);
+      write, (data) => options.onData(keys.discoveryId, data), close, options.maxMessage);
     const current = channel;
     void current.ready.then(() => {
       if (closed || connection.status !== "open") { close(); return; }

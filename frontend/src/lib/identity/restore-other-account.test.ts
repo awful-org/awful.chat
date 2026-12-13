@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createIdentity, generateMnemonic, lockIdentity } from "./identity";
 import { identityStore, init, lock, restore, unlock } from "./identity.svelte";
 import { wipeLocalDatabase } from "../storage";
+import { DraftSession } from "../chat-drafts.svelte";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -39,6 +40,33 @@ describe("restoring an account from its phrase", () => {
     lock();
     expect(await restore(mnemonic, PASSWORD)).toBe(false);
     expect(identityStore.isUnlocked).toBe(true);
+  });
+
+  it("revokes drafts synchronously on logout and on live account replacement", async () => {
+    await unlock(PASSWORD);
+    const session = new DraftSession();
+    const dispose = session.watch(() => {});
+    try {
+      const old = session.current.forChat("dm-original");
+      old.text = "before logout";
+      const rollback = old.beginAttachmentSend();
+      lock();
+      expect(old.active).toBe(false);
+      await unlock(PASSWORD);
+      expect(rollback(false)).toBe(false);
+      const next = session.current.forChat("dm-original");
+      expect(next.text).toBe("");
+      next.text = "@Sam";
+      next.setMention("Sam", "did:old");
+      const finish = next.captureSend();
+      await createIdentity(PASSWORD);
+      expect(next.text).toBe("");
+      expect(next.mentions.size).toBe(0);
+      expect(finish()).toBe(false);
+      expect(session.current.forChat("dm-original")).not.toBe(next);
+    } finally {
+      dispose();
+    }
   });
 
   it("unlocks another account where the last was never opened in this page", async () => {

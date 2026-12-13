@@ -1,5 +1,6 @@
 import type { DeepFilterNetAudioWorkletHandle } from "@workadventure/noise-suppression/deepfilternet";
 import type { MicDenoiser } from "./dtln-processor";
+import { DenoiserIdle } from "./denoiser-idle";
 import { AUDIO_PREF_DEFAULTS, clampDfnAttenuation } from "$lib/transport/audio-prefs";
 
 /** DeepFilterNet3 runs at this rate only (the package's DEEPFILTERNET_SAMPLE_RATE). */
@@ -22,19 +23,14 @@ const SIMD_PROBE = new Uint8Array([
 ]);
 
 /**
- * Why DFN3 cannot run here, answered before anything downloads; null when it
- * can. `hardwareRate` is a default AudioContext's rate. DFN3's context has to
- * run at 48 kHz, and on hardware at any other rate the browser would resample
- * at the MediaStreamAudioSourceNode boundary - the robotic voice that is why
- * DtlnProcessor's context runs at the hardware rate (see its init()).
+ * Check browser capabilities before downloading. Only DFN3's own context
+ * needs 48 kHz. The browser resamples at MediaStream boundaries when the
+ * microphone or playback context runs at a different rate.
  */
-export function dfnUnsupportedReason(hardwareRate: number | undefined): string | null {
+export function dfnUnsupportedReason(): string | null {
   if (typeof AudioWorkletNode === "undefined") return "this browser has no AudioWorklet";
   if (typeof WebAssembly !== "object" || !WebAssembly.validate(SIMD_PROBE)) {
     return "this browser has no WebAssembly SIMD";
-  }
-  if (hardwareRate !== DFN_SAMPLE_RATE) {
-    return `the audio hardware runs at ${hardwareRate} Hz, not 48 kHz`;
   }
   return null;
 }
@@ -56,6 +52,7 @@ interface Graph {
  * is only freed when the context closes. A failure retires the whole context.
  */
 export class DfnProcessor implements MicDenoiser {
+  private readonly idle = new DenoiserIdle();
   private audioCtx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private ready: Promise<void> | null = null;
@@ -127,12 +124,14 @@ export class DfnProcessor implements MicDenoiser {
                 // The package keeps an overloaded node running. Audio that
                 // crackles is no better than none, so this is fatal, as
                 // DTLN's processing budget is.
-                onOverload: (load) =>
+                onOverload: (load) => {
+                  if (this.audioCtx !== ctx) return;
                   this.handleFatal(
                     new Error(`DeepFilterNet3 cannot keep up (load ${load.toFixed(2)})`)
-                  ),
+                  );
+                },
                 onLoadReport: (report) => {
-                  this.processingLoad = report.medianLoad;
+                  if (this.audioCtx === ctx) this.processingLoad = report.medianLoad;
                 },
               })
             )
@@ -150,6 +149,7 @@ export class DfnProcessor implements MicDenoiser {
         this.handleFatal(new Error("DeepFilterNet3 processor crashed"));
       handle.node.port.addEventListener("message", this.onNodeMessage);
       this.node = handle.node;
+      this.scheduleRetirement();
     } catch (err) {
       this.discardContext();
       throw err;
@@ -168,6 +168,7 @@ export class DfnProcessor implements MicDenoiser {
   }
 
   private discardContext(): void {
+    this.idle.cancel();
     this.release(this.tx);
     this.release(this.mon);
     this.tx = null;
@@ -281,6 +282,16 @@ export class DfnProcessor implements MicDenoiser {
 
   /** Nothing to render: let the audio thread stand down until the next use. */
   private suspendIfIdle(): void {
-    if (!this.tx && !this.mon) void this.audioCtx?.suspend().catch(() => {});
+    if (this.tx || this.mon) return;
+    void this.audioCtx?.suspend().catch(() => {});
+    if (this.node) this.scheduleRetirement();
+  }
+
+  private scheduleRetirement(): void {
+    this.idle.schedule(() => {
+      if (this.tx || this.mon) return;
+      this.discardContext();
+      this.ready = null;
+    });
   }
 }

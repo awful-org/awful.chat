@@ -30,6 +30,7 @@
  */
 
 import { isChannelId } from "./channels";
+import { onSessionEnd } from "./identity/lock-events";
 
 const DB_NAME = "awful-notify";
 const STORE = "intents";
@@ -290,10 +291,11 @@ export async function storeNotifyIntent(intent: NotifyIntent): Promise<void> {
 }
 
 /** Read AND clear every pending intent, oldest first. */
-export async function drainNotifyIntents(): Promise<NotifyIntent[]> {
+export async function drainNotifyIntents(guard?: () => void): Promise<NotifyIntent[]> {
   const db = await openDb();
   let out: NotifyIntent[] = [];
   try {
+    guard?.();
     const rows = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const store = tx.objectStore(STORE);
@@ -353,6 +355,7 @@ export async function drainNotifyIntents(): Promise<NotifyIntent[]> {
   // Stale intents (an unlock that never came) are not replayed: a reply typed
   // yesterday must not appear in a conversation that has moved on. It is not
   // thrown away either - see keepDroppedReplyDraft.
+  guard?.();
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const fresh: NotifyIntent[] = [];
   for (const intent of out) {
@@ -373,12 +376,10 @@ export async function drainNotifyIntents(): Promise<NotifyIntent[]> {
  * Both used to end with the text simply gone, which from the outside looks
  * exactly like a message that was sent and lost.
  *
- * In memory on purpose. Every drop happens in the same session that will open
- * the conversation - the drain runs at unlock, the composer mounts after it -
- * so a reload is the only thing that loses a draft, and the alternative is
- * writing the user's words to disk to survive a case that does not arise.
+ * In memory only, until this session ends.
  */
 const droppedDrafts = new Map<string, string>();
+onSessionEnd(() => droppedDrafts.clear());
 /** Bounded: an app that never opens those conversations must not accumulate
  *  drafts for the length of the session. */
 const MAX_DROPPED_DRAFTS = 8;

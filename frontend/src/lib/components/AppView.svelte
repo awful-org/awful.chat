@@ -31,6 +31,8 @@
   import RoomCreateJoin from "$lib/components/RoomCreateJoin.svelte";
   import { doorway } from "$lib/doorway.svelte";
   import ChatView from "$lib/components/ChatView.svelte";
+  import { DraftSession } from "$lib/chat-drafts.svelte";
+  import { dmPanel } from "$lib/dm-panel.svelte";
   import RoomSidebar from "$lib/components/RoomSidebar.svelte";
   import { sidebarColumn } from "$lib/sidebar-rail";
   import { openingChannelOf } from "$lib/channel-view.svelte";
@@ -254,6 +256,14 @@
   let joiningWithCode = $state(false);
   let joiningInvite = $state(false);
   let bootstrapped = $state(false);
+  const draftSession = new DraftSession();
+  const drafts = $derived(draftSession.current);
+  $effect(() =>
+    draftSession.watch(() => {
+      closeDmPanel();
+      clearIncomingShared();
+    })
+  );
 
   // Lock now tears down the application transport. Re-arm each unlocked
   // session, including unlocks that keep this AppView mounted.
@@ -866,7 +876,9 @@
   });
 
   async function consumeSharedIfPresent() {
+    const guard = captureSessionGuard();
     const payload = await consumeLatestSharedPayload();
+    guard();
     if (!payload) return;
     incomingSharedFiles = payload.files;
     incomingSharedText = payload.text ?? payload.url ?? "";
@@ -1019,8 +1031,11 @@
   }
 
   async function handleRemoveRoom(code?: string) {
+    const owner = drafts;
     if (!code) code = activeRoomCode!;
     await removeRoomCompletely(code);
+    if (owner !== drafts) return;
+    drafts.forget(code);
     if (activeRoomCode === code) {
       handleLeave();
     }
@@ -1036,13 +1051,17 @@
     if (drainingIntents || !identityStore.isUnlocked) return;
     drainingIntents = true;
     try {
+      const guard = captureSessionGuard();
       const { drainNotifyIntents, keepDroppedReplyDraft, intentChannel } = await import(
         "$lib/notify-intents"
       );
-      const intents = await drainNotifyIntents();
+      guard();
+      const intents = await drainNotifyIntents(guard);
       for (const it of intents) {
+        guard();
         if (it.dmPeerDid) await handleSelectDm(it.dmPeerDid);
         else await handleSelectRoom(it.roomCode);
+        guard();
         // The channel the notification was about (announce.ts) is the one
         // opened, and the one a reply goes into: the room alone would send
         // it into whichever channel the room was last left on. False when
@@ -1055,6 +1074,7 @@
           const { sendMessage } = await import(
             "$lib/transport/transport.svelte"
           );
+          guard();
           // sendMessage targets whatever conversation is ACTIVE, and the
           // select above can be superseded (the user clicked elsewhere
           // mid-drain, or the DM open lost a race and returned early).
@@ -1076,7 +1096,7 @@
             keepDroppedReplyDraft(it.roomCode, it.text);
             continue;
           }
-          await sendMessage(it.text.trim(), channel === undefined ? {} : { channel });
+          await sendMessage(it.text.trim(), { expectedRoom: it.roomCode, channel });
         }
       }
     } catch (err) {
@@ -1269,10 +1289,16 @@
   }
 
   async function handleRemoveDm(peerId: string) {
+    const owner = drafts;
+    const code = activeDmPeerId === peerId ? activeRoomCode : dmLatestByPeer.get(peerId)?.roomCode;
     if (activeDmPeerId === peerId && isDmActive) {
       await handleCloseDmView();
     }
+    if (owner !== drafts) return;
     await removeDmConversation(peerId);
+    if (owner !== drafts) return;
+    if (code && dmPanel.roomCode === code) closeDmPanel();
+    if (code) drafts.forget(code);
     await refreshPhonebook();
     await refreshDmRooms();
     dmPreviews.delete(peerId);
@@ -2074,7 +2100,9 @@
               onOpenSidebar={hasSidebar ? () => (sidebarOpen = true) : undefined}
             />
           {:else}
+          {#key drafts}
           <ChatView
+            {drafts}
             roomCode={activeRoomCode}
             roomName={transportState.roomName || activeRoomName}
             nameInSidebar={roomNameInSidebar}
@@ -2093,6 +2121,7 @@
             {incomingSharedText}
             onConsumeIncomingShared={clearIncomingShared}
           />
+          {/key}
           {/if}
         {:else}
           {#if incomingSharedFiles.length > 0 || incomingSharedText}
@@ -2588,7 +2617,14 @@
     leaves the conversation or the call ends, and a floating panel that dies
     with the surface it was opened from is not floating.
   -->
-  <FloatingDmPanel onExpand={expandDmPanel} />
+  {#if identityStore.isUnlocked && dmPanel.roomCode && dmPanel.peerId}
+    {#key dmPanel.roomCode}
+      <FloatingDmPanel
+        composer={drafts.forChat(dmPanel.roomCode)}
+        onExpand={expandDmPanel}
+      />
+    {/key}
+  {/if}
   <CallPipPanel />
 
   <!--

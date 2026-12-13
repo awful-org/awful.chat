@@ -120,6 +120,9 @@ importers:
         specifier: ^1.9.7
         version: 1.9.7
     devDependencies:
+      '@anomaly/tear':
+        specifier: ^0.3.1
+        version: 0.3.1(typescript@5.9.3)(vitest@4.1.10(@types/node@24.12.0)(vite@7.3.1(@types/node@24.12.0)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.51.2)(yaml@2.8.3)))
       '@internationalized/date':
         specifier: ^3.12.0
         version: 3.12.0
@@ -209,6 +212,66 @@ importers:
         version: 7.4.0
 
 packages:
+
+  '@anomaly/tear-cli-darwin-arm64@0.3.1':
+    resolution: {integrity: sha512-c4POHTqXfoz0uVhh4rqWjXiVQ4hNaWAR7gq/uGR/KCDCAt+vgDMcasJzzL9Gi7Fr50lFCAndNq2qPyoRux1TTA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@anomaly/tear-cli-darwin-x64@0.3.1':
+    resolution: {integrity: sha512-UfnIW4Jl4NjVTa9ZRMe+vePyW2xObzuzXmIuV2KkMd8+2xoCYNXomIa03VXFkxo/r3oABjzflv82tFyUGL70VA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@anomaly/tear-cli-linux-arm64@0.3.1':
+    resolution: {integrity: sha512-Icrp4CN5Uo467Su+iG470qGhiHQJbzTFYV/OqPeXwYLbFFhNcm7U9RQc+Z5hDrAmnaogDAQJsSAu2DBNpAxaoA==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@anomaly/tear-cli-linux-x64@0.3.1':
+    resolution: {integrity: sha512-P2Q6m4ExjmyHAJg5l1baQ3yYgYdfPGym9N4KGvQfYrzwVF8OrYCHa9Rw/mopcmMAq79g5FKH6LOnbx4Skq31Fw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@anomaly/tear-cli-win32-arm64@0.3.1':
+    resolution: {integrity: sha512-PpEaPJyjqwEfqYqfIwJTY0Vo33Uzw6g2FV6iuMz9Y0KHMnfnKs8iy4fH80aUMoL+Otr1wrX/Uw+zNvvw8nIuuA==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@anomaly/tear-cli-win32-x64@0.3.1':
+    resolution: {integrity: sha512-ADweZJMb5LAh870331xhFwgupLQmW63BqnzgFEpnYCfKxkIfXxfvuOE9U2SkSYJcKSJNIrRMte2CTHsJVnghqQ==}
+    cpu: [x64]
+    os: [win32]
+
+  '@anomaly/tear@0.3.1':
+    resolution: {integrity: sha512-6js2miEDbKt+cd5QjAwKfN1Ume/9AS1daFE5J4DgOX6QBqRVf5TlfLBvwNAkoJP1qrwsjF2pCiomeKPdV7t5pA==}
+    engines: {node: '>=18'}
+    hasBin: true
+    peerDependencies:
+      '@jest/globals': '>=29.0.0'
+      effect: ^4.0.0
+      jest: '>=29.0.0'
+      jest-environment-node: '>=29.0.0'
+      jest-runner: '>=29.0.0'
+      typescript: '>=5.0.0'
+      vitest: '>=1.0.0'
+    peerDependenciesMeta:
+      '@jest/globals':
+        optional: true
+      effect:
+        optional: true
+      jest:
+        optional: true
+      jest-environment-node:
+        optional: true
+      jest-runner:
+        optional: true
+      typescript:
+        optional: true
+      vitest:
+        optional: true
 
   '@apideck/better-ajv-errors@0.3.7':
     resolution: {integrity: sha512-TajUJwGWbDwkCx/CZi7tRE8PVB7simCvKJfHUsSdvps+aTM/PDPP4gkLmKnc+x3CE//y9i/nj74GqdL/hwk7Iw==}
@@ -4427,6 +4490,35 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
+
+  '@anomaly/tear-cli-darwin-arm64@0.3.1':
+    optional: true
+
+  '@anomaly/tear-cli-darwin-x64@0.3.1':
+    optional: true
+
+  '@anomaly/tear-cli-linux-arm64@0.3.1':
+    optional: true
+
+  '@anomaly/tear-cli-linux-x64@0.3.1':
+    optional: true
+
+  '@anomaly/tear-cli-win32-arm64@0.3.1':
+    optional: true
+
+  '@anomaly/tear-cli-win32-x64@0.3.1':
+    optional: true
+
+  '@anomaly/tear@0.3.1(typescript@5.9.3)(vitest@4.1.10(@types/node@24.12.0)(vite@7.3.1(@types/node@24.12.0)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.51.2)(yaml@2.8.3)))':
+    optionalDependencies:
+      '@anomaly/tear-cli-darwin-arm64': 0.3.1
+      '@anomaly/tear-cli-darwin-x64': 0.3.1
+      '@anomaly/tear-cli-linux-arm64': 0.3.1
+      '@anomaly/tear-cli-linux-x64': 0.3.1
+      '@anomaly/tear-cli-win32-arm64': 0.3.1
+      '@anomaly/tear-cli-win32-x64': 0.3.1
+      typescript: 5.9.3
+      vitest: 4.1.10(@types/node@24.12.0)(vite@7.3.1(@types/node@24.12.0)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.51.2)(yaml@2.8.3))
 
   '@apideck/better-ajv-errors@0.3.7(ajv@8.20.0)':
     dependencies:

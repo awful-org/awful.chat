@@ -14,7 +14,8 @@ describe("the pre-rendered landing page", () => {
     expect(questions.length).toBeGreaterThan(5);
     for (const flags of Object.values(LANDING_VARIANTS)) {
       const html = fillShell(shell, renderLanding(flags));
-      expect(html).toMatch(/<h1[^>]*>Privacy is <span[^>]*>not<\/span> optional\.<\/h1>/);
+      // Line breaks for the wide hero, with the spaces kept so the words read apart.
+      expect(html).toMatch(/<h1[^>]*>Privacy <br[^>]*>is <span[^>]*>not<\/span> <br[^>]*>optional\.<\/h1>/);
       for (const q of questions) expect(html).toContain(q);
       // The build's own check, minus what only a build has.
       expect(checkPage(html, { css: "", faqQuestions: questions, assetExists: () => true })

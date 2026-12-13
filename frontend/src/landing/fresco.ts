@@ -111,6 +111,16 @@ export function createFresco(opts: {
     maskData: ImageData,
     noise: Float32Array;
   let closer = 1;
+  // On a wide screen the button sits between the fingertips, on their row,
+  // and they reach for it instead of for each other: half its width, in
+  // cells. 0 with no button (the backdrops) and on a phone.
+  let hold = 0,
+    placed = false;
+  // Where each fingertip rests on the button's edge: Adam's offset, God's is
+  // its mirror. With no button, where they touch each other.
+  const rim = () => GAP / 2 - hold;
+  const restA = () => (hold ? rim() - SA * 0.75 : -SA),
+    restG = () => (hold ? -rim() + SG * 0.75 : SG);
   let target = 0,
     p = 0,
     touching = 0,
@@ -306,6 +316,14 @@ export function createFresco(opts: {
     ch = cw * 2;
     cv.width = Math.round(rect.width * dpr);
     cv.height = Math.round(rect.height * dpr);
+    hold = btn && wide ? (btn.offsetWidth * dpr) / cw / 2 + 0.6 : 0;
+    // The page puts the button, and the words above it, on the fingertips' row.
+    if (btn) box.parentElement?.style.setProperty("--tip-y", `${(artOy() + (TIPY + 0.5) * ch) / dpr}px`);
+    if (hold && !placed && !busy) {
+      placed = true;
+      adam.x = restA();
+      god.x = restG();
+    }
     layers = [0, 1, 2].map((id) => {
       const off = id === 1 ? PAD : 0;
       const c = document.createElement("canvas");
@@ -425,20 +443,41 @@ export function createFresco(opts: {
     const e = ease(Math.max(0, (target - 0.15) / 0.85));
     const sa = SA * closer,
       sg = SG * closer; // a phone starts the two a fifth nearer
-    const goalA = -sa + (sa + NEAR) * e,
-      goalG = sg - (sg + NEAR) * e;
+    // Near: a cell short of each other, or of the button's edges.
+    const nearA = hold ? rim() - 1 : NEAR,
+      nearG = hold ? -rim() + 1 : -NEAR;
+    const fromA = hold ? restA() : -sa,
+      fromG = hold ? restG() : sg;
+    const goalA = fromA + (nearA - fromA) * e,
+      goalG = fromG + (nearG - fromG) * e;
     // Still, the figures stay where they were put: touching.
     for (let i = 0; i < (fixed ? 0 : 2); i++) {
       const h = dt / 2;
-      if (touching) {
+      if (touching && hold) {
+        // Pressing on the button's edges.
+        step(adam, rim() + 1, h, 120, 16);
+        step(god, -rim() - 1, h, 90, 15);
+      } else if (touching) {
         step(adam, TOUCH_A + 1, h, 120, 16);
         step(god, -TOUCH_G - 1, h, 90, 15);
       } else {
         step(adam, goalA, h);
         step(god, goalG, h);
       }
-      // The fingers cannot pass through each other.
-      if (GAP + god.x - adam.x <= 0) {
+      if (hold) {
+        // The fingers cannot pass into the button.
+        const r = rim();
+        if (adam.x > r) {
+          adam.x = r;
+          adam.v = Math.min(0, adam.v);
+        }
+        if (god.x < -r) {
+          god.x = -r;
+          god.v = Math.max(0, god.v);
+        }
+        if (touching && adam.x >= r - 0.05 && god.x <= -r + 0.05) impact = true;
+      } else if (GAP + god.x - adam.x <= 0) {
+        // The fingers cannot pass through each other.
         if (touching && adam.v - god.v > 0) impact = true;
         const mid = (adam.x + god.x + GAP) / 2;
         adam.x = mid;
@@ -526,6 +565,8 @@ export function createFresco(opts: {
     if (destroyed) return;
     build();
     resized.observe(box);
+    // The button's width sets the gap between the fingers.
+    if (btn) resized.observe(btn);
     kick();
   };
   // The characters are drawn in the page's monospace: wait for it, or the
@@ -550,6 +591,11 @@ export function createFresco(opts: {
       touching = 1;
       const s1 = performance.now();
       while (!impact && performance.now() - s1 < 900) await wait(16);
+      if (hold && btn) {
+        // The light comes from the button they hold.
+        const b = btn.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      }
       const rect = cv.getBoundingClientRect(),
         scale = rect.height / cv.height;
       return {
@@ -574,8 +620,8 @@ export function createFresco(opts: {
       target = 0;
       p = 0;
       impact = false;
-      Object.assign(adam, { x: -SA, v: 0, y: 0, vy: 0 });
-      Object.assign(god, { x: SG, v: 0, y: 0, vy: 0 });
+      Object.assign(adam, { x: restA(), v: 0, y: 0, vy: 0 });
+      Object.assign(god, { x: restG(), v: 0, y: 0, vy: 0 });
       fromScroll();
       if (layers.length) draw();
     },

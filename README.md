@@ -176,8 +176,9 @@ cd sfu && npm test          # join signatures, sessions, limits, telemetry
 
 Noise suppression defaults to DeepFilterNet3, from the
 `@workadventure/noise-suppression` package, running in an AudioWorklet at
-48 kHz; DTLN can be chosen instead in Settings > Camera & audio. When DeepFilterNet3
-cannot run (audio hardware at another rate, no AudioWorklet or WebAssembly
+48 kHz even when the microphone or output device uses a different rate.
+DTLN can be chosen instead in Settings > Camera & audio. When DeepFilterNet3
+cannot run (no AudioWorklet or WebAssembly
 SIMD, a failed load, or overload) the call falls back to DTLN, and when DTLN
 cannot run either, to the browser's own suppression. Each fallback shows a
 notice and lasts only for that call: the next join, or a change to the

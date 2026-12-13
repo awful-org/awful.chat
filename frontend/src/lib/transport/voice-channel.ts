@@ -103,6 +103,9 @@ export function mediaFromPresence(frame: unknown): WireMediaPresence | null {
   }
   const counters = countersFromPresence(m.c);
   if (counters && Object.keys(counters).length) out.c = counters;
+  // Malformed is no order at all, the same as an older build's frame: it
+  // never costs the epochs beside it.
+  if (typeof m.n === "number" && Number.isSafeInteger(m.n) && m.n >= 0) out.n = m.n;
   return out;
 }
 

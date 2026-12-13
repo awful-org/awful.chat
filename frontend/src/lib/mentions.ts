@@ -45,7 +45,7 @@ export interface DraftSegment {
  */
 export function segmentDraft(
   content: string,
-  nameToDidMap: Map<string, string>,
+  nameToDidMap: ReadonlyMap<string, string>,
   options: DraftOptions = {}
 ): DraftSegment[] {
   if (!content) return [];
@@ -106,7 +106,7 @@ export function segmentDraft(
  */
 export function serialize(
   content: string,
-  nameToDidMap: Map<string, string>,
+  nameToDidMap: ReadonlyMap<string, string>,
   options: DraftOptions = {}
 ): string {
   return segmentDraft(content, nameToDidMap, options)

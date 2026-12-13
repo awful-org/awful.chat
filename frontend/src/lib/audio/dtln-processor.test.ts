@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DENOISER_IDLE_MS } from "./denoiser-idle";
 import { DtlnProcessor } from "./dtln-processor";
 
 // Minimal Web Audio fakes: enough to observe how the graph is wired, which is
@@ -70,6 +71,7 @@ class FakeCtx {
 
 class FakeWorkletNode extends FakeNode {
   port = {
+    close: () => {},
     onmessage: null as ((e: { data: unknown }) => void) | null,
     postMessage: () => {},
   };
@@ -108,6 +110,28 @@ async function makeProcessor(): Promise<DtlnProcessor> {
 }
 
 const micStream = {} as MediaStream;
+
+it("keeps a live mic test warm and releases the worker after the last user leaves", async () => {
+  const d = await makeProcessor();
+  vi.useFakeTimers();
+  try {
+    await d.processStream(micStream);
+    const monitor = await d.monitorStream(micStream);
+    d.releaseTransport();
+    await vi.advanceTimersByTimeAsync(DENOISER_IDLE_MS);
+    expect(workers[0].terminated).toBe(false);
+    monitor.cleanup();
+    await vi.advanceTimersByTimeAsync(DENOISER_IDLE_MS);
+    expect(workers[0].terminated).toBe(true);
+    expect(ctx.state).toBe("closed");
+    expect(d.isReady()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+  ctx = new FakeCtx();
+  await d.processStream(micStream);
+  expect(workers).toHaveLength(2);
+});
 
 describe("DtlnProcessor graph wiring", () => {
   beforeEach(() => {

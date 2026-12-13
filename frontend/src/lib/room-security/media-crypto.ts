@@ -157,6 +157,16 @@ function additionalData(header: Uint8Array): Uint8Array<ArrayBuffer> {
   return aad;
 }
 
+// Web Crypto snapshots its input before returning the promise. Pass a view
+// over the encoded frame instead of copying the entire payload twice.
+function payload(frame: Uint8Array, start: number, end = frame.length): Uint8Array<ArrayBuffer> {
+  if (frame.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(frame.buffer, frame.byteOffset + start, end - start);
+  }
+  // Shared buffers are not valid BufferSources for SubtleCrypto.
+  return frame.slice(start, end);
+}
+
 /** `clear` past the end of the frame means "all of it is header". */
 function clampClear(clear: number, length: number): number | null {
   if (!Number.isSafeInteger(clear) || clear < 0) return null;
@@ -199,14 +209,14 @@ export class FrameSealer {
     const nonce = new Uint8Array(NONCE);
     nonce.set(this.prefix, 0);
     new DataView(nonce.buffer).setUint32(PREFIX, counter);
-    const header = frame.subarray(0, headerLength);
+    const aad = additionalData(frame.subarray(0, headerLength));
     const sealed = new Uint8Array(await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: additionalData(header), tagLength: 128 },
-      this.key, frame.slice(headerLength),
+      { name: "AES-GCM", iv: nonce, additionalData: aad, tagLength: 128 },
+      this.key, payload(frame, headerLength),
     ));
     // `sealed` is the ciphertext with the tag already on its end.
     const out = new Uint8Array(headerLength + sealed.length + NONCE + 1 + MAGIC.length);
-    out.set(header, 0);
+    out.set(aad.subarray(0, headerLength), 0);
     out.set(sealed, headerLength);
     let at = headerLength + sealed.length;
     out.set(nonce, at); at += NONCE;
@@ -266,12 +276,12 @@ export class FrameOpener {
     // Refused before decrypting as well as after: cheap, and the answer
     // cannot change in between except towards refusal.
     if (!this.admissible(prefix, counter)) return null;
-    const header = frame.subarray(0, headerLength);
+    const aad = additionalData(frame.subarray(0, headerLength));
     let plain: ArrayBuffer;
     try {
       plain = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: nonce, additionalData: additionalData(header), tagLength: 128 },
-        this.key, frame.slice(headerLength, nonceAt),
+        { name: "AES-GCM", iv: nonce, additionalData: aad, tagLength: 128 },
+        this.key, payload(frame, headerLength, nonceAt),
       );
     } catch {
       return null;
@@ -279,8 +289,9 @@ export class FrameOpener {
     // Another frame may have authenticated while this one was decrypting.
     if (!this.admissible(prefix, counter)) return null;
     this.record(prefix, counter);
+    if (!headerLength) return new Uint8Array(plain);
     const out = new Uint8Array(headerLength + plain.byteLength);
-    out.set(header, 0);
+    out.set(aad.subarray(0, headerLength), 0);
     out.set(new Uint8Array(plain), headerLength);
     return out;
   }

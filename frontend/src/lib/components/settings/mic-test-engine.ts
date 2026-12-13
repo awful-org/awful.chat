@@ -15,7 +15,6 @@ import {
  */
 export async function pickMicTestEngine(
   wanted: NoiseEngine | "browser",
-  hardwareRate: number,
   denoisers: Record<NoiseEngine, MicDenoiser>
 ): Promise<{ engine: NoiseEngine | null; notice: string | null }> {
   const missed: string[] = [];
@@ -29,7 +28,7 @@ export async function pickMicTestEngine(
   });
   for (const engine of wanted === "browser" ? [] : noiseEngineOrder(wanted)) {
     const label = NOISE_ENGINE_LABELS[engine];
-    const unsupported = engine === "dfn3" ? dfnUnsupportedReason(hardwareRate) : null;
+    const unsupported = engine === "dfn3" ? dfnUnsupportedReason() : null;
     if (unsupported) {
       missed.push(`${label} can't run on this device (${unsupported})`);
       continue;
@@ -43,4 +42,41 @@ export async function pickMicTestEngine(
     }
   }
   return picked(null);
+}
+
+/** A ready model can still fail to accept the mic or feed the playback
+ * context. Release both sides before trying DTLN on the same capture. */
+export async function connectMicTestMonitor(
+  engine: NoiseEngine,
+  denoisers: Record<NoiseEngine, MicDenoiser>,
+  stream: MediaStream,
+  ctx: AudioContext
+) {
+  async function connect(model: MicDenoiser) {
+    model.disconnectFromTransport();
+    let monitor;
+    try {
+      monitor = await model.monitorStream(stream);
+      const source = ctx.createMediaStreamSource(monitor.processedStream);
+      return { model, source, cleanup: monitor.cleanup };
+    } catch (err) {
+      monitor?.cleanup();
+      model.reconnectToTransport();
+      throw err;
+    }
+  }
+  const closed = () => ctx.state === "closed";
+  try {
+    return { ...(await connect(denoisers[engine])), engine, notice: null };
+  } catch (err) {
+    if (engine !== "dfn3" || closed()) throw err;
+    console.error("[mic test] DeepFilterNet connection failed:", err);
+    await denoisers.dtln.waitUntilReady();
+    if (closed()) throw err;
+    return {
+      ...(await connect(denoisers.dtln)),
+      engine: "dtln" as const,
+      notice: "DeepFilterNet couldn't connect to the audio stream, so this test uses DTLN.",
+    };
+  }
 }

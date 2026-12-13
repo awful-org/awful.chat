@@ -165,10 +165,12 @@ export async function dmPeerDidForRoom(
   if (!roomCode.startsWith("dm-")) return null;
   const room = await getRoom(roomCode).catch(() => null);
   const stored = (room as DMRoom | null | undefined)?.participantDid;
-  if (stored && looksLikeDid(stored)) return stored;
+  const selfDid = identityStore.did ?? _transport.selfId();
+  if (stored && looksLikeDid(stored)) {
+    return (await hashDmRoomCode(selfDid, stored)) === roomCode ? stored : null;
+  }
   // A room row from before participantDid was written: fall back to the two
   // conversations we can still name, and only if the code matches.
-  const selfDid = identityStore.did ?? _transport.selfId();
   for (const candidate of [transportState.activeDmPeerId, dmPanel.peerId]) {
     if (!candidate) continue;
     const did = dmPeerDid(candidate);
@@ -348,6 +350,8 @@ export function closeDmPanel(): void {
 }
 
 export interface DirectMessageOptions {
+  /** The composer that supplied the text, independent of the active pane. */
+  expectedRoom?: string;
   replyTo?: { id: string; senderName: string; content: string };
   reaction?: { to: string; emoji: string; op: "add" | "remove" };
   /** New text for an earlier message of mine (edits.ts). */
@@ -372,8 +376,21 @@ export async function sendDirectMessage(
   // Reactions travel as empty-bodied envelopes; everything else needs text.
   if (!body && !options.reaction) return;
 
+  // Check before ensureDmRoomForPeer: even joining or accepting a request
+  // for another recipient would be a side effect of a misdirected send.
+  const expectedDid = dmPeerDid(peerId);
+  if (options.expectedRoom !== undefined) {
+    if (!expectedDid || await hashDmRoomCode(session.did, expectedDid) !== options.expectedRoom) {
+      throw new Error("DM recipient changed");
+    }
+    guard();
+    if (dmPeerDid(peerId) !== expectedDid) throw new Error("DM recipient changed");
+  }
   const roomCode = await ensureDmRoomForPeer(peerId);
   if (requireSession() !== session) throw new Error("Identity changed");
+  if (options.expectedRoom !== undefined && roomCode !== options.expectedRoom) {
+    throw new Error("DM recipient changed");
+  }
   // Answering a message request accepts it.
   if (roomCode) await acceptIfDmRequest(roomCode, peerId);
   if (requireSession() !== session) throw new Error("Identity changed");
@@ -414,6 +431,9 @@ export async function sendDirectMessage(
   // Key the offline queue by the STABLE DID so a queued message still matches
   // once the peer connects - even if we didn't know the DID at queue time.
   const peerDid = resolveToDid(peerId, _peerIdToDid);
+  if (options.expectedRoom !== undefined && peerDid !== expectedDid) {
+    throw new Error("DM recipient changed");
+  }
 
   // Resolve to an actual peer ID (not a DID) before checking online status.
   // resolveDmPeerId already handles peerId→peerId and DID→peerId via _peerIdToDid,
@@ -432,7 +452,7 @@ export async function sendDirectMessage(
 
   let delivered = false;
   if (isOnline) {
-    delivered = await sendDmFrame(resolvedPeerId!, envelope);
+    delivered = await sendDmFrame(resolvedPeerId!, envelope, peerDid);
     rec(ev("dm.send", { peer: resolvedPeerId, d: { delivered } }));
   }
   if (requireSession() !== session) throw new Error("Identity changed");
@@ -508,6 +528,7 @@ export async function sendDirectMessage(
   // applyMessageStatus once acks arrive.
   if (
     transportState.chatMode === "dm" &&
+    transportState.roomCode === roomCode &&
     transportState.activeDmPeerId === peerId
   ) {
     transportState.messages = appendSorted(transportState.messages, msg);
@@ -601,11 +622,20 @@ export async function depositDmReceipt(
 let _flushChain: Promise<void> = Promise.resolve();
 
 /** All live DM envelopes and batches use the pairwise channel, never raw send. */
-export async function sendDmFrame(peerId: string, data: Uint8Array): Promise<boolean> {
+export async function sendDmFrame(
+  peerId: string,
+  data: Uint8Array,
+  recipient?: string
+): Promise<boolean> {
   try {
     const session = requireSession();
+    // A queue flush can be working from an older device binding. Never
+    // readdress a DID's envelope to the device's new owner.
+    const expectedDid = recipient && looksLikeDid(recipient) ? recipient : dmPeerDid(peerId);
+    if (expectedDid && dmPeerDid(peerId) !== expectedDid) return false;
     const room = await ensureDmRoomForPeer(peerId);
     if (!room || requireSession() !== session) return false;
+    if (expectedDid && dmPeerDid(peerId) !== expectedDid) return false;
     return await _transport.sendRoom(peerId, room, data);
   } catch { return false; }
 }
@@ -646,7 +676,7 @@ async function _flushAllQueuedDm(): Promise<void> {
     // binding arrived, which are keyed by the raw peerId.
     const pid = byDid.get(entry.to) ?? (connected.has(entry.to) ? entry.to : null);
     if (!pid) continue;
-    const ok = await sendDmFrame(pid, new Uint8Array(entry.data));
+    const ok = await sendDmFrame(pid, new Uint8Array(entry.data), entry.to);
     if (requireSession() !== session) return;
     if (!ok) continue;
     sent.add(queueEntryKey(entry));
@@ -674,7 +704,7 @@ async function _flushQueuedDmForPeer(peerId: string): Promise<void> {
     // Match entries keyed by the DID *or* by the raw peerId - older entries
     // queued before the DID was known were stored under the peerId.
     if (entry.to !== peerDid && entry.to !== peerId) continue;
-    const ok = await sendDmFrame(peerId, new Uint8Array(entry.data));
+    const ok = await sendDmFrame(peerId, new Uint8Array(entry.data), entry.to);
     if (requireSession() !== session) return;
     if (ok) {
       sent.add(queueEntryKey(entry));
@@ -1716,6 +1746,7 @@ export async function removeDmConversation(peerIdOrDid: string): Promise<void> {
   // binding for the session, and bindings are capped (512), so deleted
   // conversations - junk message requests above all - used them up.
   for (const roomCode of candidates) {
+    if (dmPanel.roomCode === roomCode) closeDmPanel();
     if (transportState.callRoomCode === roomCode) leaveCall();
     _forgetJoin(roomCode);
   }

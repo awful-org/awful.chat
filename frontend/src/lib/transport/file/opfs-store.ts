@@ -1,4 +1,5 @@
 import { Buffer } from "buffer";
+import { storageView } from "../../utils";
 import { PIECES_DIR, type OPFSLease } from "./opfs-lease";
 
 /** WebTorrent chunk-store contract, disk-backed with bounded per-piece buffers.
@@ -27,7 +28,7 @@ export class OPFSChunkStore {
     void (async () => {
       const handle = await (await this.dir()).getFileHandle(String(index), { create: true });
       const writer = await handle.createWritable();
-      try { await writer.write(new Uint8Array(bytes)); await writer.close(); }
+      try { await writer.write(storageView(bytes)); await writer.close(); }
       catch (e) { await writer.abort().catch(() => {}); throw e; }
     })().then(() => cb(), cb);
   }

@@ -2018,14 +2018,14 @@ import {
         {/snippet}
       </Tip>
       <div
-        class="absolute bottom-1.5 left-1.5 z-30 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 pointer-events-none transition-opacity {pluginBadgeHidden(
+        class="absolute bottom-1.5 left-1.5 z-30 flex h-5 items-center gap-1 rounded bg-black/60 px-1.5 pointer-events-none transition-opacity {pluginBadgeHidden(
           tile.id
         )
           ? 'opacity-0'
           : ''}"
       >
         <Puzzle class="size-3 text-white" />
-        <span class="text-xs mt-0.75 leading-none text-white font-mono"
+        <span class="initial text-xs text-white font-mono"
           >{tile.label}</span
         >
       </div>
@@ -2295,7 +2295,7 @@ import {
       <!-- Capped to the tile, so a long name ends in an ellipsis rather
            than running off the edge. -->
       <div
-        class="absolute bottom-1.5 left-1.5 flex min-w-0 max-w-[calc(100%-0.75rem)] items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 pointer-events-none"
+        class="absolute bottom-1.5 left-1.5 flex h-5 min-w-0 max-w-[calc(100%-0.75rem)] items-center gap-1 rounded bg-black/60 px-1.5 pointer-events-none"
       >
         {#if tile.kind === "screen" || tile.kind === "transmission"}
           <MonitorIcon class="size-3 text-white" />
@@ -2319,7 +2319,7 @@ import {
           {/if}
         {/if}
         <span
-          class="min-w-0 truncate text-xs mt-0.75 leading-none text-white font-mono"
+          class="initial min-w-0 truncate text-xs text-white font-mono"
           style={tileColor ? `color: ${tileColor}` : ""}
         >
           {tile.kind === "transmission" || tile.kind === "screen"

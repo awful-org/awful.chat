@@ -185,18 +185,24 @@ async function _persistDownloadedBlob(
   // Patch, never whole-record put: the record read above predates the (long)
   // blob read, and a blind put clobbered whatever status the seeding path
   // wrote in the meantime.
-  await Promise.all(
-    attachments.map((attachment) =>
-      attachment.encryption
-        ? fileTransport.persistableCiphertext(infoHash, MAX_PERSISTED_ATTACHMENT_BYTES).then(ciphertext => {
-            guard();
-            return ciphertext ? updateAttachmentData(attachment.id, ciphertext, guard) : updateAttachmentStatus(attachment.id, "seeding", guard);
-          })
-        : data
-        ? updateAttachmentData(attachment.id, data, guard)
-        : updateAttachmentStatus(attachment.id, "complete", guard)
-    )
-  );
+  // Re-sends share the same file. Read its ciphertext once and seal one
+  // row at a time: each row has its own authenticated metadata, and doing
+  // them all at once holds several full-size buffers per message.
+  let ciphertext: Promise<ArrayBuffer | undefined> | undefined;
+  for (const attachment of attachments) {
+    guard();
+    try {
+      const bytes = attachment.encryption
+        ? await (ciphertext ??= fileTransport.persistableCiphertext(infoHash, MAX_PERSISTED_ATTACHMENT_BYTES))
+        : data;
+      guard();
+      if (bytes) await updateAttachmentData(attachment.id, bytes, guard);
+      else await updateAttachmentStatus(attachment.id, attachment.encryption ? "seeding" : "complete", guard);
+    } catch {
+      // Best effort per row: a damaged copy must not block other messages.
+      guard();
+    }
+  }
 }
 
 export function initFiles(fileTransport: WebTorrentFileTransport): void {
@@ -374,9 +380,16 @@ async function routeFileSignal(peerId: string, envelope: FileSignalEnvelope): Pr
   const room = await fileRoomForPeer(peerId, infoHash);
   guard();
   if (!room) return;
-  _transport.sendRoom(peerId, room, encode({
+  const frame = encode({
     type: "__file_signal", payload: envelope,
-  } satisfies FileSignalWireMessage));
+  } satisfies FileSignalWireMessage);
+  if (envelope.kind === "file-wt-signal" && envelope.piece !== undefined) {
+    await _withheldReady();
+    guard();
+    const epoch = _fileEpoch;
+    const allowed = () => epoch === _fileEpoch && !withheldFiles.has(infoHash);
+    if (allowed()) await _transport.sendDirectPiece(peerId, room, frame, allowed);
+  } else _transport.sendRoom(peerId, room, frame);
 }
 
 /** Incoming v2 requests must arrive on the file's authenticated room channel,

@@ -111,6 +111,9 @@ import {
   deliverMailboxDm,
   disconnectTransport,
   markSeen,
+  sendFiles,
+  sendMessage,
+  sendReply,
   transportState,
 } from "./transport.svelte";
 import {
@@ -389,6 +392,71 @@ describe("a message request makes no sound until accepted (S08.2)", () => {
     receive(device, signedWire(who, code, { senderName: "Your Bank" }), code);
     await vi.waitFor(() => expect(s.announce).toHaveBeenCalledOnce());
     expect(s.announce.mock.calls[0][0]).toMatchObject({ senderName: "New message", senderId: who.did });
+  });
+});
+
+describe("composer recipient binding", () => {
+  it("refuses stale pane text, replies and files while another DM opens", async () => {
+    const a = await dmPeer("12D3-a");
+    const b = await dmPeer("12D3-b");
+    await deliverMailboxDm(a.who.did, chat(a.who.did));
+    const replyTo = await getLastMessage(a.code);
+    await openDmConversation(b.who.did);
+    const options = { expectedRoom: a.code };
+    await expect(sendReply("private", replyTo!, b.code)).rejects.toThrow("Conversation changed");
+    await expect(sendMessage("private", options)).rejects.toThrow("Conversation changed");
+    await expect(sendReply("private", replyTo!)).rejects.toThrow("Conversation changed");
+    await expect(sendFiles([], "private", options)).rejects.toThrow("Conversation changed");
+    expect(await getLastMessage(b.code)).toBeUndefined();
+    expect(s.sent).toEqual([]);
+    expect(s.deposits).toEqual([]);
+  });
+
+  it("refuses a mismatched panel peer and a stale pane peer before accepting a request", async () => {
+    const a = await dmPeer("12D3-a");
+    const stranger = identity().did;
+    const code = await hashDmRoomCode(s.session!.did, stranger);
+    await deliverMailboxDm(stranger, chat(stranger));
+    expect(await getRoom(code)).toMatchObject({ request: true });
+    await openDmConversation(a.who.did);
+    transportState.activeDmPeerId = stranger;
+    const options = { expectedRoom: a.code };
+    await expect(sendDirectMessage("private", { ...options, peerId: stranger })).rejects.toThrow("recipient changed");
+    await expect(sendMessage("private", options)).rejects.toThrow("recipient changed");
+    await expect(sendFiles([], "private", options)).rejects.toThrow("recipient changed");
+    expect(await getRoom(code)).toMatchObject({ request: true });
+    expect(s.sent).toEqual([]);
+    expect(s.deposits).toEqual([]);
+  });
+
+  it("rejects a device rebound during recipient verification", async () => {
+    const a = await dmPeer("12D3-rebound");
+    const send = sendDirectMessage("private", { peerId: a.device, expectedRoom: a.code });
+    _peerIdToDid.set(a.device, identity().did);
+    await expect(send).rejects.toThrow("recipient changed");
+    expect(s.sent).toEqual([]);
+    expect(s.deposits).toEqual([]);
+  });
+
+  it("captures the original peer before the active DM switches", async () => {
+    const a = await dmPeer("12D3-first");
+    const b = await dmPeer("12D3-next");
+    await openDmConversation(a.who.did);
+    const send = sendMessage("first", { expectedRoom: a.code });
+    transportState.roomCode = b.code;
+    transportState.activeDmPeerId = b.device;
+    await send;
+    expect((await getLastMessage(a.code))?.content).toBe("first");
+    expect(await getLastMessage(b.code)).toBeUndefined();
+  });
+
+  it("keeps a matching panel send bound to its peer despite another active pane", async () => {
+    const a = await dmPeer("12D3-a");
+    const b = await dmPeer("12D3-b");
+    await openDmConversation(b.who.did);
+    await sendDirectMessage("panel", { peerId: a.device, expectedRoom: a.code });
+    expect((await getLastMessage(a.code))?.content).toBe("panel");
+    expect(await getLastMessage(b.code)).toBeUndefined();
   });
 });
 

@@ -162,10 +162,27 @@ describe("MediaE2ee", () => {
     await other;
 
     e2ee.reset();
-    expect(worker.last().message).toMatchObject({ op: "reset" });
+    expect(worker.terminated).toBe(true);
     const again = e2ee.setReceiveKey("p", "camera", "E1", new Uint8Array(32).fill(1));
-    worker.ackLast();
+    FakeWorker.instances[1].ackLast();
     await again;
+  });
+
+  it("settles pending work on reset and ignores late messages from the old call", async () => {
+    vi.stubGlobal("RTCRtpScriptTransform", FakeScriptTransform);
+    const callbacks = events();
+    const e2ee = new MediaE2ee(callbacks);
+    const setting = e2ee.setSendKey("screen", new Uint8Array(32).fill(1));
+    const old = FakeWorker.instances[0];
+    e2ee.reset();
+    await expect(setting).rejects.toThrow("reset");
+    expect(old.terminated).toBe(true);
+    expect(FakeWorker.instances).toHaveLength(1);
+    old.ackLast();
+    old.onerror!();
+    await Promise.resolve();
+    expect(callbacks.onWorkerLost).not.toHaveBeenCalled();
+    expect(() => e2ee.attachSender({} as RTCRtpSender, "screen")).toThrow();
   });
 
   it("removing a receive key retires its epoch", async () => {
@@ -292,14 +309,15 @@ describe("MediaE2ee", () => {
       e2ee.attachSender({} as RTCRtpSender, "camera");
 
       e2ee.reset();
-      expect(() => e2ee.attachSender({} as RTCRtpSender, "camera")).toThrow("no send key");
+      expect(() => e2ee.attachSender({} as RTCRtpSender, "camera")).toThrow("worker unavailable");
 
       const again = e2ee.setSendKey("camera", new Uint8Array(32).fill(3));
-      worker.ackLast();
+      const next = FakeWorker.instances[1];
+      next.ackLast();
       await again;
       const removal = e2ee.setSendKey("camera", null);
       expect(() => e2ee.attachSender({} as RTCRtpSender, "camera")).toThrow("no send key");
-      worker.ackLast();
+      next.ackLast();
       await removal;
     });
 

@@ -37,13 +37,26 @@ export interface NodeLockEvents {
 }
 
 let held = false;
-let acquiring: Promise<void> | null = null;
-let resolveAcquired: (() => void) | null = null;
+let acquiring: Promise<boolean> | null = null;
+let resolveAcquired: ((got: boolean) => void) | null = null;
 /** Resolves the lock callback's promise, which is what releases the lock. */
 let releaseHold: (() => void) | null = null;
-/** Aborts our queued request, for when a steal made it redundant. */
+/**
+ * Which grant the seat is held under, 0 for none. A request that learns it
+ * was stolen from tears down only when its own grant is still the live one:
+ * a grant this tab has since replaced or released has nothing left to lose.
+ */
+let holdId = 0;
+let holdSeq = 0;
+/**
+ * Bumped by every acquire and every release. A request answered after a
+ * release belongs to a wait this tab gave up, and must not take the seat.
+ */
+let attempt = 0;
+/** Aborts our queued request, for when a steal or a release made it redundant. */
 let queuedAbort: AbortController | null = null;
-let dropQueued = false;
+/** The pending takeover, at most one: two would steal from each other. */
+let stealTimer: ReturnType<typeof setTimeout> | null = null;
 let channel: BroadcastChannel | null = null;
 let events: NodeLockEvents | null = null;
 
@@ -55,16 +68,40 @@ function isAbort(err: unknown): boolean {
   return (err as { name?: string } | null)?.name === "AbortError";
 }
 
+function cancelSteal(): void {
+  if (stealTimer !== null) clearTimeout(stealTimer);
+  stealTimer = null;
+}
+
+function settleAcquired(got: boolean): void {
+  acquiring = null;
+  resolveAcquired?.(got);
+  resolveAcquired = null;
+}
+
 /** The lock callback: hold the seat until releaseNodeLock(). */
 function grant(): Promise<void> {
   held = true;
-  acquiring = null;
-  resolveAcquired?.();
-  resolveAcquired = null;
+  holdId = ++holdSeq;
+  // The seat is ours: a takeover still pending would steal it from whoever
+  // we later hand it to.
+  cancelSteal();
+  settleAcquired(true);
   events?.onWaiting(false);
   return new Promise<void>((r) => {
     releaseHold = r;
   });
+}
+
+/** The seat was stolen from the grant `id`: tear down, if that is still ours. */
+function lost(id: number): void {
+  if (!id || id !== holdId) return;
+  holdId = 0;
+  releaseHold = null;
+  // Already stepping down for a waiter that asked: that teardown is the one.
+  if (!held) return;
+  held = false;
+  void events?.onRelease();
 }
 
 /** Whether this tab currently holds the seat. */
@@ -73,73 +110,90 @@ export function holdsNodeLock(): boolean {
 }
 
 /**
- * Wait for the seat. Resolves once this tab holds it - immediately when it is
- * free, and after the holder is gone when it is not. Safe to call again: a
- * holder resolves at once, a waiter joins its own wait.
+ * Wait for the seat. Resolves true once this tab holds it - immediately when
+ * it is free, and after the holder is gone when it is not - and false when
+ * releaseNodeLock() gave the wait up first. Safe to call again: a holder
+ * resolves at once, a waiter joins its own wait.
  */
-export function acquireNodeLock(ev: NodeLockEvents): Promise<void> {
+export function acquireNodeLock(ev: NodeLockEvents): Promise<boolean> {
   events = ev;
-  if (held) return Promise.resolve();
+  if (held) return Promise.resolve(true);
   if (acquiring) return acquiring;
   if (!supported()) {
     held = true;
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
   listen();
 
-  acquiring = new Promise<void>((resolve) => {
+  const mine = ++attempt;
+  acquiring = new Promise<boolean>((resolve) => {
     resolveAcquired = resolve;
   });
   let queued = false;
+  let granted = 0;
+  const take = (): Promise<void> | undefined => {
+    // Answered after this wait was given up: hand the seat straight on.
+    if (mine !== attempt) return undefined;
+    const holding = grant();
+    granted = holdId;
+    return holding;
+  };
   navigator.locks
     .request(LOCK_NAME, { ifAvailable: true }, (lock) => {
-      if (lock) return grant();
+      if (lock) return take();
+      if (mine !== attempt) return undefined;
       // Someone else has it. Say so, then wait our turn behind them.
       queued = true;
       ev.onWaiting(true);
       return undefined;
     })
     .then(() => {
-      if (!queued) return;
+      if (!queued || mine !== attempt) return;
       queued = false;
       queuedAbort = new AbortController();
       return navigator.locks.request(
         LOCK_NAME,
         { signal: queuedAbort.signal },
-        () => grant()
+        () => take()
       );
     })
     .catch((err: unknown) => {
       if (isAbort(err)) {
-        // Our own queued request, dropped after a steal got us the seat.
-        if (dropQueued) {
-          dropQueued = false;
-          return;
-        }
-        // Stolen from under us: the seat is already gone, tear down.
-        if (held) {
-          held = false;
-          releaseHold = null;
-          void ev.onRelease();
-        }
+        // Stolen from under us: the seat is already gone, tear down. Never
+        // granted means it was our own queued request, dropped after a steal
+        // got us the seat or a release gave the wait up.
+        lost(granted);
         return;
       }
+      if (mine !== attempt) return;
       // Lock Manager refused (opaque origin, storage blocked): behave as if
       // there were none, which is what every tab did before.
       held = true;
-      acquiring = null;
-      resolveAcquired?.();
-      resolveAcquired = null;
+      settleAcquired(true);
       ev.onWaiting(false);
     });
   return acquiring;
 }
 
-/** Give the seat up. No-op when this tab does not hold it. */
+/**
+ * Give the seat up, or the wait for it: a tab that was queued leaves the
+ * queue, its pending takeover is called off, and its acquireNodeLock()
+ * resolves false. Otherwise the seat would still arrive later, in a tab
+ * that no longer wants it.
+ */
 export function releaseNodeLock(): void {
+  attempt++;
+  cancelSteal();
+  queuedAbort?.abort();
+  queuedAbort = null;
   held = false;
+  holdId = 0;
   releaseHold?.();
   releaseHold = null;
+  if (acquiring) {
+    settleAcquired(false);
+    events?.onWaiting(false);
+  }
 }
 
 /**
@@ -147,31 +201,32 @@ export function releaseNodeLock(): void {
  * onRelease and the Lock Manager hands the seat to the next waiter.
  */
 export function claimNodeLock(): void {
-  if (held || !supported()) return;
+  if (held || !acquiring || !supported()) return;
   channel?.postMessage({ type: "release" });
+  // One takeover at a time: a second one would steal the seat from the
+  // first, in this same tab.
+  if (stealTimer !== null) return;
+  const mine = attempt;
   // A frozen holder never reads the channel. Its lock is real, though, so
   // after a grace period take it by force; the holder's own request rejects
   // with AbortError, and it tears down when it thaws.
-  setTimeout(() => {
-    if (held) return;
+  stealTimer = setTimeout(() => {
+    stealTimer = null;
+    if (held || mine !== attempt) return;
+    let granted = 0;
     void navigator.locks
       .request(LOCK_NAME, { steal: true }, (lock) => {
-        if (!lock) return undefined;
+        if (!lock || held || mine !== attempt) return undefined;
         // The request we queued is behind this one now and would hand the
         // seat straight back to us on the next release. Drop it.
-        if (queuedAbort) {
-          dropQueued = true;
-          queuedAbort.abort();
-          queuedAbort = null;
-        }
-        return grant();
+        queuedAbort?.abort();
+        queuedAbort = null;
+        const holding = grant();
+        granted = holdId;
+        return holding;
       })
       .catch((err: unknown) => {
-        if (isAbort(err) && held) {
-          held = false;
-          releaseHold = null;
-          void events?.onRelease();
-        }
+        if (isAbort(err)) lost(granted);
       });
   }, STEAL_AFTER_MS);
 }
@@ -186,7 +241,12 @@ function listen(): void {
     // Not held from this instant: a connect() the teardown kicks off queues
     // behind the asker instead of short-circuiting on `held`.
     held = false;
+    // This grant's release, and no later one's: the teardown may run long
+    // enough for the seat to have come back under a new grant.
+    const id = holdId;
     void Promise.resolve(events.onRelease()).finally(() => {
+      if (id !== holdId) return;
+      holdId = 0;
       releaseHold?.();
       releaseHold = null;
     });
@@ -196,10 +256,6 @@ function listen(): void {
 /** Test hook: forget every module-level piece of state. */
 export function _resetNodeLockForTests(): void {
   releaseNodeLock();
-  acquiring = null;
-  resolveAcquired = null;
-  queuedAbort = null;
-  dropQueued = false;
   events = null;
   channel?.close();
   channel = null;

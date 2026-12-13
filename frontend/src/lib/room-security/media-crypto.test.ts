@@ -27,6 +27,20 @@ async function pair(s: MediaStreamId = stream()) {
   return { r, s, sealer: new FrameSealer(await keyFor(r, s)), opener: new FrameOpener(await keyFor(r, s)) };
 }
 
+it("authenticates the original header and payload even when a frame view is reused", async () => {
+  const { sealer, opener } = await pair();
+  const view = random(100).subarray(3, 91);
+  const original = view.slice();
+  const sealing = sealer.seal(view, 10);
+  view.fill(0);
+  const sealed = await sealing;
+  const packet = new Uint8Array(sealed.length + 2);
+  packet.set(sealed, 2);
+  const opening = opener.open(packet.subarray(2), 10);
+  packet.fill(0);
+  expect(await opening).toEqual(original);
+});
+
 describe("media epochs", () => {
   it("are 16 random bytes in canonical base64url", () => {
     const a = newMediaEpoch();

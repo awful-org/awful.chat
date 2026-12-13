@@ -7,6 +7,7 @@ import { yamux } from "@libp2p/yamux";
 import type { Connection } from "@libp2p/interface";
 import { LibP2PTransport } from "./transport";
 import { newRoomSecret } from "$lib/room-security/keys";
+import { encode } from "$lib/utils";
 
 // The room-stream dedup (admitRoomStream) when the two ends of a pair open
 // their streams over DIFFERENT connections - the glare the transport calls
@@ -109,6 +110,60 @@ async function twoConnections() {
   large.internal.connectedPeers.add(smallId);
   return { small, large, smallId, largeId, c1, c2, c2AtSmall };
 }
+
+// BENCH_PIECE=1 runs the same transport test repeatedly over both paths.
+// Times are from sendDirectPiece to the authenticated message event, not
+// file download times. No ICE, WebTorrent, file decryption or network shaping.
+it("delivers a piece over a second libp2p connection without migrating or dialing chat", async () => {
+  const { small, large, largeId, smallId, c1, c2AtSmall } = await twoConnections();
+  // Real loopback Noise/yamux connections; model the first as the circuit.
+  Object.defineProperty(c1, "direct", { value: false, configurable: true });
+  const secret = newRoomSecret();
+  const room = small.transport.joinSecureRoom(secret);
+  large.transport.joinSecureRoom(secret);
+  small.internal.verifyDiscoveredRoomPeer(room, largeId);
+  await vi.waitFor(() => {
+    expect(small.internal.liveRoomChannel(room, largeId)?.connection).toBe(c1);
+    expect(large.transport.isRoomPeer(room, smallId)).toBe(true);
+  });
+  const dial = vi.spyOn(small.node, "dial");
+  const open = vi.spyOn(c2AtSmall, "newStream");
+  let complete: (at: number) => void;
+  const data = encode({ type: "__file_signal", payload: {
+    kind: "file-wt-signal", infoHash: "b".repeat(40), signal: { type: "piece" },
+    piece: "A".repeat(174764), session: "s",
+  } });
+  const received = vi.fn((peer: string, bytes: Uint8Array, scope: string | null) => {
+    const at = performance.now();
+    expect(peer).toBe(smallId);
+    expect(Buffer.compare(bytes, data)).toBe(0);
+    expect(scope).toBe(room);
+    complete(at);
+  });
+  large.transport.on("message", received);
+  const benchmark = process.env.BENCH_PIECE === "1";
+  const times = { direct: [] as number[], mixed: [] as number[] };
+  const rounds = benchmark ? 12 : 1;
+  for (let i = 0; i < rounds; i++) {
+    for (const direct of benchmark ? [i % 2 === 0, i % 2 !== 0] : [false]) {
+      Object.defineProperty(c1, "direct", { value: direct });
+      const delivered = new Promise<number>(resolve => { complete = resolve; });
+      const start = performance.now();
+      expect(await small.transport.sendDirectPiece(largeId, room, data)).toBe(true);
+      const ms = (await delivered) - start;
+      if (i) times[direct ? "direct" : "mixed"].push(ms);
+      await vi.waitFor(() => expect(small.internal.pieceStreams.size + large.internal.pieceStreams.size).toBe(0));
+    }
+  }
+  if (benchmark) for (const [path, samples] of Object.entries(times)) {
+    const median = samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+    process.stdout.write(`${path} 128 KiB loopback median: ${median.toFixed(2)} ms\n`);
+  }
+  expect(received).toHaveBeenCalledTimes(benchmark ? 2 * rounds : 1);
+  expect(open).toHaveBeenCalledTimes(rounds);
+  expect(dial).not.toHaveBeenCalled();
+  expect(small.internal.liveRoomChannel(room, largeId).connection).toBe(c1);
+});
 
 it("keeps one working channel when both ends open a room at once over different connections", async () => {
   const { small, large, smallId, largeId, c2AtSmall } = await twoConnections();

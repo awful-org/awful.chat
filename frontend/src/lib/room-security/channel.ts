@@ -41,6 +41,7 @@ export class SecureRoomChannel {
     private readonly write: (frame: unknown) => Promise<void>,
     private readonly deliver: (data: Uint8Array) => void,
     private readonly abort: () => void,
+    private readonly maxMessage = MAX_ROOM_MESSAGE,
   ) {
     this.session = new MembershipSession(keys, local, remote, role);
     this.sessionId = base64urlnopad.encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -98,7 +99,7 @@ export class SecureRoomChannel {
       if (base64urlnopad.encode(data) !== body.data) throw new Error("Invalid room encoding");
       if (!Number.isSafeInteger(body.message) || body.message < 0 ||
           !Number.isSafeInteger(body.offset) || body.offset < 0 ||
-          !Number.isSafeInteger(body.total) || body.total < 0 || body.total > MAX_ROOM_MESSAGE ||
+          !Number.isSafeInteger(body.total) || body.total < 0 || body.total > this.maxMessage ||
           data.length > CHUNK_BYTES || body.offset + data.length > body.total ||
           (data.length === 0 && body.total !== 0)) throw new Error("Invalid room fragment");
       if (!this.assembly) {
@@ -136,10 +137,10 @@ export class SecureRoomChannel {
    * arriving twice. "failed": refused here (too large, too much queued) or
    * broken part way through.
    */
-  async trySend(data: Uint8Array): Promise<"sent" | "unsent" | "failed"> {
+  async trySend(data: Uint8Array, stillAllowed?: () => boolean): Promise<"sent" | "unsent" | "failed"> {
     if (!this.verified) return "unsent";
     const fragments = Math.max(1, Math.ceil(data.length / CHUNK_BYTES));
-    if (data.length > MAX_ROOM_MESSAGE || this.sequence > Number.MAX_SAFE_INTEGER - fragments ||
+    if (data.length > this.maxMessage || this.sequence > Number.MAX_SAFE_INTEGER - fragments ||
         this.outgoingFrames >= 32 || this.outgoingBytes + data.length > 4 * MAX_ROOM_PLAINTEXT) return "failed";
     this.outgoingFrames++;
     this.outgoingBytes += data.length;
@@ -158,12 +159,15 @@ export class SecureRoomChannel {
           data: base64urlnopad.encode(copy.subarray(offset, offset + CHUNK_BYTES)),
         })));
         if (!this.verified) throw new Error("Room channel closed");
+        // A queued optional response may have been revoked during encryption.
+        // Never interrupt an already started multi-frame message.
+        if (!handedOver && stillAllowed && !stillAllowed()) return;
         handedOver = true;
         await this.write(frame);
       }
     });
     this.outgoing = job.catch(() => this.close());
-    try { await job; return "sent"; } catch { return handedOver ? "failed" : "unsent"; }
+    try { await job; return handedOver ? "sent" : "unsent"; } catch { return handedOver ? "failed" : "unsent"; }
     finally { this.outgoingFrames--; this.outgoingBytes -= copy.length; }
   }
 

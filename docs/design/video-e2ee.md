@@ -99,6 +99,11 @@ would authenticate.
   but never leads it. A receiver that starts decrypting a stream refuses
   counters below it, so someone joining late cannot be fed the start of the
   stream as live.
+- Announcements are ordered (`media.n`): the number goes up whenever the
+  epochs a sender announces change. Presence travels by gossip and by direct
+  streams, so an older frame can arrive after a newer one; a receiver keeps
+  the one with the higher number, and an older one retires nothing. A frame
+  without it (an older build) is taken in arrival order.
 
 ### Frame format
 
