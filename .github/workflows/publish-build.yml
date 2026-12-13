@@ -124,7 +124,7 @@ jobs:
             echo "::error::awful-verify produced no fingerprint (exit $code)"
             exit 1
           fi
-          node -e '
+          node <<'NODE'
             const fs = require("fs");
             const fp = JSON.parse(fs.readFileSync("/tmp/fingerprint.json", "utf8"));
             if (!fp.claim) throw new Error("the image served no build declaration");
@@ -161,7 +161,7 @@ jobs:
             fs.mkdirSync("/tmp/record", { recursive: true });
             fs.writeFileSync(`/tmp/record/${record.commit}.json`, JSON.stringify(record, null, 2));
             console.log(`${record.commit} -> ${record.digest} (${fp.files.length} files)`);
-          '
+          NODE
 
       - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
         with:
