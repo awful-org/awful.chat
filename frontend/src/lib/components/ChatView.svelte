@@ -4333,7 +4333,7 @@
         e.preventDefault();
         submit();
       }}
-      class="flex gap-2"
+      class="flex items-center gap-2"
     >
       <input
         bind:this={fileInputEl}
@@ -4385,10 +4385,13 @@
             }}
           />
         {/key}
+        <!-- Above the box, like the command hint: inside this row a line of
+             text became a column of its own beside the textarea and pushed
+             the buttons over it. Right-aligned, clear of the command hint. -->
         {#if sendError}
-          <p role="alert" class="mb-1 rounded border border-destructive/30 bg-background px-2 py-1 text-xs text-destructive">{sendError}</p>
+          <p role="alert" class="absolute bottom-full right-0 z-10 mb-1 max-w-full rounded border border-destructive/30 bg-popover px-2 py-1 text-xs text-destructive">{sendError}</p>
         {:else if serialize(draft, draftMentionMap, draftOptions).length > MAX_CHAT_CONTENT_LENGTH}
-          <p role="status" class="px-2 py-1 text-xs text-muted-foreground">This long message will be sent as message.txt.</p>
+          <p role="status" class="absolute bottom-full right-0 z-10 mb-1 max-w-full rounded border border-border bg-popover px-2 py-1 text-xs text-muted-foreground">This long message will be sent as message.txt</p>
         {/if}
         {#if commandHint}
           <p class="absolute bottom-full left-0 mb-1 rounded bg-popover border border-border px-2 py-1 font-mono text-xs text-muted-foreground">

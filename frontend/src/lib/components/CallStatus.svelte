@@ -216,10 +216,10 @@
       aria-label={away ? `Back to call in ${callRoomName}` : undefined}
       onclick={away ? requestReturnToCall : undefined}
       class={cn(
-        "flex items-center justify-between px-3 py-2 rounded-lg border text-sm mb-2",
+        "mx-2 mb-2 flex items-center justify-between px-3 py-2 rounded-lg border text-sm",
         config.bg,
         config.border,
-        away && "w-full text-left cursor-pointer hover:brightness-125"
+        away && "text-left cursor-pointer hover:brightness-125"
       )}
     >
       <div class="flex items-center gap-2 min-w-0">

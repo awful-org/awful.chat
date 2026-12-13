@@ -64,7 +64,51 @@
   --sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
+/* Liberation Mono, the monospace most Linux browsers fall back to, puts a
+   capital's middle 0.063em above the middle of its line box (ascent 0.8325,
+   descent 0.3003, cap 0.6587). Every label centered beside an icon, in a
+   button or a chip, sat about a pixel high. Same face, same total height,
+   ascent and descent moved so the capital is centered: ascent - descent = cap.
+   It takes Liberation Mono's place in the stack, so a machine that has an
+   earlier font keeps it, and one without Liberation Mono never sees this. */
+@font-face {
+  font-family: "Awful Mono";
+  src: local("Liberation Mono"), local("LiberationMono");
+  font-style: normal;
+  font-weight: 100 500;
+  ascent-override: 89.58%;
+  descent-override: 23.7%;
+}
+
+@font-face {
+  font-family: "Awful Mono";
+  src: local("Liberation Mono Bold"), local("LiberationMono-Bold");
+  font-style: normal;
+  font-weight: 600 900;
+  ascent-override: 89.58%;
+  descent-override: 23.7%;
+}
+
+@font-face {
+  font-family: "Awful Mono";
+  src: local("Liberation Mono Italic"), local("LiberationMono-Italic");
+  font-style: italic;
+  font-weight: 100 500;
+  ascent-override: 89.58%;
+  descent-override: 23.7%;
+}
+
+@font-face {
+  font-family: "Awful Mono";
+  src: local("Liberation Mono Bold Italic"), local("LiberationMono-BoldItalic");
+  font-style: italic;
+  font-weight: 600 900;
+  ascent-override: 89.58%;
+  descent-override: 23.7%;
+}
+
 @theme inline {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Awful Mono", "Liberation Mono", "Courier New", monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

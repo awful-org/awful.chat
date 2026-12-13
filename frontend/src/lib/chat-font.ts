@@ -21,12 +21,14 @@ interface FontStackEntry {
 
 // Order is display order in the settings picker; `mono` first because it is
 // the historical default and must stay a visual no-op for existing users.
+// "Awful Mono" is Liberation Mono with its capitals centred in the line
+// (app.css), in the same place in the stack as the app's own --font-mono.
 export const FONT_STACKS: readonly FontStackEntry[] = [
   {
     id: "mono",
     label: "Monospace",
     stack:
-      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Awful Mono", "Liberation Mono", "Courier New", monospace',
   },
   {
     id: "sans",
