@@ -1032,6 +1032,34 @@ describe("WebTorrentFileTransport", () => {
       t.destroy();
     });
 
+    it("an offer that could not be sent is a wait as well, not a silent deadline", async () => {
+      const t = new WebTorrentFileTransport(() => "me");
+      const sent: unknown[] = [];
+      t.on("signal", (_peer, envelope) => sent.push(envelope));
+      t.onPeerConnect("alice");
+      t.registerSeeder(file, "alice");
+      t.ensureDownload(file);
+      await tick();
+      const key = `${HASH}:alice`;
+      const link = linksOf(t).get(key)!;
+      // Only the offer decides: a candidate lost on the way ends nothing.
+      link.emit("signal", { candidate: {} });
+      t.signalUndelivered("alice", sent.at(-1) as never);
+      expect(link.destroyed).toBe(false);
+
+      link.emit("signal", { type: "offer" });
+      t.signalUndelivered("alice", sent.at(-1) as never);
+      expect(link.destroyed).toBe(true);
+      const internals = t as never as {
+        wtAttempts: Map<string, number>;
+        wtNextTry: Map<string, number>;
+      };
+      expect(internals.wtAttempts.get(key)).toBe(0);
+      expect(internals.wtNextTry.get(key)!).toBeGreaterThan(Date.now() + 5_000);
+      expect(t.getTransfer(HASH)?.status).toBe("downloading");
+      t.destroy();
+    });
+
     it("gives a free slot to the newest download first", async () => {
       const t = new WebTorrentFileTransport(() => "me");
       t.onPeerConnect("alice");

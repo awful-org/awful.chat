@@ -1217,6 +1217,21 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     }
   }
 
+  /**
+   * A signal of ours had nowhere to go: the other side is not in the file's
+   * conversation from here - not yet, right after either end reloaded or
+   * opened it. For our own dial's offer that is heard as "busy": the attempt
+   * handed back and the pair tried again after WT_BUSY_RETRY_MS. The link
+   * used to wait out its whole connect deadline for an answer to an offer
+   * nobody received, and that silence cost an attempt.
+   */
+  signalUndelivered(peerId: string, envelope: FileSignalEnvelope): void {
+    if (envelope.kind !== "file-wt-signal" || !isOffer(envelope.signal)) return;
+    this.handleSignal(peerId, {
+      kind: "file-wt-signal", infoHash: envelope.infoHash, signal: BUSY_SIGNAL, session: envelope.session,
+    });
+  }
+
   private retireSession(key: string, session: string | undefined): void {
     if (session === undefined) return;
     let retired = this.wtRetired.get(key);
