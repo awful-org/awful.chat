@@ -379,7 +379,10 @@ async function routeFileSignal(peerId: string, envelope: FileSignalEnvelope): Pr
   const infoHash = envelope.kind === "file-seeder" ? envelope.file.infoHash : envelope.infoHash;
   const room = await fileRoomForPeer(peerId, infoHash);
   guard();
-  if (!room) return;
+  if (!room) {
+    getFileTransport().signalUndelivered(peerId, envelope);
+    return;
+  }
   const frame = encode({
     type: "__file_signal", payload: envelope,
   } satisfies FileSignalWireMessage);
@@ -389,7 +392,9 @@ async function routeFileSignal(peerId: string, envelope: FileSignalEnvelope): Pr
     const epoch = _fileEpoch;
     const allowed = () => epoch === _fileEpoch && !withheldFiles.has(infoHash);
     if (allowed()) await _transport.sendDirectPiece(peerId, room, frame, allowed);
-  } else _transport.sendRoom(peerId, room, frame);
+  } else if (!(await _transport.sendRoom(peerId, room, frame))) {
+    getFileTransport().signalUndelivered(peerId, envelope);
+  }
 }
 
 /** Incoming v2 requests must arrive on the file's authenticated room channel,

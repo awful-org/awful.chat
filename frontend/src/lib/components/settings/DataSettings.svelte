@@ -452,7 +452,7 @@
       <div class="flex flex-col gap-4 animate-pulse">
         <!-- Stats Grid Skeleton -->
         <div class="grid grid-cols-2 gap-3">
-          {#each [1, 2, 3, 4, 5] as _}
+          {#each [1, 2, 3, 4] as _}
             <div class="bg-muted/50 rounded-lg p-3">
               <div class="flex items-center gap-2 mb-1">
                 <div class="w-3.5 h-3.5 rounded bg-muted/60"></div>

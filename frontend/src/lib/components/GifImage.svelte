@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
+  import { ImageOff, RefreshCw } from "@lucide/svelte";
   import { canLoadMedia } from "$lib/media-prefs.svelte";
   import {
     animatedView,
@@ -43,6 +44,7 @@
     /** Override URL sniffing when the caller already knows (e.g. mime type). */
     animated?: boolean;
     loading?: "lazy" | "eager";
+    mobileMessage?: boolean;
   }
 
   let {
@@ -52,6 +54,7 @@
     animate = true,
     animated = undefined,
     loading,
+    mobileMessage = false,
   }: Props = $props();
 
   // A prop is whatever the parent's expression reads: with `person.avatarUrl`
@@ -70,6 +73,14 @@
   let canvasEl = $state<HTMLCanvasElement>();
   /** The copy, and the src it is a copy of. Its img is null if it did not load. */
   let copy = $state.raw<{ src: string; img: HTMLImageElement | null }>();
+  let attempt = $state(0);
+
+  export function retryFailed(): boolean {
+    if (!mobileMessage || !allowed || view !== "failed") return false;
+    copy = undefined;
+    attempt++;
+    return true;
+  }
 
   function urlLooksAnimated(s: string): boolean {
     if (s.startsWith("data:"))
@@ -121,6 +132,7 @@
 
   $effect(() => {
     if (!allowed || !isAnimated) return;
+    attempt;
     const url = src;
     const img = new Image();
     let cancelled = false;
@@ -222,7 +234,21 @@
   });
 </script>
 
-{#if !allowed}
+{#if mobileMessage && (!allowed || view === "failed" || view === "too-large")}
+  <span class="flex h-32 w-56 max-w-full flex-col items-center justify-center gap-2 rounded-md border border-border bg-muted/50 px-8 text-center text-xs text-muted-foreground">
+    {#if !allowed}
+      <ImageOff class="size-5" />
+      External images are off
+    {:else if view === "too-large"}
+      <ImageOff class="size-5" />
+      GIF too large to display
+    {:else}
+      <RefreshCw class="size-5" />
+      GIF didn’t load
+      <span class="font-medium text-foreground">Tap to retry</span>
+    {/if}
+  </span>
+{:else if !allowed}
   <span class={cls} role="img" aria-label={alt ? `${alt}: external image blocked` : "External image blocked"} title="External media is off. Enable it in App Settings.">◻</span>
 {:else if !isAnimated}
   <!-- Decoded with the frame it first appears in, not some frames after. -->
@@ -239,6 +265,7 @@
   <span
     class={cls}
     style="display:inline-grid;grid-template:100% / 100%"
+    class:gif-pending={mobileMessage && view === "loading"}
     role="img"
     aria-label={alt}
     onmouseenter={animate === "hover" ? () => (hovered = true) : undefined}
@@ -256,3 +283,12 @@
     {/if}
   </span>
 {/if}
+
+<style>
+  .gif-pending {
+    width: 14rem;
+    height: 8rem;
+    background: var(--muted);
+    overflow: hidden;
+  }
+</style>

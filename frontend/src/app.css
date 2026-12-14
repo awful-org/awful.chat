@@ -3,6 +3,19 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Let the whole row accept taps, not just the 4–6px painted track.
+   Bits UI measures its root; native ranges hit-test the input itself. */
+@media (pointer: coarse) {
+  [data-slot="slider"][data-orientation="horizontal"],
+  input[type="range"] {
+    min-height: 44px;
+  }
+
+  [data-slot="slider"][data-orientation="vertical"] {
+    min-width: 44px;
+  }
+}
+
 :root {
   --radius: 0.45rem;
   --background: oklch(1 0 0);

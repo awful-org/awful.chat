@@ -1217,6 +1217,21 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     }
   }
 
+  /**
+   * A signal of ours had nowhere to go: the other side is not in the file's
+   * conversation from here - not yet, right after either end reloaded or
+   * opened it. For our own dial's offer that is heard as "busy": the attempt
+   * handed back and the pair tried again after WT_BUSY_RETRY_MS. The link
+   * used to wait out its whole connect deadline for an answer to an offer
+   * nobody received, and that silence cost an attempt.
+   */
+  signalUndelivered(peerId: string, envelope: FileSignalEnvelope): void {
+    if (envelope.kind !== "file-wt-signal" || !isOffer(envelope.signal)) return;
+    this.handleSignal(peerId, {
+      kind: "file-wt-signal", infoHash: envelope.infoHash, signal: BUSY_SIGNAL, session: envelope.session,
+    });
+  }
+
   private retireSession(key: string, session: string | undefined): void {
     if (session === undefined) return;
     let retired = this.wtRetired.get(key);
@@ -1512,6 +1527,10 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       return;
     }
     torrent.addPeer(peer);
+    // The torrent reads the link from here on, so listening no longer takes
+    // anything from it (see createWTPeer).
+    const key = wtKey(infoHash, (peer as unknown as { id: string }).id);
+    peer.on("data", () => this.wtLastActivity.set(key, Date.now()));
   }
 
   private createWTPeer(
@@ -1581,7 +1600,12 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       peer.destroy();
     }, WT_CONNECT_TIMEOUT_MS);
 
-    peer.on("data", () => this.wtLastActivity.set(key, Date.now()));
+    // No "data" listener here: one starts the stream flowing, and whatever
+    // arrives before the torrent has taken the link (attachToTorrent) is then
+    // read by nobody and gone. That is the other side's BitTorrent handshake:
+    // the torrent's wire then met its next message first, took it for a bad
+    // handshake and closed the link, and the dialler connected, was dropped
+    // and dialled again, over and over. Unread, the bytes wait for the wire.
     peer.on("connect", () => {
       clearTimeout(connectDeadline);
       this.wtLastActivity.set(key, Date.now());

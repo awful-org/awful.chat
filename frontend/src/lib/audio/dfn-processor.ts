@@ -217,6 +217,12 @@ export class DfnProcessor implements MicDenoiser {
     return tx.dest.stream;
   }
 
+  resumeTransport(): void {
+    if (this.tx && this.audioCtx?.state !== "running") {
+      void this.audioCtx?.resume().catch(() => {});
+    }
+  }
+
   releaseTransport(): void {
     this.release(this.tx);
     this.tx = null;

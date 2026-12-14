@@ -351,7 +351,7 @@
           onAvatarClick={() => { avatarPickerRoom = selectedProfileRoom; avatarDialogOpen = true; }}
         />
       {:else if activeTab === "audio"}
-        <AudioSettings />
+        <AudioSettings {isMobile} />
       {:else if activeTab === "app"}
         <AppSettings />
       {:else if activeTab === "session"}
@@ -393,7 +393,7 @@
               onAvatarClick={() => { avatarPickerRoom = selectedProfileRoom; avatarDialogOpen = true; }}
             />
           {:else if activeTab === "audio"}
-            <AudioSettings />
+            <AudioSettings {isMobile} />
           {:else if activeTab === "app"}
             <AppSettings />
           {:else if activeTab === "session"}

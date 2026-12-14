@@ -6,6 +6,7 @@
    * as the rest of a message.
    */
   import { Pause, Play, Volume2, VolumeX } from "@lucide/svelte";
+  import { loadWaveform, waveformPath } from "$lib/audio/waveform";
 
   interface Props {
     src: string;
@@ -22,7 +23,7 @@
   const VOLUME_KEY = "awful:audio-attachment-volume:v1";
   function loadVolume(): number {
     try {
-      const v = Number(localStorage.getItem(VOLUME_KEY));
+      const v = Number(localStorage.getItem(VOLUME_KEY) ?? 1);
       return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
     } catch {
       return 1;
@@ -68,8 +69,38 @@
   }
   let currentTime = $state(0);
   let duration = $state(0);
-  /** While dragging, the slider owns the position, not the timeupdate events. */
-  let scrubbing = $state(false);
+  let track = $state<HTMLSpanElement>();
+  let width = $state(0);
+  let visible = $state(false);
+  let bins = $state.raw<Float32Array>();
+  const path = $derived(bins && waveformPath(bins, width));
+  let drag: { id: number; x: number; y: number; moving: boolean } | null = null;
+
+  $effect(() => {
+    if (!track) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    src;
+    bins = undefined;
+    duration = 0;
+    currentTime = 0;
+    drag = null;
+  });
+
+  $effect(() => {
+    if (!visible || !duration || bins) return;
+    const controller = new AbortController();
+    loadWaveform(src, duration, controller.signal)?.then((result) => {
+      if (!controller.signal.aborted) bins = result;
+    });
+    return () => controller.abort();
+  });
 
   function fmt(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return "--:--";
@@ -91,14 +122,60 @@
   }
 
   function onTime() {
-    if (!el || scrubbing) return;
+    if (!el || drag?.moving) return;
     currentTime = el.currentTime;
     if (!duration && Number.isFinite(el.duration)) duration = el.duration;
   }
 
   function seekTo(value: number) {
-    currentTime = value;
-    if (el) el.currentTime = value;
+    if (!duration || !el) return;
+    currentTime = Math.max(0, Math.min(value, duration));
+    el.currentTime = currentTime;
+  }
+
+  function seekAt(x: number) {
+    const rect = track?.getBoundingClientRect();
+    if (rect?.width) seekTo(duration * (x - rect.left) / rect.width);
+  }
+
+  function startSeek(e: PointerEvent) {
+    if (!duration || !e.isPrimary || e.button !== 0) return;
+    track?.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moving: false };
+  }
+
+  function moveSeek(e: PointerEvent) {
+    if (drag?.id !== e.pointerId) return;
+    // A tap seeks on release, so a vertical chat scroll never jumps the clip.
+    if (!drag.moving) {
+      const dx = Math.abs(e.clientX - drag.x);
+      const dy = Math.abs(e.clientY - drag.y);
+      if (Math.max(dx, dy) < 6) return;
+      if (dy > dx) {
+        drag = null;
+        return;
+      }
+      drag.moving = true;
+    }
+    seekAt(e.clientX);
+  }
+
+  function endSeek(e: PointerEvent) {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    if (e.type === "pointerup") seekAt(e.clientX);
+  }
+
+  function seekKey(e: KeyboardEvent) {
+    switch (e.key) {
+      case "ArrowRight": case "ArrowUp": seekTo(currentTime + 5); break;
+      case "ArrowLeft": case "ArrowDown": seekTo(currentTime - 5); break;
+      case "Home": seekTo(0); break;
+      case "End": seekTo(duration); break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   const progress = $derived(
@@ -107,7 +184,7 @@
 </script>
 
 <div
-  class="flex items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1.5 {className}"
+  class="@container flex min-h-11 items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1.5 {className}"
 >
   <!-- svelte-ignore a11y_media_has_caption -->
   <audio
@@ -138,30 +215,46 @@
     {/if}
   </button>
 
-  <input
-    type="range"
-    min="0"
-    max={duration || 0}
-    step="0.01"
-    value={currentTime}
-    disabled={!duration}
+  <span
+    bind:this={track}
+    bind:clientWidth={width}
+    role="slider"
+    tabindex={duration ? 0 : -1}
+    aria-disabled={!duration}
+    aria-valuemin={0}
+    aria-valuemax={duration}
+    aria-valuenow={currentTime}
+    aria-valuetext={`${fmt(currentTime)} of ${fmt(duration)}`}
     aria-label={`Seek ${label}`}
-    oninput={(e) => seekTo(Number(e.currentTarget.value))}
-    onpointerdown={() => (scrubbing = true)}
-    onpointerup={() => (scrubbing = false)}
-    onkeydown={() => (scrubbing = true)}
-    onkeyup={() => (scrubbing = false)}
-    class="h-1 min-w-16 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary disabled:cursor-default"
-    style={`background: linear-gradient(to right, var(--primary) ${progress}%, var(--muted) ${progress}%)`}
-  />
+    onpointerdown={startSeek}
+    onpointermove={moveSeek}
+    onpointerup={endSeek}
+    onpointercancel={endSeek}
+    onlostpointercapture={endSeek}
+    ontouchstart={(e) => e.stopPropagation()}
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={seekKey}
+    class="-my-1.5 flex h-[42px] min-w-0 flex-1 touch-pan-y cursor-pointer select-none items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+  >
+    {#if path}
+      <svg aria-hidden="true" class="pointer-events-none h-7 w-full" viewBox={`0 -2 ${width} 28`} preserveAspectRatio="none" stroke-width="2.5" stroke-linecap="round">
+        <path d={path} stroke="currentColor" class="text-muted-foreground/70" />
+        <path d={path} stroke="currentColor" class="text-primary" style:clip-path={`inset(0 ${100 - progress}% 0 0)`} />
+      </svg>
+    {:else}
+      <span class="h-1 w-full rounded-full bg-muted">
+        <span class="block h-full rounded-full bg-primary" style:width={`${progress}%`}></span>
+      </span>
+    {/if}
+  </span>
 
   <span class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-    {fmt(currentTime)} / {fmt(duration)}
+    <span class="@max-[13rem]:hidden">{fmt(currentTime)} /&nbsp;</span>{fmt(duration)}
   </span>
 
   <!-- Hovering (or focusing) the mute button reveals the level; the click
        still mutes. focus-within keeps the popover up while dragging. -->
-  <div class="group/vol relative shrink-0">
+  <div class="group/vol relative flex shrink-0 items-center">
     <button
       type="button"
       onclick={toggleMute}
@@ -187,6 +280,8 @@
           step="0.05"
           value={muted ? 0 : volume}
           aria-label={`Volume for ${label}`}
+          ontouchstart={(e) => e.stopPropagation()}
+          onclick={(e) => e.stopPropagation()}
           oninput={(e) => setVolume(Number(e.currentTarget.value))}
           class="h-1 w-20 cursor-pointer accent-primary"
         />

@@ -18,6 +18,7 @@ export interface MicDenoiser {
     micStream: MediaStream
   ): Promise<{ processedStream: MediaStream; cleanup: () => void }>;
   releaseTransport(): void;
+  resumeTransport?(): void;
   disconnectFromTransport(): void;
   reconnectToTransport(): void;
   setInputGain(gain: number): void;
@@ -342,6 +343,12 @@ export class DtlnProcessor implements MicDenoiser {
    * when DTLN is switched off, or when a call ends, so the worklet stops
    * chewing CPU on a dead mic.
    */
+  resumeTransport(): void {
+    if (this.transportDest && this.audioCtx?.state !== "running") {
+      void this.audioCtx?.resume().catch(() => {});
+    }
+  }
+
   releaseTransport(): void {
     this.processingLoad = null;
     this.workletNode?.port.postMessage({ processingGuard: false });
