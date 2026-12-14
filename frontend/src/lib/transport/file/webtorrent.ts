@@ -1512,6 +1512,10 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       return;
     }
     torrent.addPeer(peer);
+    // The torrent reads the link from here on, so listening no longer takes
+    // anything from it (see createWTPeer).
+    const key = wtKey(infoHash, (peer as unknown as { id: string }).id);
+    peer.on("data", () => this.wtLastActivity.set(key, Date.now()));
   }
 
   private createWTPeer(
@@ -1581,7 +1585,12 @@ export class WebTorrentFileTransport implements FileTransferTransport {
       peer.destroy();
     }, WT_CONNECT_TIMEOUT_MS);
 
-    peer.on("data", () => this.wtLastActivity.set(key, Date.now()));
+    // No "data" listener here: one starts the stream flowing, and whatever
+    // arrives before the torrent has taken the link (attachToTorrent) is then
+    // read by nobody and gone. That is the other side's BitTorrent handshake:
+    // the torrent's wire then met its next message first, took it for a bad
+    // handshake and closed the link, and the dialler connected, was dropped
+    // and dialled again, over and over. Unread, the bytes wait for the wire.
     peer.on("connect", () => {
       clearTimeout(connectDeadline);
       this.wtLastActivity.set(key, Date.now());

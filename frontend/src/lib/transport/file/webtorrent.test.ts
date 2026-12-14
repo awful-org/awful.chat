@@ -319,8 +319,13 @@ describe("WebTorrentFileTransport", () => {
       t.ensureDownload(file);
       const peers = (t as never as { wtPeers: Map<string, EventEmitter & { destroyed: boolean; connected: boolean }> }).wtPeers;
       const first = peers.get(`${HASH}:alice`)!;
+      // The client holds the torrent by now, and it takes the link as it
+      // connects: activity is heard from then on.
+      await vi.advanceTimersByTimeAsync(0);
       first.emit("connect"); // clears the pre-connect deadline
       first.connected = true;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(addedPeers).toHaveLength(1);
 
       vi.advanceTimersByTime(89_000);
       reconcile();
@@ -702,6 +707,31 @@ describe("WebTorrentFileTransport", () => {
 
     expect(torrents.has(HASH)).toBe(true);
     expect(addedPeers.map((p) => p.id)).toEqual(["alice"]);
+  });
+
+  it("reads nothing from a link before its torrent has taken it", async () => {
+    // A "data" listener starts a stream flowing. Bytes that arrive before the
+    // torrent pipes the link - the other side's handshake, while a stored
+    // file is still being looked up - were then read by nobody and lost, and
+    // the torrent closed the link it could not make sense of.
+    const t = new WebTorrentFileTransport(() => "me");
+    t.setLocalFileLookup(async () =>
+      new File([new Uint8Array(10)], "cat.png", { type: "image/png" })
+    );
+    t.onPeerConnect("alice");
+    t.handleSignal("alice", {
+      kind: "file-wt-signal",
+      infoHash: HASH,
+      signal: { type: "offer" },
+    } as never);
+    const peer = [...(t as never as { wtPeers: Map<string, EventEmitter> }).wtPeers.values()][0];
+    peer.emit("connect");
+    expect(addedPeers).toEqual([]);
+    expect(peer.listenerCount("data")).toBe(0);
+
+    await tick();
+    expect(addedPeers.map((p) => p.id)).toEqual(["alice"]);
+    expect(peer.listenerCount("data")).toBe(1);
   });
 
   it("redials an unconnected file link with TURN once the credentials land", async () => {
