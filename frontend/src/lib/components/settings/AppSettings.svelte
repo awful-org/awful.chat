@@ -2,7 +2,16 @@
   import { blocks } from "$lib/blocks.svelte";
   import { unblockPerson } from "$lib/transport/dm.svelte";
 import { Label } from "$lib/components/ui/label";
-import { shortcutLabel } from "$lib/platform";
+import { shortcutKeys, shortcutLabel } from "$lib/platform";
+import { onDestroy } from "svelte";
+import {
+  bindKeys,
+  captureResult,
+  keybindCapture,
+  keybinds,
+  setKeybind,
+  type KeybindAction,
+} from "$lib/keybinds.svelte";
 import { Switch } from "$lib/components/ui/switch";
 import {
   notifyState,
@@ -129,7 +138,102 @@ async function loadLocalFonts(): Promise<void> {
   // Brave exposes navigator.brave; the hint below names its setting.
   const isBrave =
     typeof navigator !== "undefined" && "brave" in navigator;
+
+const BIND_ROWS = [
+  {
+    action: "mute",
+    title: "Mute microphone",
+    does: "Press once to mute, again to unmute.",
+  },
+  {
+    action: "deafen",
+    title: "Deafen",
+    does: "Mutes your microphone and what you hear. Press again to undo both.",
+  },
+] as const;
+
+/** One line under a row: why a key was refused, or what a new bind displaced. */
+let bindNotes = $state<{ action: KeybindAction; text: string; bad: boolean } | null>(null);
+// The key that just completed a bind. Its keyup must not click the button
+// that has focus, or Space would start the next capture straight away.
+let boundCode: string | null = null;
+
+function toggleCapture(action: KeybindAction, button: HTMLElement): void {
+  bindNotes = null;
+  boundCode = null;
+  if (keybindCapture.action === action) {
+    keybindCapture.action = null;
+    return;
+  }
+  // Safari does not focus a button on click, and the blur is what cancels.
+  // Focused before the capture starts: moving focus here blurs the other
+  // row's button, and that blur must not cancel this one.
+  button.focus();
+  keybindCapture.action = action;
+}
+
+function cancelCapture(): void {
+  keybindCapture.action = null;
+}
+
+function clearBind(action: KeybindAction): void {
+  bindNotes = null;
+  keybindCapture.action = null;
+  setKeybind(action, null);
+}
+
+function captureKey(e: KeyboardEvent): void {
+  const action = keybindCapture.action;
+  if (!action) return;
+  // Captured at the window: this key is the bind's alone, so Escape does not
+  // also close this dialog and a refused Mod+K does not open the palette.
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  const result = captureResult(e);
+  if (result.kind === "wait") return;
+  if (result.kind === "cancel") {
+    cancelCapture();
+    return;
+  }
+  if (result.kind === "refused") {
+    bindNotes = { action, text: result.reason, bad: true };
+    return;
+  }
+  const displaced = setKeybind(action, result.bind);
+  const lost = BIND_ROWS.find((r) => r.action === displaced);
+  bindNotes = lost
+    ? { action, text: `${lost.title} had this key, so it is not set now.`, bad: false }
+    : null;
+  boundCode = e.code;
+  cancelCapture();
+}
+
+function captureKeyUp(e: KeyboardEvent): void {
+  if (boundCode === null || e.code !== boundCode) return;
+  boundCode = null;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+function capturePointerDown(e: PointerEvent): void {
+  const action = keybindCapture.action;
+  if (!action) return;
+  const target = e.target as Element | null;
+  if (target?.closest?.(`[data-keybind="${action}"]`)) return;
+  cancelCapture();
+}
+
+// Closing Settings (or switching tab) mid-capture must hand the keys back.
+onDestroy(cancelCapture);
 </script>
+
+<svelte:window
+  onkeydowncapture={captureKey}
+  onkeyupcapture={captureKeyUp}
+  onpointerdowncapture={capturePointerDown}
+  onblur={cancelCapture}
+/>
 
 <div class="flex flex-col gap-6">
 <!-- Notifications Section -->
@@ -629,6 +733,87 @@ async function loadLocalFonts(): Promise<void> {
       onCheckedChange={(checked) => setAvatarTint(checked)}
     />
   </div>
+</div>
+
+<!-- Call keys Section -->
+<div
+  class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
+>
+  <div class="flex items-center gap-2">
+    <div class="w-1 h-4 bg-primary rounded-full"></div>
+    <Label
+      class="select-none text-xs font-mono text-muted-foreground uppercase tracking-wider"
+      >Call keys</Label
+    >
+  </div>
+  <span class="text-xs font-mono text-muted-foreground leading-relaxed">
+    Click a key, then press the one you want. These work during a call while
+    the Awful.chat window is focused: a web page cannot see keys pressed in
+    other windows.
+  </span>
+  {#each BIND_ROWS as row (row.action)}
+    {@const bind = keybinds[row.action]}
+    {@const waiting = keybindCapture.action === row.action}
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-col gap-1 min-w-0">
+        <span class="text-xs font-mono">{row.title}</span>
+        <span class="text-xs font-mono text-muted-foreground leading-relaxed">
+          {row.does}
+        </span>
+      </div>
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          data-keybind={row.action}
+          aria-label={waiting
+            ? `${row.title} key: press a key, or Escape to cancel`
+            : bind
+              ? `${row.title} key: ${shortcutLabel(bindKeys(bind))}. Change`
+              : `${row.title} key: not set. Set`}
+          aria-pressed={waiting}
+          onclick={(e) => toggleCapture(row.action, e.currentTarget)}
+          onblur={() => {
+            if (keybindCapture.action === row.action) cancelCapture();
+          }}
+          class="shrink-0 cursor-pointer rounded-md border px-3 py-1.5 text-xs font-mono hover:bg-muted {waiting
+            ? 'border-primary bg-primary/10'
+            : 'border-border'}"
+        >
+          {#if waiting}
+            Press a key…
+          {:else if bind}
+            <span class="inline-flex items-center gap-1">
+              {#each shortcutKeys(bindKeys(bind)) as key, i (i)}<kbd
+                  class="rounded border border-border px-1">{key}</kbd
+                >{/each}
+            </span>
+          {:else}
+            Not set
+          {/if}
+        </button>
+        {#if bind}
+          <button
+            type="button"
+            aria-label="Clear the {row.title} key"
+            onclick={() => clearBind(row.action)}
+            class="shrink-0 cursor-pointer rounded-md border border-border px-3 py-1.5 text-xs font-mono hover:bg-muted"
+          >
+            Clear
+          </button>
+        {/if}
+      </div>
+    </div>
+    {#if bindNotes?.action === row.action}
+      <p
+        role="status"
+        class="text-xs font-mono leading-relaxed {bindNotes.bad
+          ? 'text-destructive'
+          : 'text-muted-foreground'}"
+      >
+        {bindNotes.text}
+      </p>
+    {/if}
+  {/each}
 </div>
 
 <!-- Blocked people: undone here as well as from their profile card. -->
