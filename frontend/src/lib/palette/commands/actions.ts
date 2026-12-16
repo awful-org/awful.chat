@@ -25,6 +25,7 @@ import {
   Video,
 } from "@lucide/svelte";
 import { openSearch } from "$lib/search/ui.svelte";
+import { bindKeys, keybinds } from "$lib/keybinds.svelte";
 import {
   _transport,
   transportState,
@@ -199,6 +200,7 @@ export const actionCommands: CmdSource = () => {
       group: "Call",
       icon: transportState.muted ? MicOff : Mic,
       badge: transportState.muted ? "Muted" : "Live",
+      shortcut: keybinds.mute ? bindKeys(keybinds.mute) : undefined,
       action: { kind: "act", keepOpen: true, perform: () => toggleMute() },
     });
 
@@ -208,6 +210,7 @@ export const actionCommands: CmdSource = () => {
       group: "Call",
       icon: transportState.deafened ? HeadphoneOff : Headphones,
       badge: transportState.deafened ? "On" : "Off",
+      shortcut: keybinds.deafen ? bindKeys(keybinds.deafen) : undefined,
       action: { kind: "act", keepOpen: true, perform: () => toggleDeafen() },
     });
 

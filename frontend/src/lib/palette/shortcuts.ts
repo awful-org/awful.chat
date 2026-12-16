@@ -1,4 +1,5 @@
 import { Keyboard } from "@lucide/svelte";
+import { bindKeys, keybinds } from "$lib/keybinds.svelte";
 import type { Cmd } from "./types";
 
 /**
@@ -24,7 +25,11 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; does: string }> = [
 
 /** Display rows: accepting one keeps the palette open and does nothing. */
 export function shortcutRows(): Cmd[] {
-  return SHORTCUTS.map((s, i) => ({
+  // The call binds are the user's own, so they are listed only once set.
+  const all = [...SHORTCUTS];
+  if (keybinds.mute) all.push({ keys: bindKeys(keybinds.mute), does: "Mute or unmute the microphone in a call" });
+  if (keybinds.deafen) all.push({ keys: bindKeys(keybinds.deafen), does: "Deafen or undeafen in a call" });
+  return all.map((s, i) => ({
     id: `help.shortcut:${i}`,
     title: s.does,
     group: "Keyboard shortcuts",

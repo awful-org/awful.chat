@@ -63,7 +63,8 @@
     deleteChannel,
     reorderChannels,
   } from "$lib/transport/transport.svelte";
-  import { joinCall, leaveCall } from "$lib/transport/call.svelte";
+  import { joinCall, leaveCall, toggleDeafen, toggleMute } from "$lib/transport/call.svelte";
+  import { keybindAction, keybindCapture, keybinds } from "$lib/keybinds.svelte";
   import { currentVoiceChannel, voiceChannelsIn } from "$lib/transport/voice-channels";
   import { roomHasVoiceChannels } from "$lib/transport/voice-channel";
   import type { SidebarView } from "$lib/sidebar-rail";
@@ -1971,6 +1972,19 @@
   onpopstate={handlePopState}
   onhashchange={handleHashChange}
   onkeydown={(e) => {
+    // The call binds from Settings. Before the check below: they need no Ctrl.
+    const bound = keybindAction(e, keybinds, {
+      inCall: transportState.inCall,
+      capturing: keybindCapture.action !== null,
+      target: e.target,
+    });
+    if (bound) {
+      e.preventDefault();
+      if (bound === "mute") toggleMute();
+      else toggleDeafen();
+      return;
+    }
+
     // Cmd on a Mac, Ctrl elsewhere - never both (platform.ts).
     if (!isShortcutModifier(e) || e.altKey) return;
 
