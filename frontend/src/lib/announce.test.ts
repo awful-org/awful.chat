@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageType, type Message } from "./types/message";
+import { dismissCallAlert, incomingCall } from "./incoming-call.svelte";
 
 const notified: Array<{
   title: string;
@@ -91,6 +92,7 @@ describe("announceMessage", () => {
   });
 
   afterEach(() => {
+    dismissCallAlert();
     vi.useRealTimers();
   });
 
@@ -128,6 +130,35 @@ describe("announceMessage", () => {
 
   const callCard = (phase: "start" | "end", id: string, callId = "abcdefgh") =>
     msg({ id, roomCode: "dm-abc", type: MessageType.CallEvent, content: JSON.stringify({ v: 1, callId, phase, at: 1 }) });
+
+  it("offers only live incoming DM calls, respecting mute, mailbox and history", () => {
+    const start = callCard("start", "c1");
+    announceMessage(start, ctx, { live: true, viaMailbox: true });
+    announceMessage({ ...start, id: "history" }, ctx, { live: false });
+    announceMessage({ ...start, id: "mine", senderId: ME }, ctx, { live: true });
+    announceMessage({ ...start, id: "group", roomCode: "room-a" }, ctx, { live: true });
+    setRoomNotifyMode("dm-abc", "muted");
+    announceMessage({ ...start, id: "muted" }, ctx, { live: true });
+    expect(incomingCall.pending).toBeNull();
+    setRoomNotifyMode("dm-abc", "all");
+    announceMessage({ ...start, id: "live" }, ctx, { live: true });
+    expect(incomingCall.pending).toMatchObject({ did: THEM, roomCode: "dm-abc" });
+    announceMessage(callCard("end", "old", "previous"), ctx, { live: true });
+    expect(incomingCall.pending).not.toBeNull();
+    announceMessage(callCard("end", "end"), ctx, { live: true });
+    expect(incomingCall.pending).toBeNull();
+  });
+
+  it("expires unanswered calls and does not ring again for a dismissed duplicate", () => {
+    announceMessage(callCard("start", "c1"), ctx, { live: true });
+    dismissCallAlert();
+    announceMessage(callCard("start", "c1"), ctx, { live: true });
+    expect(incomingCall.pending).toBeNull();
+    announceMessage(callCard("start", "c2", "secondid"), ctx, { live: true });
+    expect(incomingCall.pending).not.toBeNull();
+    vi.advanceTimersByTime(30_000);
+    expect(incomingCall.pending).toBeNull();
+  });
 
   it("pops up a DM call as a message, and stays quiet about its end", () => {
     announceMessage(callCard("start", "c1"), ctx);

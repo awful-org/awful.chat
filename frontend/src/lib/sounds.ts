@@ -198,15 +198,33 @@ import callRingUrl from "/sounds/call-ring.m4a?url";
 
 async function loadRingBuffer(): Promise<AudioBuffer> {
   if (ringBuffer) return ringBuffer;
-  const res = await fetch(callRingUrl);
-  const arrayBuffer = await res.arrayBuffer();
-  ringBuffer = await getCtx().decodeAudioData(arrayBuffer);
+  const ctx = getCtx();
+  try {
+    const res = await fetch(callRingUrl);
+    ringBuffer = await ctx.decodeAudioData(await res.arrayBuffer());
+  } catch {
+    // Some browsers ship without an AAC decoder. A two-note loop uses
+    // the same source and stop controls as the bundled ringtone.
+    ringBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const samples = ringBuffer.getChannelData(0);
+    for (let i = 0; i < ctx.sampleRate * 0.6; i++) {
+      const t = i / ctx.sampleRate;
+      const phase = t % 0.3;
+      const hz = t < 0.3 ? 660 : 880;
+      samples[i] = 0.35 * Math.sin(Math.PI * phase / 0.3) * Math.sin(2 * Math.PI * hz * phase);
+    }
+  }
   return ringBuffer;
 }
 
+let ringGeneration = 0;
+
 export async function startRingtone() {
   stopRingtone();
+  const generation = ringGeneration;
   const buffer = await loadRingBuffer();
+  // The caller may have hung up while the asset was loading.
+  if (generation !== ringGeneration) return;
   const ctx = getCtx();
 
   ringGain = ctx.createGain();
@@ -219,9 +237,11 @@ export async function startRingtone() {
   ringSource.connect(ringGain);
   ringGain.connect(ctx.destination);
   ringSource.start();
+  ringSource.stop(ctx.currentTime + 30);
 }
 
 export function stopRingtone() {
+  ringGeneration++;
   if (ringSource) {
     ringSource.stop();
     ringSource.disconnect();
