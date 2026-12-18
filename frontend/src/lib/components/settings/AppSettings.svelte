@@ -17,6 +17,7 @@ import {
   notifyState,
   setHidePreview,
   setMessageSoundsEnabled,
+  setDmCallAlerts,
   setNotificationsEnabled,
 } from "$lib/notify.svelte";
 import { pushPrefs, setPushEnabled, pushState } from "$lib/push.svelte";
@@ -350,6 +351,19 @@ onDestroy(cancelCapture);
       aria-label="Message sounds"
       checked={notifyState.soundsEnabled}
       onCheckedChange={(checked) => setMessageSoundsEnabled(checked)}
+    />
+  </div>
+  <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-col gap-1">
+      <span class="text-xs font-mono">Incoming DM calls</span>
+      <span class="text-xs font-mono text-muted-foreground leading-relaxed">
+        Ring for direct calls and show an answer dialog when you're outside the DM.
+      </span>
+    </div>
+    <Switch
+      aria-label="Incoming DM calls"
+      checked={notifyState.dmCallAlerts}
+      onCheckedChange={setDmCallAlerts}
     />
   </div>
 </div>

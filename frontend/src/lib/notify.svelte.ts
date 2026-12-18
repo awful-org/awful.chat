@@ -16,6 +16,7 @@ import { shouldPlayMessageSound, shouldShowNotification } from "./notify-rules";
 
 const PREF_KEY = "awful:notifications:v1";
 const SOUND_PREF_KEY = "awful:message-sounds:v1";
+const CALL_PREF_KEY = "awful:dm-call-alerts:v1";
 const HIDE_PREVIEW_KEY = "awful:notify-hide-preview:v1";
 
 export const notifyState = $state({
@@ -26,6 +27,7 @@ export const notifyState = $state({
   supported: false,
   /** Play a sound for incoming messages. On by default; needs no permission. */
   soundsEnabled: true,
+  dmCallAlerts: true,
   /** Keep the message text off the lock screen: who it is from, not what it
    *  says. Off by default - a preview is the point of a notification. */
   hidePreview: false,
@@ -39,11 +41,13 @@ if (typeof window !== "undefined") {
       localStorage.getItem(PREF_KEY) === "1" &&
       notifyState.permission === "granted";
     notifyState.soundsEnabled = localStorage.getItem(SOUND_PREF_KEY) !== "0";
+    notifyState.dmCallAlerts = localStorage.getItem(CALL_PREF_KEY) !== "0";
     notifyState.hidePreview = localStorage.getItem(HIDE_PREVIEW_KEY) === "1";
   } catch {}
 
   // A second tab flipping a switch should be reflected here, not fought.
   window.addEventListener("storage", (e) => {
+    if (e.key === CALL_PREF_KEY) notifyState.dmCallAlerts = e.newValue !== "0";
     if (e.key === SOUND_PREF_KEY) {
       notifyState.soundsEnabled = e.newValue !== "0";
     }
@@ -86,6 +90,13 @@ if (typeof window !== "undefined") {
   } catch {
     // No permissions registry, or no notifications entry in it.
   }
+}
+
+export function setDmCallAlerts(on: boolean): void {
+  notifyState.dmCallAlerts = on;
+  try {
+    localStorage.setItem(CALL_PREF_KEY, on ? "1" : "0");
+  } catch {}
 }
 
 export function setMessageSoundsEnabled(on: boolean): void {
