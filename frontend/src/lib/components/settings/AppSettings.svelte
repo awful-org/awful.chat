@@ -518,6 +518,7 @@ onDestroy(cancelCapture);
 
 <!-- Chat text Section -->
 <div
+  data-setting="chatText" tabindex="-1"
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
@@ -779,6 +780,7 @@ onDestroy(cancelCapture);
         <button
           type="button"
           data-keybind={row.action}
+          data-setting={row.action}
           aria-label={waiting
             ? `${row.title} key: press a key, or Escape to cancel`
             : bind
@@ -832,6 +834,7 @@ onDestroy(cancelCapture);
 
 <!-- Blocked people: undone here as well as from their profile card. -->
 <div
+  data-setting="blocked" tabindex="-1"
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">

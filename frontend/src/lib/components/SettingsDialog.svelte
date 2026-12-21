@@ -112,16 +112,37 @@
   let { open = $bindable(), onClose, onOpenSync }: Props = $props();
 
   let activeTab = $state<SettingsTab>("profile");
+  let panel = $state<HTMLDivElement>();
+  let target = $state<string | null>(null);
 
   // A requested tab (profile card's "Edit profile") wins when the dialog
   // opens; consumed so later opens land on the default again.
   $effect(() => {
     if (open && uiState.settingsTab) {
       activeTab = uiState.settingsTab as SettingsTab;
+      target = uiState.settingsTarget;
+      uiState.settingsTarget = null;
       selectedProfileRoom = uiState.settingsProfileRoom;
       uiState.settingsTab = null;
       uiState.settingsProfileRoom = null;
     }
+  });
+  function handleSettingsFocus(event: Event) {
+    if (target || uiState.settingsTarget) event.preventDefault();
+  }
+
+  // Wait for the requested tab to render inside the dialog or drawer.
+  $effect(() => {
+    if (!open || !panel || !target) return;
+    const container = panel;
+    const selector = `[data-setting="${CSS.escape(target)}"]`;
+    const frame = requestAnimationFrame(() => {
+      const element = container.querySelector<HTMLElement>(selector);
+      target = null;
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ block: element.matches("button") ? "center" : "start" });
+    });
+    return () => cancelAnimationFrame(frame);
   });
   let avatarDialogOpen = $state(false);
   let selectedProfileRoom = $state<string | null>(null);
@@ -341,7 +362,7 @@
     <div class="hidden sm:flex w-36 h-full">
       {@render DesktopSidebar()}
     </div>
-    <div class="min-w-0 min-h-0 flex-1 overflow-y-auto pr-2 pt-4">
+    <div bind:this={panel} class="min-w-0 min-h-0 flex-1 overflow-y-auto pr-2 pt-4">
       {#if activeTab === "profile"}
         <ProfileSettings
           {isMobile}
@@ -375,7 +396,7 @@
 
 {#if isMobile}
   <Drawer bind:open onOpenChange={closeHandler} direction="bottom">
-    <DrawerContent class="bg-card text-card-foreground border-border overflow-hidden" style="height: {visibleHeight * 0.9}px; max-height: {visibleHeight * 0.9}px; bottom: {viewportBottom}px;">
+    <DrawerContent onOpenAutoFocus={handleSettingsFocus} class="bg-card text-card-foreground border-border overflow-hidden" style="height: {visibleHeight * 0.9}px; max-height: {visibleHeight * 0.9}px; bottom: {viewportBottom}px;">
       <DrawerHeader class="shrink-0 px-4 py-2 bg-card">
         <DrawerTitle class="font-mono text-base font-semibold mx-auto"
           >Settings</DrawerTitle
@@ -383,7 +404,7 @@
         {@render TabBar()}
       </DrawerHeader>
       <div class="flex min-h-0 flex-1 flex-col w-full overflow-hidden">
-        <div class="px-4 py-2 space-y-4 overflow-y-auto min-h-0">
+        <div bind:this={panel} class="px-4 py-2 space-y-4 overflow-y-auto min-h-0">
           {#if activeTab === "profile"}
             <ProfileSettings
               {isMobile}
@@ -418,6 +439,7 @@
 {:else}
   <Dialog bind:open onOpenChange={closeHandler}>
     <DialogContent
+      onOpenAutoFocus={handleSettingsFocus}
       showCloseButton={false}
       class="bg-card border-border text-card-foreground font-mono w-full sm:max-w-lg lg:max-w-5xl min-h-0 sm:h-178.75 lg:h-195 flex flex-col overflow-hidden p-0"
       style="max-height: {Math.max(0, visibleHeight - 32)}px; top: {viewportTop + visibleHeight / 2}px;"
