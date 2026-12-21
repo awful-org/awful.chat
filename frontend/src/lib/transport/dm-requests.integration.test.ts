@@ -1003,6 +1003,18 @@ describe("a DM call card", () => {
   const card = (phase: "start" | "end", at = Date.now()) =>
     JSON.stringify({ v: 1, callId: "abcdef123456", phase, at });
 
+  it.each([true, false])("distinguishes a live call batch from its mailbox copy (mailbox: %s)", async (viaMailbox) => {
+    const { who, device, code } = await dmPeer("12D3-friend");
+    await ensureDmRoomForPeer(who.did);
+    const wire = signedWire(who, code, { type: MessageType.CallEvent, content: card("start") });
+    const batch = { type: MessageType.SyncBatch, roomCode: code, messages: [wire],
+      batchIndex: 0, totalBatches: 1, live: true };
+    if (viaMailbox) await deliverMailboxBatch(who.did, encode(batch));
+    else receive(device, batch, code);
+    await vi.waitFor(() => expect(s.announce).toHaveBeenCalledOnce());
+    expect(s.announce.mock.calls[0][2]).toMatchObject({ live: true, viaMailbox });
+  });
+
   it("arrives from the mailbox into its DM, a signed row like any other", async () => {
     const friend = await dmPeer("12D3-friend");
     await ensureDmRoomForPeer(friend.who.did);

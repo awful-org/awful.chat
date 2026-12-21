@@ -516,6 +516,7 @@
 
   <!-- Backup / Restore -->
   <div
+    data-setting="backup" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">

@@ -2297,7 +2297,8 @@ async function _handleSyncBatch(
    * Where this frame sits in its push: for the syncing pill, and for what
    * its rows may claim (sync-inbound.ts).
    */
-  progress?: { batchIndex: number; totalBatches: number; order?: unknown }
+  progress?: { batchIndex: number; totalBatches: number; order?: unknown },
+  viaMailbox = false
 ): Promise<void> {
   if (fromPeerId) _repairBackoff.reset(fromPeerId, roomCode);
   // A repair frame is one batch of a push. A push's frames are handled one at
@@ -2308,7 +2309,7 @@ async function _handleSyncBatch(
     );
     return;
   }
-  await _storeSyncBatch(roomCode, messages, fromPeerId, live, progress, true);
+  await _storeSyncBatch(roomCode, messages, fromPeerId, live, progress, true, viaMailbox);
 }
 
 /**
@@ -2323,7 +2324,8 @@ async function _storeSyncBatch(
   fromPeerId: string | undefined,
   live: boolean,
   progress: { batchIndex: number; totalBatches: number } | undefined,
-  claimRows: boolean
+  claimRows: boolean,
+  viaMailbox = false
 ): Promise<BatchOutcome | null> {
   const guard = captureDmOwnership();
   // Bind incoming history to the room named in the (signed-message-bearing)
@@ -2785,7 +2787,7 @@ async function _storeSyncBatch(
   // No `live` gate here: `unannounced` already encodes the policy, and it is
   // false for every non-mention in a repair batch.
   fullMessages.forEach((m, i) => {
-    if (unannounced[i]) _announceMessage(m);
+    if (unannounced[i]) _announceMessage(m, { live, viaMailbox });
   });
 
   // Storage got everything; the view only takes messages for the room that is
@@ -3826,7 +3828,7 @@ function _noteLiveCallStart(row: { type: string; content: string }): void {
  */
 function _announceMessage(
   msg: Message,
-  opts: { viaMailbox?: boolean } = {}
+  opts: { viaMailbox?: boolean; live?: boolean } = {}
 ): void {
   if (!msg.roomCode.startsWith("dm-")) {
     _announce(msg, opts);
@@ -3860,7 +3862,7 @@ function _inViewChannel(msg: Message): boolean {
   return channel === undefined || messageChannel(msg) === channel;
 }
 
-function _announce(msg: Message, opts: { viaMailbox?: boolean }): void {
+function _announce(msg: Message, opts: { viaMailbox?: boolean; live?: boolean }): void {
   announceMessage(
     msg,
     {
@@ -4055,7 +4057,7 @@ async function _handleChatMessage(
     transportState.dmVersion += 1;
   }
 
-  if (isNewMessage) _announceMessage(msg);
+  if (isNewMessage) _announceMessage(msg, { live: true });
 
   // Match on the open room, not the mode: DM file messages arrive through
   // this path too, and the mode check kept them invisible until reopen. And
@@ -4421,7 +4423,7 @@ export async function deliverMailboxBatch(
   try {
     // Not joined after all: the bound filled up meanwhile.
     if (!_transport.rooms().includes(roomCode)) throw new Error("Conversation not joined");
-    await _handleSyncBatch(roomCode, messages, senderDid, live);
+    await _handleSyncBatch(roomCode, messages, senderDid, live, undefined, true);
   } finally {
     // One made for this batch that kept nothing is undone, however the
     // handler came out of it, and costs nothing (MAX_UNSOLICITED_DMS).
@@ -4799,7 +4801,7 @@ function _handleDmChatAsync(
       // Reactions are filtered inside the funnel, same rule as rooms.
       if (!viaMailbox) _noteLiveCallStart(msg);
       // A mailbox batch collapses into one notification instead of one per DM.
-      _announceMessage(msg, { viaMailbox });
+      _announceMessage(msg, { viaMailbox, live: !viaMailbox });
       // The floating panel is a second place this conversation can be on
       // screen, and it can be showing it while the pane behind shows another
       // room entirely. Keyed on the room code, so this is a no-op otherwise.

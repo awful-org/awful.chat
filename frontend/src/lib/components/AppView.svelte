@@ -23,7 +23,11 @@
   import { Tip } from "$lib/components/ui/tooltip";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
   import { identityStore } from "$lib/identity/identity.svelte";
-  import { setBadge } from "$lib/notify.svelte";
+  import { notifyState, setBadge } from "$lib/notify.svelte";
+  import { dismissCallAlert, incomingCall, type IncomingCall } from "$lib/incoming-call.svelte";
+  import { startRingtone, stopRingtone } from "$lib/sounds";
+  import IncomingCallDialog from "./IncomingCallDialog.svelte";
+  import { Button } from "$lib/components/ui/button/index.js";
   import { clearNotificationsFor } from "$lib/announce";
   import GifImage from "$lib/components/GifImage.svelte";
   import IdentitySetup from "$lib/components/IdentitySetup.svelte";
@@ -63,7 +67,8 @@
     deleteChannel,
     reorderChannels,
   } from "$lib/transport/transport.svelte";
-  import { joinCall, leaveCall } from "$lib/transport/call.svelte";
+  import { joinCall, leaveCall, toggleDeafen, toggleMute } from "$lib/transport/call.svelte";
+  import { keybindAction, keybindCapture, keybinds } from "$lib/keybinds.svelte";
   import { currentVoiceChannel, voiceChannelsIn } from "$lib/transport/voice-channels";
   import { roomHasVoiceChannels } from "$lib/transport/voice-channel";
   import type { SidebarView } from "$lib/sidebar-rail";
@@ -1965,12 +1970,97 @@
       dmUnread = unreadNext;
     })().catch(() => {});
   });
+  const invitation = $derived(incomingCall.pending);
+  const alertAllowed = $derived(
+    invitation && identityStore.isUnlocked && !doorway.closing && notifyState.dmCallAlerts &&
+    !transportState.joiningCall && transportState.callRoomCode !== invitation.roomCode &&
+    !isBlockedDid(invitation.did) && !joinedDmCall(invitation.callId) &&
+    effectiveNotifyMode(invitation.roomCode) !== "muted"
+  );
+  // A signed start alone could be a delayed retry. Require the caller's
+  // membership-checked live presence in this exact DM as well.
+  const ringing = $derived(
+    invitation && alertAllowed && [...transportState.callPeerRooms].some(
+      ([peer, room]) => room === invitation.roomCode && peerIdToDid(peer) === invitation.did
+    ) ? invitation : null
+  );
+  let answering = $state(false);
+  $effect(() => {
+    if (invitation && !alertAllowed) dismissCallAlert();
+  });
+  $effect(() => {
+    const call = ringing;
+    if (!call) return;
+    return () => {
+      // Once present, leaving is a hangup, even without an end card.
+      if (incomingCall.pending === call) dismissCallAlert();
+    };
+  });
+  $effect(() => {
+    if (!ringing || answering || transportState.deafened) return;
+    void startRingtone().catch(() => {});
+    return stopRingtone;
+  });
+
+  async function answerDmCall(call: IncomingCall) {
+    if (answering || ringing !== call) return;
+    answering = true;
+    try {
+      if (activeRoomCode !== call.roomCode) await handleSelectDm(call.did);
+      if (ringing !== call || activeRoomCode !== call.roomCode ||
+          transportState.roomCode !== call.roomCode) return;
+      dismissCallAlert();
+      if (transportState.inCall) leaveCall();
+      await joinCall();
+    } catch (error) {
+      console.warn("[call] answer failed:", error);
+    } finally {
+      answering = false;
+    }
+  }
 </script>
+
+{#if ringing && !answering}
+  {@const call = ringing}
+  {#if activeRoomCode === call.roomCode}
+    <div class="fixed top-4 left-1/2 z-50 flex w-max max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-xl border bg-background p-3 shadow-lg">
+      <span role="status" class="font-mono text-sm">Incoming call</span>
+      <div class="flex gap-2">
+        <Button variant="outline" onclick={dismissCallAlert}>Dismiss</Button>
+        <Button onclick={() => answerDmCall(call)}>
+          {transportState.inCall ? "Leave & answer" : "Answer"}
+        </Button>
+      </div>
+    </div>
+  {:else}
+    <IncomingCallDialog
+      name={dmTitleFor(call.did)}
+      avatarUrl={transportState.peerAvatars.get(call.did) ||
+        dmInbox.get(call.roomCode)?.avatarUrl || dmLatestByPeer.get(call.did)?.avatarUrl}
+      inCall={transportState.inCall}
+      onDismiss={dismissCallAlert}
+      onAnswer={() => answerDmCall(call)}
+    />
+  {/if}
+{/if}
 
 <svelte:window
   onpopstate={handlePopState}
   onhashchange={handleHashChange}
   onkeydown={(e) => {
+    // The call binds from Settings. Before the check below: they need no Ctrl.
+    const bound = keybindAction(e, keybinds, {
+      inCall: transportState.inCall,
+      capturing: keybindCapture.action !== null,
+      target: e.target,
+    });
+    if (bound) {
+      e.preventDefault();
+      if (bound === "mute") toggleMute();
+      else toggleDeafen();
+      return;
+    }
+
     // Cmd on a Mac, Ctrl elsewhere - never both (platform.ts).
     if (!isShortcutModifier(e) || e.altKey) return;
 

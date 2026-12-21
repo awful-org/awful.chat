@@ -10,6 +10,7 @@ import { hashRef } from "./storage-crypto";
 import { ROOM_REF_PREFIX, rememberRoomRef } from "./notify-intents";
 import { isBlockedDid } from "./blocks.svelte";
 import { parseCallCard } from "./call-card";
+import { receiveCallCard } from "./incoming-call.svelte";
 
 /**
  * Telling the user a message arrived: the sound, and the notification when the
@@ -237,6 +238,7 @@ export function announceMessage(
     /** Collected from the offline mailbox, so it arrived as part of a batch
      *  even when the caller hands the messages over one at a time. */
     viaMailbox?: boolean;
+    live?: boolean;
   } = {}
 ): void {
   if (
@@ -289,6 +291,9 @@ export function announceMessage(
     if (msg.type === MessageType.CallEvent) {
       const card = parseCallCard(msg.content);
       if (!card) return;
+      if (isDm && opts.live && !opts.viaMailbox) {
+        receiveCallCard(msg.roomCode, msg.senderId, card);
+      }
       // A call pops up as a message, by its start; its end is not news.
       if (card.phase !== "start") return;
       // One collected from the mailbox started while you were away: it may

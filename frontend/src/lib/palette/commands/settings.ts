@@ -18,6 +18,10 @@ import {
   setCallPip,
   setItalicOwnName,
   setShowPeerNicknameColors,
+  setShowRoomProfileInSidebar,
+  setShareCallStatus,
+  setShowScreenShareBanner,
+  setShowConnectionInfo,
   setSidebarCollapsed,
 } from "$lib/display-prefs.svelte";
 import {
@@ -29,6 +33,7 @@ import {
 } from "$lib/media-prefs.svelte";
 import {
   notifyState,
+  setDmCallAlerts,
   setHidePreview,
   setMessageSoundsEnabled,
   setNotificationsEnabled,
@@ -57,6 +62,7 @@ import {
   type NameEffectModel,
 } from "$lib/name-effect";
 import { openSettings } from "$lib/ui-state.svelte";
+import { bindKeys, keybinds } from "$lib/keybinds.svelte";
 import { getRegistry } from "$lib/plugins/registry";
 import { isPluginEnabled, togglePlugin } from "$lib/plugins/prefs.svelte";
 import type { Cmd } from "../types";
@@ -65,16 +71,32 @@ import type { CmdSource } from "../host";
 /** Settings-dialog tabs, copied verbatim from SettingsDialog.svelte so the
  *  palette's shortcuts stay visually identical to the dialog's own tab bar. */
 const SETTINGS_TABS = [
-  { id: "profile", label: "Profile", icon: User },
+  { id: "profile", label: "Profile", icon: User, keywords: ["avatar", "banner", "bio", "tag", "nickname color"] },
   { id: "audio", label: "Camera & audio", icon: Volume2 },
   { id: "app", label: "App", icon: SlidersHorizontal },
-  { id: "session", label: "Session/Sync", icon: RefreshCw },
-  { id: "data", label: "Data", icon: ChartPie },
+  { id: "session", label: "Session/Sync", icon: RefreshCw, keywords: ["security", "biometrics", "webauthn"] },
+  { id: "data", label: "Data", icon: ChartPie, keywords: ["storage", "disk usage"] },
   { id: "diagnostics", label: "Diagnostics", icon: Activity },
   { id: "plugins", label: "Plugins", icon: Puzzle },
   { id: "quirks", label: "Quirks", icon: Info },
   { id: "oss", label: "OSS", icon: Heart },
   { id: "whatsnew", label: "What's new", icon: Sparkles },
+] as const;
+
+// Open the existing editor for multi-control settings and sensitive choices.
+const SETTINGS_TARGETS = [
+  ["app", "chatText", "Chat font and size", ["text", "family", "installed fonts"]],
+  ["app", "blocked", "Blocked people", ["unblock", "block list"]],
+  ["audio", "camera", "Camera device and picture", ["webcam", "video", "exposure", "zoom"]],
+  ["audio", "gain", "Microphone input gain", ["mic", "volume"]],
+  ["audio", "volume", "Speaker output volume", ["headphones", "sound"]],
+  ["audio", "noise", "Noise suppression engine", ["dtln", "deepfilternet", "strength", "gate threshold"]],
+  ["audio", "shareAudio", "Screen share audio", ["echo prevention", "sharing", "sound"]],
+  ["session", "duration", "Session duration and reset timer", ["remember", "login", "expiry"]],
+  ["session", "duress", "Duress password", ["security"]],
+  ["session", "sync", "Sync devices", ["qr", "scan", "link"]],
+  ["data", "backup", "Backup and restore", ["import", "export"]],
+  ["diagnostics", "diagExits", "Diagnostics storage and upload", ["persist", "reloads", "telemetry"]],
 ] as const;
 
 // Fills are exclusive - they all claim background-clip: text - so only these
@@ -95,6 +117,44 @@ const NAME_FILLS = [
  */
 export const settingsCommands: CmdSource = () => {
   const cmds: Cmd[] = [];
+
+  for (const [key, title, set, keywords] of [
+    ["showRoomProfileInSidebar", "Show room profile in the sidebar", setShowRoomProfileInSidebar, ["avatar"]],
+    ["shareCallStatus", "Show what I'm doing in calls", setShareCallStatus, ["privacy", "activity", "status"]],
+    ["showScreenShareBanner", "Show screen-sharing banner", setShowScreenShareBanner, ["presenting", "share"]],
+    ["showConnectionInfo", "Connection and relay indicators", setShowConnectionInfo, ["debug", "peer", "info"]],
+  ] as const) {
+    cmds.push({
+      id: `settings.toggle:${key}`,
+      title,
+      keywords: ["toggle", "enable", "disable", ...keywords],
+      group: "Settings",
+      badge: displayPrefs[key] ? "On" : "Off",
+      action: { kind: "act", keepOpen: true, perform: () => set(!displayPrefs[key]) },
+    });
+  }
+
+  for (const key of ["mute", "deafen"] as const) {
+    const bind = keybinds[key];
+    cmds.push({
+      id: `settings.keybind:${key}`,
+      title: `Configure ${key} shortcut`,
+      keywords: ["call keys", "keyboard", "keybind", "hotkey", key === "mute" ? "microphone" : "headphones"],
+      group: "Settings",
+      shortcut: bind ? bindKeys(bind) : undefined,
+      action: { kind: "act", perform: () => openSettings("app", null, key) },
+    });
+  }
+
+  for (const [tab, target, title, keywords] of SETTINGS_TARGETS) {
+    cmds.push({
+      id: `settings.section:${target}`,
+      title,
+      keywords: ["settings", "configure", ...keywords],
+      group: "Settings",
+      action: { kind: "act", perform: () => openSettings(tab, null, target) },
+    });
+  }
 
   cmds.push({
     id: "settings.toggle:italicOwnName",
@@ -256,6 +316,20 @@ export const settingsCommands: CmdSource = () => {
     },
   });
 
+  cmds.push({
+    id: "settings.toggle:dmCallAlerts",
+    title: "Incoming DM calls: ringtone and dialog",
+    subtitle: "Ring and show an answer prompt for direct calls",
+    keywords: ["toggle", "enable", "disable", "ringtone", "notifications", "alerts", "mute"],
+    group: "Settings",
+    badge: notifyState.dmCallAlerts ? "On" : "Off",
+    action: {
+      kind: "act",
+      keepOpen: true,
+      perform: () => setDmCallAlerts(!notifyState.dmCallAlerts),
+    },
+  });
+
   if (notifyState.supported) {
     cmds.push({
       id: "settings.toggle:notifications",
@@ -355,7 +429,7 @@ export const settingsCommands: CmdSource = () => {
       // just "App" means nothing out of context, and typing "settings" found
       // none of these at all.
       title: `Open ${tab.label} settings`,
-      keywords: ["preferences", "options", "configure"],
+      keywords: ["preferences", "options", "configure", ...("keywords" in tab ? tab.keywords : [])],
       group: "Settings",
       icon: tab.icon,
       action: { kind: "act", perform: () => openSettings(tab.id) },

@@ -509,6 +509,7 @@
 <div class="flex flex-col gap-6">
   <!-- Camera Section -->
   <div
+    data-setting="camera" tabindex="-1"
     aria-busy={!cameras.loaded}
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
@@ -582,6 +583,7 @@
 
   <!-- Microphone Section -->
   <div
+    data-setting="gain" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
@@ -648,6 +650,7 @@
 
   <!-- Noise Suppression Section -->
   <div
+    data-setting="noise" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center justify-between">
@@ -895,6 +898,7 @@
 
   <!-- Speakers Section -->
   <div
+    data-setting="volume" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
@@ -977,6 +981,7 @@
 
   <!-- Screen Share Audio Section -->
   <div
+    data-setting="shareAudio" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center justify-between">

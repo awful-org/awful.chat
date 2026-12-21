@@ -100,6 +100,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
 <div class="flex flex-col gap-6">
   <!-- Session Section -->
   <div
+    data-setting="duration" tabindex="-1"
     class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
   >
     <div class="flex items-center gap-2">
@@ -259,6 +260,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
 
 <!-- Duress Section -->
 <div
+  data-setting="duress" tabindex="-1"
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">
@@ -327,6 +329,7 @@ let { isMobile = false, onClose, onOpenSync }: Props = $props();
 
 <!-- Sync Section -->
 <div
+  data-setting="sync" tabindex="-1"
   class="flex flex-col gap-4 p-4 bg-muted/30 rounded-lg border border-border/50"
 >
   <div class="flex items-center gap-2">

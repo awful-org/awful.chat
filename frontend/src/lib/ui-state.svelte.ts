@@ -6,6 +6,7 @@
 export const uiState = $state({
   settingsOpenRequested: false,
   settingsTab: null as string | null,
+  settingsTarget: null as string | null,
   /** Room scope requested by an in-room profile card; null means Main. */
   settingsProfileRoom: null as string | null,
   /**
@@ -75,9 +76,11 @@ export function openCameraPicker(): void {
 
 export function openSettings(
   tab: string | null = null,
-  profileRoom: string | null = null
+  profileRoom: string | null = null,
+  target: string | null = null
 ): void {
   uiState.settingsTab = tab;
+  uiState.settingsTarget = target;
   uiState.settingsProfileRoom = profileRoom;
   uiState.settingsOpenRequested = true;
 }
