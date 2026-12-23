@@ -800,7 +800,7 @@
     videoNaturalWidth = 0;
     videoNaturalHeight = 0;
     if (!mediaPrefs.externalMedia || !shouldShowOg || !linkedUrl) return;
-    const previewUrl = remotePreviewUrl(linkedUrl);
+    const previewUrl = remotePreviewUrl(linkedUrl, window.location.origin);
     if (!previewUrl) return;
     ogLoading = true;
     const ctrl = new AbortController();

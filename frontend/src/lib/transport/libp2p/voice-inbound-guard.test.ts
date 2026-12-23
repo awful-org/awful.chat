@@ -45,6 +45,11 @@ describe("isVoiceSignal", () => {
     expect(isVoiceSignal({ type: "answer", sdp: "v=0..." })).toBe(true);
   });
 
+  it("accepts an offer id, and only a string", () => {
+    expect(isVoiceSignal({ type: "answer", sdp: "v=0...", id: "a" })).toBe(true);
+    expect(isVoiceSignal({ type: "answer", sdp: "v=0...", id: 1 })).toBe(false);
+  });
+
   it("accepts a well-formed ice candidate", () => {
     expect(
       isVoiceSignal({ type: "ice", candidate: { candidate: "candidate:1 ..." } })

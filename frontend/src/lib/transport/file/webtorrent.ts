@@ -37,6 +37,8 @@ type TorrentLike = {
   progress: number;
   done: boolean;
   numPeers?: number;
+  /** One per connected peer. `peerInterested`: they still want pieces from us. */
+  wires?: Array<{ peerInterested?: boolean; destroyed?: boolean }>;
   files?: Array<{
     name?: string;
     createReadStream?: () => AsyncIterable<Uint8Array>;
@@ -291,10 +293,12 @@ export class WebTorrentFileTransport implements FileTransferTransport {
    * touches a file should not pay for it at boot, in bundle or in memory.
    */
   private clientP: Promise<WTClient> | null = null;
+  /** clientP's client once loaded, for a question that cannot wait. */
+  private loadedClient: WTClient | null = null;
 
   private client(): Promise<WTClient> {
     if (!this.clientP) {
-      this.clientP = import("webtorrent").then(
+      const loading: Promise<WTClient> = import("webtorrent").then(
         ({ default: WebTorrent }) =>
           new WebTorrent({
             dht: false,
@@ -302,6 +306,13 @@ export class WebTorrentFileTransport implements FileTransferTransport {
             lsd: false,
             utPex: false,
           } as never)
+      );
+      this.clientP = loading;
+      loading.then(
+        (client) => {
+          if (this.clientP === loading) this.loadedClient = client;
+        },
+        () => {} // whoever asked for the client hears about it
       );
     }
     return this.clientP;
@@ -801,6 +812,16 @@ export class WebTorrentFileTransport implements FileTransferTransport {
         else resolve();
       });
     });
+  }
+
+  /**
+   * Whether somebody is fetching this file from here right now. A peer that
+   * has every piece says it wants no more, so a finished one does not count.
+   * Synchronous, because beforeunload has to be answered on the spot.
+   */
+  isBeingDownloaded(infoHash: string): boolean {
+    const torrent = this.loadedClient?.get(infoHash) as unknown as TorrentLike | null;
+    return !!torrent?.wires?.some((wire) => wire.peerInterested && !wire.destroyed);
   }
 
   /** End only this offer's links when /qs tightens delivery permissions.
@@ -1339,6 +1360,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     // A lock/reset must also stop torrents serving ciphertext and free stores.
     const client = this.clientP;
     this.clientP = null;
+    this.loadedClient = null;
     void client?.then(c => c.destroy(() => {}));
     // Their files go with them, under a lease of their own: the next session
     // writes under a new one, so nothing it makes can be caught up in this.
@@ -1385,6 +1407,7 @@ export class WebTorrentFileTransport implements FileTransferTransport {
     this.connectedPeers.clear();
     this.clientP?.then((client) => client.destroy(() => {}));
     this.clientP = null;
+    this.loadedClient = null;
   }
 
   private async seedSingle(

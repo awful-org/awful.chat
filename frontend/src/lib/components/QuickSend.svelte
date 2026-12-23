@@ -29,6 +29,7 @@
     acceptFile,
     declineFile,
     hasPendingHandover,
+    isOfferBeingDownloaded,
     offerFiles,
     quickSend,
     removeOfferedFile,
@@ -57,7 +58,7 @@
   const link = $derived(quickSend.code ? quickSendLink(quickSend.code) : "");
   const shownLink = $derived(link.replace(/^https?:\/\//, ""));
   const alone = $derived(quickSend.peers === 0);
-  /** A transfer still moving is the only thing a tab close would destroy. */
+  /** A download of ours still moving, which closing the tab would destroy. */
   const busy = $derived(
     [...quickSend.transfers.values()].some((t) => t.status === "downloading")
   );
@@ -292,7 +293,7 @@
 
   function leave() {
     // pagehide tears the session down; beforeunload asks first if a
-    // download is still running.
+    // download is still running, in either direction.
     window.location.assign("/");
   }
 
@@ -346,7 +347,7 @@
   ondragleave={onDragLeave}
   ondrop={onDrop}
   onbeforeunload={(e) => {
-    if (!busy) return;
+    if (!busy && !isOfferBeingDownloaded()) return;
     e.preventDefault();
     return "";
   }}

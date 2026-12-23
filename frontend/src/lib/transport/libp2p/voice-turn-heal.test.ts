@@ -76,7 +76,7 @@ describe("a voice link on TURN looks for a direct path", () => {
     await flush();
     expect(pc.createOffer).toHaveBeenCalledTimes(1);
     expect(pc.createOffer).toHaveBeenCalledWith({ iceRestart: true });
-    expect(sent).toEqual([{ type: "offer", sdp: "v=0 restart" }]);
+    expect(sent).toEqual([{ type: "offer", sdp: "v=0 restart", id: expect.any(String) }]);
     // Still on TURN on the next probes: the settled look is not repeated.
     await poll();
     await poll();
@@ -104,6 +104,40 @@ describe("a voice link on TURN looks for a direct path", () => {
     expect(pc.createOffer).toHaveBeenCalledTimes(3);
     expect(remote.healAttempts).toBe(3);
     expect(pc.restartIce).not.toHaveBeenCalled();
+  });
+
+  // Offered by Chromium to Firefox, a restart is refused or leaves Firefox
+  // deaf; offered by Firefox it works, whoever dialled.
+  const FIREFOX = { sdp: "v=0\r\no=mozilla...THIS_IS_SDPARTA-99.0 1 0 IN IP4 0.0.0.0\r\n" };
+  const CHROMIUM = { sdp: "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n" };
+
+  it.each(["aaa", "zzz"])("never offers one from Chromium to Firefox (id %s)", async (id) => {
+    const { internals, remote, pc, stats, poll } = setup(id);
+    Object.assign(pc, { localDescription: CHROMIUM, remoteDescription: FIREFOX });
+    pc.getStats = async () => stats(true);
+    await poll();
+    await vi.advanceTimersByTimeAsync(60_000);
+    (internals.onNetworkChange as () => void)();
+    expect(pc.createOffer).not.toHaveBeenCalled();
+    expect(remote.healAttempts).toBeUndefined();
+  });
+
+  it.each(["aaa", "zzz"])("leaves the settled look to the Firefox end (id %s)", async (id) => {
+    const { pc, stats, poll } = setup(id);
+    Object.assign(pc, { localDescription: FIREFOX, remoteDescription: CHROMIUM });
+    pc.getStats = async () => stats(true);
+    await poll();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(pc.createOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes by id between two Firefoxes", async () => {
+    const { pc, stats, poll } = setup("zzz");
+    Object.assign(pc, { localDescription: FIREFOX, remoteDescription: FIREFOX });
+    pc.getStats = async () => stats(true);
+    await poll();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pc.createOffer).not.toHaveBeenCalled();
   });
 
   it("ignores an answer with no offer of ours outstanding", async () => {
