@@ -208,6 +208,23 @@ interface RemotePeer {
   healTimer?: ReturnType<typeof setTimeout>;
 }
 
+/**
+ * Which end is Firefox, when exactly one is. Every Firefox description names
+ * it in the origin line.
+ *
+ * An ICE restart on a working link has to come from the Firefox end. Offered
+ * by Chromium, and Chromium having answered the first offer, Firefox answers
+ * with the wrong DTLS role; Chromium refuses it ("Failed to set SSL role for
+ * the transport"), which reads as a dead link, and the call was rebuilt every
+ * 22 seconds for as long as it stayed on TURN. The other way round nothing
+ * throws, but Firefox stops receiving audio. Offered by Firefox, both work.
+ */
+function firefoxSide(pc: RTCPeerConnection): "us" | "them" | null {
+  const isFirefox = (d: RTCSessionDescription | null) => /^o=mozilla/m.test(d?.sdp ?? "");
+  const us = isFirefox(pc.localDescription);
+  return us === isFirefox(pc.remoteDescription) ? null : us ? "us" : "them";
+}
+
 export class LibP2PVoice implements VoiceTransport {
   private node: Libp2p<AppServices> | null = null;
   private audioCtx: AudioContext | null = null;
@@ -887,12 +904,13 @@ export class LibP2PVoice implements VoiceTransport {
       });
     }
     // Settled on TURN: one later look for a direct path. Asked by one side
-    // only, the lower id, so the two do not offer at once (glare resolves
-    // it anyway, at the cost of a wasted round).
+    // only, so the two do not offer at once (glare resolves it anyway, at the
+    // cost of a wasted round): Firefox when only one side is (see
+    // firefoxSide), the lower id otherwise.
     if (
       pair?.relayed && remote.pc.connectionState === "connected" && mediaHealthy &&
       remote.healTimer === undefined && !remote.healAttempts &&
-      this.transport.selfId() < remote.peerId
+      (firefoxSide(remote.pc) ?? (this.transport.selfId() < remote.peerId ? "us" : "them")) === "us"
     ) {
       remote.healTimer = setTimeout(() => this.tryDirectPath(remote, "settled"), TURN_HEAL_RETRY_MS);
     }
@@ -938,6 +956,7 @@ export class LibP2PVoice implements VoiceTransport {
   private tryDirectPath(remote: RemotePeer, reason: "network" | "settled"): void {
     if (this.remotePeers.get(remote.peerId) !== remote) return;
     if (!remote.relayed) return;
+    if (firefoxSide(remote.pc) === "them") return;
     if (remote.pc.connectionState !== "connected" || remote.pc.signalingState !== "stable") return;
     if ((remote.healAttempts ?? 0) >= TURN_HEAL_MAX_ATTEMPTS) return;
     remote.healAttempts = (remote.healAttempts ?? 0) + 1;
