@@ -363,6 +363,24 @@ describe("WebTorrentFileTransport", () => {
     expect(livePeers.length).toBe(0);
   });
 
+  it("a file is being downloaded only while a connected peer still wants pieces", async () => {
+    const t = new WebTorrentFileTransport(() => "me");
+    expect(t.isBeingDownloaded(HASH)).toBe(false);
+    await t.seedFiles([new File([new Uint8Array(10)], "cat.png", { type: "image/png" })]);
+    expect(t.isBeingDownloaded(HASH)).toBe(false);
+    const wire = { peerInterested: true, destroyed: false };
+    Object.assign(torrents.get(HASH)!, { wires: [{ peerInterested: false }, wire] });
+    expect(t.isBeingDownloaded(HASH)).toBe(true);
+    wire.destroyed = true;
+    expect(t.isBeingDownloaded(HASH)).toBe(false);
+    wire.destroyed = false;
+    wire.peerInterested = false;
+    expect(t.isBeingDownloaded(HASH)).toBe(false);
+    wire.peerInterested = true;
+    t.destroy();
+    expect(t.isBeingDownloaded(HASH)).toBe(false);
+  });
+
   it("a seed serving block after block has nothing new to tell the app", async () => {
     const t = new WebTorrentFileTransport(() => "me");
     await t.seedFiles([new File([new Uint8Array(10)], "cat.png", { type: "image/png" })]);

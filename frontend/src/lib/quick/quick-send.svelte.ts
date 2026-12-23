@@ -208,6 +208,11 @@ export function hasPendingHandover(): boolean {
   return onceRecipient !== null && !quickSend.closed;
 }
 
+/** Someone is downloading a file this person offered, from this tab. */
+export function isOfferBeingDownloaded(): boolean {
+  return quickSend.offered.some((file) => files?.isBeingDownloaded(file.infoHash));
+}
+
 function mayServe(peer: string, hash: string): boolean {
   if (localFiles.has(hash)) return quickSend.mode !== "once" ||
     (onceRecipient === peer && onceRequests.has(hash));

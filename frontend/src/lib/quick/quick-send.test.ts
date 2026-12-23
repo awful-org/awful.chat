@@ -38,6 +38,7 @@ class FakeFiles extends Events {
   seedStoredFile = vi.fn(async () => true);
   stopSeeding = vi.fn(async (_hash: string) => {});
   disconnectFilePeers = vi.fn();
+  isBeingDownloaded = vi.fn((_hash: string) => false);
   onPeerConnect = vi.fn();
   onPeerDisconnect = vi.fn();
   handleSignal = vi.fn();
@@ -71,6 +72,20 @@ describe("protected quick send", () => {
     expect(f.seedEncryptedFiles).toHaveBeenCalledOnce();
     expect(sent()).toContainEqual({ room: ROOM, msg: offer() });
     expect(await f.lookup?.(HASH)).toBeNull();
+  });
+  it("knows when somebody is downloading a file offered here, and only then", async () => {
+    await start();
+    f.isBeingDownloaded.mockImplementation(hash => hash === HASH);
+    // Theirs, being passed on from here, is not this person's file to guard.
+    t.message(offer());
+    expect(qs.isOfferBeingDownloaded()).toBe(false);
+    await qs.offerFiles([new File(["secret"], "private.txt")]);
+    expect(qs.isOfferBeingDownloaded()).toBe(true);
+    f.isBeingDownloaded.mockReturnValue(false);
+    expect(qs.isOfferBeingDownloaded()).toBe(false);
+    f.isBeingDownloaded.mockReturnValue(true);
+    qs.stopQuickSend();
+    expect(qs.isOfferBeingDownloaded()).toBe(false);
   });
   it("shows selected files while their ciphertext and torrent are prepared", async () => {
     await start(); let finish!: (files: typeof FILE[]) => void;
