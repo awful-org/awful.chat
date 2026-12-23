@@ -76,7 +76,7 @@ describe("a voice link on TURN looks for a direct path", () => {
     await flush();
     expect(pc.createOffer).toHaveBeenCalledTimes(1);
     expect(pc.createOffer).toHaveBeenCalledWith({ iceRestart: true });
-    expect(sent).toEqual([{ type: "offer", sdp: "v=0 restart" }]);
+    expect(sent).toEqual([{ type: "offer", sdp: "v=0 restart", id: expect.any(String) }]);
     // Still on TURN on the next probes: the settled look is not repeated.
     await poll();
     await poll();

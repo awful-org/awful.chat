@@ -133,8 +133,9 @@ const AUDIO_CONSTRAINTS_NO_DTLN: MediaTrackConstraints = {
 let dfnUnsupportedNoticeShown = false;
 
 type VoiceSignal =
-  | { type: "offer"; sdp: string }
-  | { type: "answer"; sdp: string }
+  /** `id` names the offer and its answer repeats it; older clients send none. */
+  | { type: "offer"; sdp: string; id?: string }
+  | { type: "answer"; sdp: string; id?: string }
   | { type: "ice"; candidate: RTCIceCandidateInit };
 
 /**
@@ -144,11 +145,11 @@ type VoiceSignal =
  */
 export function isVoiceSignal(value: unknown): value is VoiceSignal {
   if (!value || typeof value !== "object") return false;
-  const v = value as { type?: unknown; sdp?: unknown; candidate?: unknown };
+  const v = value as { type?: unknown; sdp?: unknown; id?: unknown; candidate?: unknown };
   switch (v.type) {
     case "offer":
     case "answer":
-      return typeof v.sdp === "string";
+      return typeof v.sdp === "string" && (v.id === undefined || typeof v.id === "string");
     case "ice":
       return (
         !!v.candidate &&
@@ -169,6 +170,8 @@ interface RemotePeer {
   gainNode: GainNode | null;
   peerId: string;
   pendingCandidates: RTCIceCandidateInit[];
+  /** The last offer sent on this pc: only its answer belongs here. */
+  offerId?: string;
   /** When this RTCPeerConnection was built; never-connected links age out. */
   createdAt: number;
   /** Whether the pc has reached "connected" at least once. */
@@ -970,7 +973,7 @@ export class LibP2PVoice implements VoiceTransport {
       .createOffer({ iceRestart: true })
       .then((offer) =>
         remote.pc.setLocalDescription(offer).then(() =>
-          this.sendSignal(peerId, { type: "offer", sdp: offer.sdp! })
+          this.sendOffer(remote, offer.sdp!)
         )
       )
       .catch((err) => {
@@ -1597,7 +1600,8 @@ export class LibP2PVoice implements VoiceTransport {
     if (remote.pc.remoteDescription) return;
 
     let sdp: string | undefined;
-    if (remote.pc.signalingState === "have-local-offer") {
+    const resend = remote.pc.signalingState === "have-local-offer";
+    if (resend) {
       // We already offered and the answer never came; re-sending the offer we
       // still hold costs one frame and usually settles it immediately.
       sdp = remote.pc.localDescription?.sdp;
@@ -1610,7 +1614,7 @@ export class LibP2PVoice implements VoiceTransport {
 
     this.debugStats.offersSent++;
     rec(ev("voice.offer.out", { peer: peerId, d: { via: "dial" } }));
-    const ok = await this.sendSignal(peerId, { type: "offer", sdp });
+    const ok = await this.sendOffer(remote, sdp, resend);
     if (!ok) {
       // send() resolving false means the app stream to this peer is provably
       // down right now. Tear the link down so the reconcile tick rebuilds it
@@ -1634,6 +1638,12 @@ export class LibP2PVoice implements VoiceTransport {
   private sendSignal(peerId: string, signal: VoiceSignal): Promise<boolean> {
     return this.sendVoiceFrame(peerId, encode({ type: MessageType.VoiceSignal, signal }))
       .catch(() => false);
+  }
+
+  /** Send an offer under a new id, or again under the one it already has. */
+  private sendOffer(remote: RemotePeer, sdp: string, resend = false): Promise<boolean> {
+    if (!resend || !remote.offerId) remote.offerId = crypto.randomUUID();
+    return this.sendSignal(remote.peerId, { type: "offer", sdp, id: remote.offerId });
   }
 
   private sendVoiceFrame(peerId: string, data: Uint8Array): Promise<boolean> {
@@ -1691,7 +1701,7 @@ export class LibP2PVoice implements VoiceTransport {
           await pc.setLocalDescription(offer);
           this.debugStats.offersSent++;
           rec(ev("voice.offer.out", { peer: peerId, d: { via: "renegotiate" } }));
-          void this.sendSignal(peerId, { type: "offer", sdp: offer.sdp! });
+          void this.sendOffer(remote, offer.sdp!);
         } catch (err) {
           console.warn(`[LibP2PVoice] renegotiation failed for ${peerId}:`, err);
         }
@@ -1753,7 +1763,7 @@ export class LibP2PVoice implements VoiceTransport {
             .then((offer) => {
               rec(ev("voice.offer.out", { peer: peerId, d: { via: "ice-restart" } }));
               return remote.pc.setLocalDescription(offer).then(() =>
-                this.sendSignal(peerId, { type: "offer", sdp: offer.sdp! })
+                this.sendOffer(remote, offer.sdp!)
               );
             })
             .then((sent) => {
@@ -1915,6 +1925,7 @@ export class LibP2PVoice implements VoiceTransport {
         const sent = await this.sendSignal(peerId, {
           type: "answer",
           sdp: answer.sdp!,
+          ...(signal.id !== undefined && { id: signal.id }),
         });
         if (!sent) {
           // The dialer is left holding an unanswered offer and would only
@@ -1929,7 +1940,12 @@ export class LibP2PVoice implements VoiceTransport {
 
       case "answer": {
         this.debugStats.answersIn++;
-        rec(ev("voice.answer.in", { peer: peerId }));
+        // A redial can replace the pc while the answer to its first offer is
+        // still on the way. Taken as the answer to the new offer, it shut the
+        // real one out, and the link failed 11s later.
+        const stale = signal.id !== undefined && signal.id !== remote.offerId;
+        rec(ev("voice.answer.in", { peer: peerId, ...(stale && { d: { stale } }) }));
+        if (stale) return;
         // An answer with no offer of ours outstanding is a stale duplicate.
         // Applying it throws, and a throw here is read as a dead link.
         if (remote.pc.signalingState !== "have-local-offer") return;
