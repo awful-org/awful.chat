@@ -141,7 +141,8 @@
   copies AppView still renders are inert.
 -->
 <ReloadPrompt />
-<InstallPrompt />
+<!-- Not on /qs or /qc: people come to those for one transfer or one call. -->
+<InstallPrompt quiet={currentRoute === "qs" || currentRoute === "qc"} />
 <NotifyPrompt />
 
 {#snippet waiting()}

@@ -8,7 +8,6 @@
 
 <script lang="ts">
   /// <reference path="../../vite-env.d.ts" />
-  import { onMount } from "svelte";
   import { Download, Share } from "@lucide/svelte";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
@@ -18,6 +17,11 @@
     promptInstall,
     snoozeInstall,
   } from "$lib/install-prompt.svelte";
+
+  /** On a page this offer does not belong on: say nothing, and take down
+   *  what is already up. A prop rather than unmounting, because only the
+   *  first instance ever renders (see above). */
+  let { quiet = false }: { quiet?: boolean } = $props();
 
   const primary = !claimed;
   claimed = true;
@@ -29,9 +33,14 @@
    *  top of the page the user is still reading is an ad, not a feature. */
   let waited = $state(false);
   /** Asked once per visit, whatever the answer was. */
-  let answered = $state(false);
+  let asked = $state(false);
 
-  onMount(() => {
+  $effect(() => {
+    if (quiet) {
+      waited = false;
+      open = false;
+      return;
+    }
     const timer = setTimeout(() => (waited = true), 3000);
     return () => clearTimeout(timer);
   });
@@ -40,26 +49,24 @@
   // after the delay above, and the iOS card is only DECIDED on a few seconds
   // in (it means "no prompt ever came"), so a single check at 3s saw neither.
   $effect(() => {
-    if (!primary || !waited || answered) return;
+    if (!primary || quiet || !waited || asked) return;
     if (installState.standalone || installSnoozed()) return;
     if (installState.ready) {
       manual = false;
-      open = true;
+      open = asked = true;
     } else if (installState.manual) {
       // Nothing to click on this platform, so the card explains the two taps.
       manual = true;
-      open = true;
+      open = asked = true;
     }
   });
 
   async function handleInstall() {
-    answered = true;
     await promptInstall();
     open = false;
   }
 
   function handleSkip() {
-    answered = true;
     open = false;
     // Asked and answered: a month before it comes back.
     snoozeInstall();
