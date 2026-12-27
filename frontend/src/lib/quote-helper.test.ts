@@ -100,6 +100,15 @@ describe("quote helper", () => {
     expect(getQuotableText(msg)).toBe("[document.pdf]");
   });
 
+  it("does not quote a spoiler picture's name", () => {
+    const msg = makeMessage({
+      type: MessageType.File,
+      content: "",
+      meta: { files: [{ filename: "SPOILER_the ending.png", mimeType: "image/png", size: 1, infoHash: "abc" }] },
+    });
+    expect(getQuotableText(msg)).toBe("[spoiler]");
+  });
+
   it("returns [file] when file has no filename", () => {
     const msg = makeMessage({
       type: MessageType.File,

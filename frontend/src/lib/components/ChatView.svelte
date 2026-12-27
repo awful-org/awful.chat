@@ -40,6 +40,8 @@
     UserRound,
     UserRoundMinus,
     Trash2,
+    Eye,
+    EyeOff,
     Angry,
     Annoyed,
     Laugh,
@@ -230,6 +232,7 @@
   import type { HostApi } from "$lib/plugins/api";
   import { formatSize, seededRandom } from "$lib/utils";
   import { safeObjectURL, showsAsImage } from "$lib/safe-mime";
+  import { isSpoilerImage, shownFileName, withSpoiler } from "$lib/spoiler-file";
   import { QUOTE_SHOWN_CHARS, getQuotableText } from "$lib/quote-helper";
   import InvitationDialog from "./InvitationDialog.svelte";
   import ArchivedHistory from "./ArchivedHistory.svelte";
@@ -1756,7 +1759,7 @@
    * (drawn once this device holds the bytes) and a message that is just a
    * gif link, the way the chat itself renders one inline.
    */
-  function pinnedImages(msg: Message): { key: string; url: string | null; alt: string; gif: boolean }[] {
+  function pinnedImages(msg: Message): { key: string; url: string | null; alt: string; gif: boolean; spoiler?: boolean }[] {
     if (msg.type === MessageType.File) {
       return (msg.meta?.files ?? [])
         .filter((f) => showsAsImage(f.mimeType))
@@ -1764,8 +1767,9 @@
         .map((f) => ({
           key: f.infoHash,
           url: fileTransfers.get(f.infoHash)?.blobURL ?? null,
-          alt: f.filename,
+          alt: shownFileName(f.filename, f.mimeType),
           gif: f.mimeType === "image/gif",
+          spoiler: isSpoilerImage(f.filename, f.mimeType),
         }));
     }
     const text = (msg.content ?? "").trim();
@@ -1853,8 +1857,10 @@
     loadingMore = false;
   }
 
+  /** The same for a picture marked as a spoiler and not, so marking one keeps
+   *  its tile, its preview and its fingerprint. */
   function fileKey(file: File): string {
-    return `${file.name}:${file.size}:${file.lastModified}`;
+    return `${shownFileName(file.name, file.type)}:${file.size}:${file.lastModified}`;
   }
 
   async function fingerprintFile(file: File): Promise<string> {
@@ -1902,6 +1908,11 @@
     stagedFiles = [...dedup.values()];
     dragOverlayActive = false;
     dragDepth = 0;
+  }
+
+  function toggleStagedSpoiler(target: File) {
+    const marked = withSpoiler(target, !isSpoilerImage(target.name, target.type));
+    stagedFiles = stagedFiles.map((file) => (file === target ? marked : file));
   }
 
   function removeStagedFile(target: File) {
@@ -2992,13 +3003,15 @@
                 <div class="mt-1 flex flex-wrap gap-1">
                   {#each images as img (img.key)}
                     {#if img.url}
-                      <GifImage
-                        src={img.url}
-                        alt={img.alt}
-                        class="size-16 rounded object-cover"
-                        animated={img.gif}
-                        animate="hover"
-                      />
+                      <span class="block size-16 overflow-hidden rounded">
+                        <GifImage
+                          src={img.url}
+                          alt={img.spoiler ? "Spoiler" : img.alt}
+                          class="size-16 rounded object-cover {img.spoiler ? 'blur-xl' : ''}"
+                          animated={img.gif}
+                          animate={img.spoiler ? false : "hover"}
+                        />
+                      </span>
                     {:else}
                       <!-- Not on this device yet; the chat
                            fetches it, the list only shows it. -->
@@ -4094,14 +4107,17 @@
                   <div class="w-full space-y-2">
                     {#each sendingPreviews as p, i (i)}
                       <div class="rounded-md border border-border/70 bg-muted/30 p-2.5">
-                        <p class="truncate text-sm text-foreground">{p.name}</p>
+                        <p class="truncate text-sm text-foreground">{shownFileName(p.name, p.type)}</p>
                         <p class="text-xs text-muted-foreground">{formatSize(p.size)} • sending…</p>
                         {#if p.url && showsAsImage(p.type)}
-                          <img
-                            src={p.url}
-                            alt={p.name}
-                            class="mt-2 max-h-56 max-w-xs rounded-md object-contain"
-                          />
+                          {@const spoiler = isSpoilerImage(p.name, p.type)}
+                          <div class="mt-2 w-fit overflow-hidden rounded-md">
+                            <img
+                              src={p.url}
+                              alt={spoiler ? "Spoiler" : p.name}
+                              class="max-h-56 max-w-xs rounded-md object-contain {spoiler ? 'blur-2xl' : ''}"
+                            />
+                          </div>
                         {:else if p.url && p.type.startsWith("video/")}
                           <!-- svelte-ignore a11y_media_has_caption -->
                           <video
@@ -4259,74 +4275,88 @@
   {/if}
 
   {#if stagedFiles.length > 0}
-    <div
-      class="flex items-start gap-2 border-t border-border bg-muted/30 px-4 py-2"
-    >
-      <!-- pt-2/pr-2 inside the scroll area: the per-file delete badge hangs
-           past the tile's top-right corner, and the overflow container was
-           cropping it. -->
-      <div class="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 pr-2 pt-2">
+    <div class="flex items-start gap-2 border-t border-border bg-muted/30 px-4 py-3">
+      <div class="flex min-w-0 flex-1 gap-3 overflow-x-auto">
         {#each stagedFiles as file (fileKey(file))}
           {@const previewUrl = getStagedPreviewURL(file)}
-          <div
-            class="group relative shrink-0 rounded-md border border-border/70 bg-background/80 p-1.5"
-          >
-            <!-- Always visible: hover-gated made it invisible on touch, and
-                 a file staged by mistake needs an obvious way out (Esc works
-                 but nothing said so). -->
-            <button
-              type="button"
-              class="absolute -right-1.5 -top-1.5 z-10 inline-flex size-5 items-center justify-center rounded-full bg-red-500 text-white shadow-sm hover:bg-red-600"
-              aria-label="Remove file"
-              onclick={() => removeStagedFile(file)}
-            >
-              <Trash2 class="size-3" />
-            </button>
-
-            {#if previewUrl && showsAsImage(file.type)}
-              <img
-                src={previewUrl}
-                alt={file.name}
-                class="h-16 w-16 rounded object-cover"
-              />
-            {:else if previewUrl && file.type.startsWith("video/")}
-              <!-- svelte-ignore a11y_media_has_caption -->
-              <video
-                src={previewUrl}
-                class="h-16 w-16 rounded object-cover"
-                muted
-                playsinline
-              ></video>
-            {:else}
-              <div
-                class="flex h-16 w-28 items-center gap-2 rounded bg-muted px-2"
-              >
-                <FileText class="size-4 shrink-0 text-muted-foreground" />
-                <div class="min-w-0">
-                  <p class="truncate text-xs text-foreground">{file.name}</p>
-                  <p class="text-[10px] text-muted-foreground">
-                    {formatSize(file.size)}
-                  </p>
-                </div>
+          {@const image = !!previewUrl && showsAsImage(file.type)}
+          {@const spoiler = isSpoilerImage(file.name, file.type)}
+          {@const name = shownFileName(file.name, file.type)}
+          <div class="w-32 shrink-0">
+            <div class="relative flex size-32 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
+              {#if image}
+                <img
+                  src={previewUrl}
+                  alt={name}
+                  class="size-full object-cover {spoiler ? 'scale-110 blur-lg' : ''}"
+                />
+              {:else if previewUrl}
+                <!-- svelte-ignore a11y_media_has_caption -->
+                <video src={previewUrl} class="size-full object-cover" muted playsinline></video>
+              {:else}
+                <FileText class="size-8 text-muted-foreground" />
+              {/if}
+              {#if spoiler}
+                <!-- The label the sent message wears (MsgRender). -->
+                <span class="absolute rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white">Spoiler</span>
+              {/if}
+              <!-- Always visible: on touch nothing hovers, and a file staged
+                   by mistake needs an obvious way out. -->
+              <div class="absolute right-1.5 top-1.5 flex overflow-hidden rounded-md border border-border bg-background">
+                {#if image}
+                  <Tip text={spoiler ? "Remove spoiler" : "Mark as spoiler"}>
+                    {#snippet children(props)}
+                      <button
+                        {...props}
+                        type="button"
+                        class="inline-flex size-7 cursor-pointer items-center justify-center hover:bg-muted {spoiler
+                          ? 'text-primary'
+                          : 'text-muted-foreground hover:text-foreground'}"
+                        aria-label="Spoiler"
+                        aria-pressed={spoiler}
+                        onclick={() => toggleStagedSpoiler(file)}
+                      >
+                        {#if spoiler}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
+                      </button>
+                    {/snippet}
+                  </Tip>
+                {/if}
+                <Tip text="Remove">
+                  {#snippet children(props)}
+                    <button
+                      {...props}
+                      type="button"
+                      class="inline-flex size-7 cursor-pointer items-center justify-center text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label="Remove {name}"
+                      onclick={() => removeStagedFile(file)}
+                    >
+                      <Trash2 class="size-4" />
+                    </button>
+                  {/snippet}
+                </Tip>
               </div>
-            {/if}
+            </div>
+            <p class="mt-1.5 truncate text-xs text-foreground" title={name}>{name}</p>
+            <p class="text-[10px] text-muted-foreground">{formatSize(file.size)}</p>
           </div>
         {/each}
       </div>
-      <!-- Same way out the reply banner has: one X clears everything staged. -->
-      <Tip text="Remove attachments (Esc)">
-        {#snippet children(props)}
-          <button
-            {...props}
-            type="button"
-            class="self-center size-6 shrink-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-            onclick={clearStagedFiles}
-            aria-label="Remove all attachments"
-          >
-            <X class="size-4" />
-          </button>
-        {/snippet}
-      </Tip>
+      <!-- One X clears everything; for a single file its own button does. -->
+      {#if stagedFiles.length > 1}
+        <Tip text="Remove all (Esc)">
+          {#snippet children(props)}
+            <button
+              {...props}
+              type="button"
+              class="size-7 shrink-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+              onclick={clearStagedFiles}
+              aria-label="Remove all attachments"
+            >
+              <X class="size-4" />
+            </button>
+          {/snippet}
+        </Tip>
+      {/if}
     </div>
   {/if}
 

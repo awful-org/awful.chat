@@ -1,5 +1,6 @@
 import { MessageType, type Message } from "$lib/types/message";
 import { getManifest } from "$lib/plugins/registry";
+import { isSpoilerImage } from "$lib/spoiler-file";
 
 /**
  * Extract displayable text for a message when it is quoted in a reply.
@@ -43,7 +44,8 @@ export function getQuotableText(msg: Message, limit = 160): string {
   // Content is empty or is a URL. Check message type for appropriate placeholder.
   if (msg.type === MessageType.File && msg.meta?.files?.[0]) {
     // File attachment - use filename if available, else generic placeholder
-    return `[${msg.meta.files[0].filename || "file"}]`;
+    const { filename, mimeType } = msg.meta.files[0];
+    return isSpoilerImage(filename, mimeType) ? "[spoiler]" : `[${filename || "file"}]`;
   }
 
   // Default placeholder for image-only or empty messages (GIF picker sends URL content)

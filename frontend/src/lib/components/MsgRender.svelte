@@ -139,6 +139,7 @@
   } from "$lib/plugins/prefs.svelte";
   import type { PluginComponent } from "$lib/plugins/api";
   import { canOpenAsPage, showsAsImage } from "$lib/safe-mime";
+  import { isSpoilerImage, shownFileName } from "$lib/spoiler-file";
 
   interface Props {
     msg: Message;
@@ -249,6 +250,8 @@
    * bare link and then growing a card underneath it. */
   let ogLoading = $state(false);
   let gifSaved = $state(false);
+  /** Spoiler pictures of this message pressed to be seen, by infoHash. */
+  const shownSpoilers = new SvelteSet<string>();
   /**
    * The open lightbox. An object rather than a bare URL because the download
    * menu needs the filename to save under and the mime type to decide which
@@ -925,7 +928,7 @@
     await putSavedGif({
       id: await savedUploadKey(contentId),
       gifId: contentId,
-      title: file.filename,
+      title: shownFileName(file.filename, file.mimeType),
       url: "",
       previewUrl: "",
       mimeType: file.mimeType,
@@ -1041,10 +1044,11 @@
              read back means "not registered yet", not "nobody has it". -->
         {@const hydrating = !transfer && attachmentHydration.rooms.has(msg.roomCode)}
         {@const withheld = withheldFiles.has(file.infoHash)}
+        {@const name = shownFileName(file.filename, file.mimeType)}
         <div class="relative rounded-md border border-border/70 bg-muted/30 p-2.5">
           <div class="flex justify-between gap-2 {audioUrl ? 'max-w-[372px] items-center' : 'items-start'}">
             <div class="min-w-0">
-              <p class="truncate text-sm text-foreground">{file.filename}</p>
+              <p class="truncate text-sm text-foreground">{name}</p>
               <p class="text-xs text-muted-foreground">
                 {formatSize(file.size)} • {#if hydrating}loading...{:else if withheld}not sharing{:else}{seederCount}
                   seeder{seederCount === 1 ? "" : "s"}{/if}
@@ -1082,7 +1086,7 @@
                 type="button"
                 disabled={sharingBusy.has(file.infoHash)}
                 onclick={() => void toggleSharing(file.infoHash, withheld)}
-                aria-label={withheld ? `Share ${file.filename} again` : `Stop sharing ${file.filename}`}
+                aria-label={withheld ? `Share ${name} again` : `Stop sharing ${name}`}
                 class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-60"
               >
                 {#if withheld}
@@ -1120,6 +1124,7 @@
             <!-- One answer for the message and the viewer it opens: what is
                  animated is measured before either decodes it. -->
             {@const animated = file.mimeType === "image/gif"}
+            {@const covered = isSpoilerImage(file.filename, file.mimeType) && !shownSpoilers.has(file.infoHash)}
             {#if !transfer?.blobURL}
               <!-- The picture's own shape, held open before a single byte of
                    it has arrived. This is what stops the chat jumping as
@@ -1148,7 +1153,7 @@
                   <button
                     type="button"
                     onclick={() => onRequestFileDownload(file, msg.senderId)}
-                    aria-label={`Download ${file.filename}`}
+                    aria-label={`Download ${name}`}
                     class="absolute inset-0 flex cursor-pointer items-center justify-center"
                   >
                     <span
@@ -1160,17 +1165,18 @@
                 </div>
               {/if}
             {:else}
-            <div class="group/gif relative mt-2 inline-block">
+            <div class="group/gif relative mt-2 inline-block {covered ? 'overflow-hidden rounded-md' : ''}">
               <!-- The box lives on the button, not on GifImage: the same
                    style the skeleton wore, so the swap costs no reflow. -->
               <button
                 type="button"
                 class="block"
                 style={box}
+                inert={covered}
                 onclick={() =>
                   openLightbox({
                     url: transfer.blobURL!,
-                    filename: file.filename,
+                    filename: name,
                     mimeType: file.mimeType,
                     size: file.size,
                     animated,
@@ -1178,16 +1184,26 @@
               >
                 <GifImage
                   src={transfer.blobURL}
-                  alt={file.filename}
+                  alt={name}
                   class="{box
                     ? 'h-full w-full'
-                    : 'max-w-xs max-h-56'} rounded-md object-contain"
+                    : 'max-w-xs max-h-56'} rounded-md object-contain {covered ? 'blur-2xl' : ''}"
                   loading="lazy"
                   {animated}
-                  animate={mediaPrefs.gifAutoplay ? true : "hover"}
+                  animate={covered ? false : mediaPrefs.gifAutoplay ? true : "hover"}
                 />
               </button>
-              {#if file.mimeType === "image/gif"}
+              {#if covered}
+                <!-- The first press only uncovers it; the next opens it. -->
+                <button
+                  type="button"
+                  class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/30"
+                  aria-label="Spoiler, press to reveal"
+                  onclick={() => shownSpoilers.add(file.infoHash)}
+                >
+                  <span class="rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white">Spoiler</span>
+                </button>
+              {:else if animated}
                 {@const isFileGifSaved = savedFileGifs.has(file.infoHash)}
                 <button
                   type="button"
