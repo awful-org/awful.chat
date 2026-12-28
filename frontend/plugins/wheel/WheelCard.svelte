@@ -52,8 +52,13 @@
     }
     animating = true;
     rotation = target;
-    setTimeout(() => (animating = false), SPIN_MS + 100);
   });
+
+  /** Come to rest, or cut short (the card was hidden mid-spin). The slices
+   *  fade on their own transitions, which bubble up here too. */
+  function spinOver(e: TransitionEvent): void {
+    if (e.target === e.currentTarget) animating = false;
+  }
 
   async function handleSpin() {
     if (sending || wheelState.spun) return;
@@ -62,6 +67,7 @@
       await host.sendUpdate(card.id, { action: "spin" });
     } catch (err) {
       console.error("[wheel] failed to send spin:", err);
+      host.showError("The spin was not sent. Try again.");
     } finally {
       sending = false;
     }
@@ -115,6 +121,8 @@
       <svg
         viewBox="0 0 200 200"
         class="size-52"
+        ontransitionend={spinOver}
+        ontransitioncancel={spinOver}
         style={`transform: rotate(${rotation}deg); transition: ${animating ? `transform ${SPIN_MS}ms cubic-bezier(0.12, 0.8, 0.18, 1)` : "none"};`}
       >
         {#each wheelState.options as option, i (i)}

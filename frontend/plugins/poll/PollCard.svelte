@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button";
+  import { Check } from "@lucide/svelte";
   import type { Message } from "$lib/transport/transport.svelte";
   import type { HostApi } from "$lib/plugins/api";
 
@@ -32,86 +32,71 @@
       await host.sendUpdate(card.id, { action: "vote", vote: optionIndex });
     } catch (err) {
       console.error("[poll] failed to vote:", err);
+      host.showError("Your vote was not sent. Try again.");
     } finally {
       voting = false;
     }
   }
 
-  // Calculate vote counts
-  const voteCounts = $derived.by(() => {
-    const counts = new Array(pollState.options.length).fill(0);
-    for (const { vote } of pollState.votes.values()) {
-      counts[vote]++;
-    }
-    return counts;
+  /** Who voted for each option, by name: ballots are open. */
+  const votersOf = $derived.by(() => {
+    const names: string[][] = pollState.options.map(() => []);
+    for (const { vote, name } of pollState.votes.values()) names[vote]?.push(name);
+    return names;
   });
 
   const totalVotes = $derived(pollState.votes.size);
   /** The option I voted for, or null. */
   const myVote = $derived(pollState.votes.get(host.selfDid())?.vote ?? null);
+  // The command splits on the "?", so the card never carries it.
+  const question = $derived(
+    pollState.question && !/[?!.]$/.test(pollState.question) ? `${pollState.question}?` : pollState.question
+  );
 </script>
 
 <!-- w-full: the host frame sets the default card size; the poll fills it. -->
-<div class="flex w-full flex-col gap-4">
-  <div class="font-mono font-semibold text-sm">{pollState.question}</div>
+<div class="flex w-full flex-col gap-2">
+  <div class="break-words text-sm font-semibold">{question}</div>
 
   {#if pollState.options.length === 0}
     <div class="text-xs text-muted-foreground">No options configured</div>
   {:else}
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-1.5">
       {#each pollState.options as option, i (i)}
-        {@const voteCount = voteCounts[i]}
-        {@const percentage = totalVotes > 0 ? (voteCount / totalVotes) * 100 : 0}
-
+        {@const voters = votersOf[i]}
+        {@const percentage = totalVotes > 0 ? (voters.length / totalVotes) * 100 : 0}
         {@const mine = myVote === i}
-        <div class="flex flex-col gap-1">
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-mono {mine ? 'text-primary font-semibold' : ''}">
-              {option}{#if mine}
-                <span class="ml-1" aria-label="Your vote">✓</span>
-              {/if}
-            </span>
-            <span class="text-muted-foreground">
-              {voteCount} {voteCount === 1 ? "vote" : "votes"}
-            </span>
-          </div>
-          <Button
-            variant="outline"
-            class="h-10 relative overflow-hidden {mine
-              ? 'ring-1 ring-primary border-primary/60'
-              : ''}"
-            onclick={() => handleVote(i)}
-            disabled={voting || mine}
+        <button
+          type="button"
+          class="relative flex min-h-9 w-full items-center gap-2 overflow-hidden rounded-md bg-muted/50 px-3 py-1.5 text-left text-xs enabled:cursor-pointer enabled:hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          aria-pressed={mine}
+          onclick={() => handleVote(i)}
+          disabled={voting || mine}
+        >
+          <span
+            class="absolute inset-y-0 left-0 transition-[width] duration-200 motion-reduce:transition-none {mine
+              ? 'bg-primary/25'
+              : 'bg-foreground/10'}"
+            style="width: {percentage}%"
+          ></span>
+          <span class="relative min-w-0 flex-1 break-words {mine ? 'font-semibold text-primary' : ''}">{option}</span>
+          {#if voters.length > 0}
+            <span class="relative max-w-[40%] truncate text-muted-foreground" title={voters.join(", ")}
+              >{voters.join(", ")}</span
+            >
+          {/if}
+          <!-- Always there, so a vote moves no text. -->
+          <span class="relative flex size-3.5 shrink-0 items-center justify-center text-primary">
+            {#if mine}<Check class="size-3.5" aria-label="Your vote" />{/if}
+          </span>
+          <span class="relative w-9 shrink-0 text-right tabular-nums text-muted-foreground"
+            >{Math.round(percentage)}%</span
           >
-            <div
-              class="absolute inset-0 bg-primary/20 transition-all"
-              style="width: {percentage}%"></div>
-            <div class="relative z-10 w-full text-left text-xs">
-              {#if percentage > 0}
-                {Math.round(percentage)}%
-              {:else}
-                Vote
-              {/if}
-            </div>
-          </Button>
-        </div>
+        </button>
       {/each}
     </div>
-
-    {#if totalVotes > 0}
-      <div class="text-xs text-muted-foreground space-y-1 mt-4 pt-4 border-t border-border/50">
-        <div class="font-mono font-semibold mb-2">Voters:</div>
-        <div class="space-y-1">
-          {#each Array.from(pollState.votes.values()) as voter (voter.did)}
-            <div class="flex items-center justify-between">
-              <span class="truncate text-xs">{voter.name}</span>
-              <span class="text-xs text-muted-foreground"
-                >{pollState.options[voter.vote]}</span
-              >
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
+    <div class="text-xs text-muted-foreground">
+      {totalVotes === 0 ? "No votes yet" : `${totalVotes} ${totalVotes === 1 ? "vote" : "votes"}`}
+    </div>
   {/if}
 </div>
