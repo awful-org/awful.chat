@@ -352,12 +352,17 @@ host }`); `localCard` has its own (below):
   watch-together player, a shared board). Click-to-join like screen
   shares: render nothing loud before the user opts in. Content renders
   locally on every client and only card state syncs, so it costs the SFU
-  nothing. Pair it with `callTileActive(cardState)`, a PURE predicate
+  nothing. Pair it with `callTileActive(cardState, people?)`, a predicate
   deciding whether the newest card of your plugin currently occupies a
   tile (one per plugin per room, in every voice channel of it), and
   optionally `callTileViewers(cardState)` returning the display names using it - the host shows them in the same audience chip screen
   shares get. Both must be deterministic: every client evaluates them on
-  the same folded state. Joining a tile also focuses it, like opening a
+  the same folded state. `people` (`inCall`: DIDs; `joined`: this
+  user has the tile open) lets a tile go when its owner did - nobody is left
+  to send an update about it. It is undefined on older hosts.
+  `onCallJoin` and `onCallLeave({ cardId, cardState, host })` run when this
+  user joins the call, or leaves it while your card held a tile there, so an
+  owner can store what became of the card. Closing the page runs neither. Joining a tile also focuses it, like opening a
   stream; set `callTileFocusOnJoin: false` for a tile meant to sit in the
   grid beside the cameras (a scoreboard, a timer). The host renders the tile content inside a
   pointer-events-none layer (clicking the tile focuses it, like any

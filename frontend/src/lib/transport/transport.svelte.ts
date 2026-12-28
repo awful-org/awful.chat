@@ -2806,9 +2806,9 @@ async function _storeSyncBatch(
   return outcome;
 }
 
-const _syncView = createSyncViewBuffer((roomCode, rows) => {
-  _mergeSyncedIntoView(roomCode, rows).catch(() => {});
-});
+const _syncView = createSyncViewBuffer((roomCode, rows) =>
+  _mergeSyncedIntoView(roomCode, rows).catch(() => {})
+);
 
 /**
  * Put synced rows on screen - the ones that belong there.
@@ -2891,10 +2891,10 @@ function _handleSyncComplete(peerId: string, roomCode?: string): void {
 
 function _settleSyncComplete(peerId: string, room: string | null): void {
   if (room) {
-    // Whatever this push parked for the view goes on screen now, and the
-    // pill for it comes down.
-    _syncView.settle(room);
-    noteSyncComplete(room, peerId);
+    // Whatever this push parked for the view goes on screen now. The pill
+    // comes down with it, not before: an empty room said "No messages yet"
+    // in the moment between the two.
+    void _syncView.settle(room).then(() => noteSyncComplete(room, peerId));
   }
   if (room?.startsWith("dm-")) {
     // The DM list rebuilds on DM events, and a history repair's batches are
@@ -3284,6 +3284,7 @@ function _handleCallPresence(
   const roomNext = new Map(transportState.callPeerRooms);
   const channelNext = new Map(transportState.callPeerVoiceChannels);
   const before = _callOf(peerId);
+  const wasInMyCall = isInMyCall(peerId);
 
   if (
     call &&
@@ -3352,6 +3353,9 @@ function _handleCallPresence(
     _transport.dialNow(peerId);
   }
   _syncVoiceRoster();
+  // Back in our call: _leftCallCleanup dropped their camera and share here,
+  // while the SFU session, which has its own connection, may hold them still.
+  if (!wasInMyCall && transportState.inCall && isInMyCall(peerId)) _video.reofferPeer(peerId);
 }
 
 /**

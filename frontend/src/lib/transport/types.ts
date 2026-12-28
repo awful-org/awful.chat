@@ -224,12 +224,16 @@ export interface VideoEvents {
    *  trackAdded for the same peer/source is the recovery signal - there is
    *  no separate "recovered" event. */
   trackStalled: (peerId: string, source: VideoSource) => void;
-  /** Fired when a remote peer starts a screen-share transmission (opt-in: not auto-consumed). */
-  transmissionAvailable: (peerId: string, producerId: string) => void;
+  /** Fired when a remote peer starts a screen-share transmission (opt-in: not auto-consumed).
+   *  `again` when it is no new share, only one the app has to show again. */
+  transmissionAvailable: (peerId: string, producerId: string, again?: boolean) => void;
   /** A watched screen video landed, including after automatic recovery. */
   transmissionRestored: (peerId: string, producerId: string) => void;
   /** Fired when a remote peer's transmission ends (they stopped sharing or left). */
   transmissionEnded: (peerId: string) => void;
+  /** A share went with somebody's lost session: nothing to show or watch now.
+   *  Should it come back, transmissionRestored or transmissionAvailable says so. */
+  transmissionInterrupted: (peerId: string) => void;
   /** Fired when output volume changes (0.0 to 1.0). */
   outputVolumeChanged: (volume: number) => void;
   /** Fired when a full SFU handshake completes - any "unreachable,
@@ -276,7 +280,7 @@ export interface VideoTransport {
   /** Start consuming a pending transmission from a remote peer. */
   watchTransmission(peerId: string, producerId: string): Promise<void>;
   /** Stop consuming the transmission from a remote peer (closes screen consumer). */
-  stopWatchingTransmission(peerId: string): void;
+  stopWatchingTransmission(peerId: string): string | null;
   /** Returns all pending (not yet watched) transmissions: peerId → producerId. */
   getPendingTransmissions(): Map<string, string>;
 

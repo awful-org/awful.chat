@@ -296,6 +296,17 @@ body {
   overscroll-behavior: contain;
 }
 
+/* What a conversation shows when it has no messages to show: held back for a
+   moment, so one that opens at once does not flash it on the way in. */
+.late-in {
+  animation: late-in 150ms ease-out 200ms backwards;
+}
+@keyframes late-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @custom-variant data-open {
   &:where([data-state="open"]),
   &:where([data-open]:not([data-open="false"])) {

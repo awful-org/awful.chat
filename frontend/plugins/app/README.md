@@ -55,6 +55,14 @@ card and the end.
 
 Ending is a stored update, accepted only from the starter. Anyone can leave.
 
+The app goes with its starter. When they leave the call, their client stores
+that they `left`, and the tile stays only for the people who still have it
+open; once nobody does, it is over, and does not return when the starter joins
+again. Closing the page sends nothing, so the tile also needs the starter in
+the call's roster, and their client stores the `left` when they next join.
+Started from
+outside the call, an app appears in it once its starter joins.
+
 One app at a time: the call shows only the newest card's tile, so a new
 `/app` ends the ones its sender started earlier, for real. Someone else's
 cannot be ended by anyone but them; its card says it was replaced by a

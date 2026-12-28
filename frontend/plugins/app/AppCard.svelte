@@ -26,6 +26,8 @@
     return () => clearInterval(tick);
   });
   const using = $derived(presentPlayers(app, now));
+  // Its starter left the call and nobody has it open any more.
+  const over = $derived(app.starterLeft && !using.length);
   let ending = $state(false);
 
   // A newer app in this room took the call's tile (the host shows only the
@@ -81,6 +83,8 @@
       <p class="text-xs text-muted-foreground">Ended.</p>
     {:else if replaced}
       <p class="text-xs text-muted-foreground">Replaced by a newer app.</p>
+    {:else if over}
+      <p class="text-xs text-muted-foreground">Over: the person who started it left the call.</p>
     {:else}
       <p class="text-xs text-muted-foreground">
         {#if using.length}

@@ -66,7 +66,7 @@ vi.mock("./libp2p/voice", () => ({
 }));
 vi.mock("./mediasoup", () => ({
   MediasoupVideo: class {
-    setRoomAdmission() {} setJoinSigner() {} retryDeferredProducers() {} setMediaE2ee() {}
+    setRoomAdmission() {} setJoinSigner() {} retryDeferredProducers() {} reofferPeer() {} setMediaE2ee() {}
     setCallPeerAdmission(fn: (peerId: string) => boolean) { s.producerAdmission = fn; }
   },
 }));

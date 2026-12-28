@@ -4,7 +4,7 @@
  * real reducer. The protocol an app speaks is docs/awful-contract.md.
  */
 import { cleanActivity } from "$lib/plugins/activity-label";
-import type { CardCtx, UpdateCtx } from "$lib/plugins/api";
+import type { CallTilePeople, CardCtx, UpdateCtx } from "$lib/plugins/api";
 
 /** What the starter may pass after the URL (`/app {url} {args}`). */
 export const MAX_ARGS = 256;
@@ -38,6 +38,12 @@ export interface AppState extends AppCardData {
   /** Host-verified: the card's sender, the only one who can end it. */
   starter: string;
   ended: boolean;
+  /**
+   * The starter left the call. The app stays for whoever still has it open,
+   * and is over once nobody does - it does not come back when the starter
+   * joins another call later.
+   */
+  starterLeft: boolean;
   /**
    * Who has the app open, from live (ephemeral) updates only, by DID. Kept
    * with the time this client heard them: ephemerals are never stored or
@@ -146,13 +152,15 @@ export function initialState(cardData: unknown, ctx: CardCtx): AppState {
     starter: ctx.senderDid,
     // A card that cannot be opened never takes a tile.
     ended: !usable,
+    starterLeft: false,
     present: {},
   };
 }
 
 /**
- * Presence rides live updates ("join", "here", "leave"); "end" is stored, so
- * it holds in history, and only the starter's counts.
+ * Presence rides live updates ("join", "here", "leave"); "end" and "left"
+ * (the starter left the call) are stored, so they hold in history, and only
+ * the starter's count.
  */
 export function reduce(state: AppState, update: { data: unknown }, ctx: UpdateCtx): AppState {
   const data = update.data;
@@ -161,6 +169,10 @@ export function reduce(state: AppState, update: { data: unknown }, ctx: UpdateCt
   if (t === "end") {
     if (ctx.ephemeral || ctx.senderDid !== state.starter || state.ended) return state;
     return { ...state, ended: true, present: {} };
+  }
+  if (t === "left") {
+    if (ctx.ephemeral || ctx.senderDid !== state.starter || state.ended || state.starterLeft) return state;
+    return { ...state, starterLeft: true };
   }
   if (!ctx.ephemeral || state.ended) return state;
   if (t === "join" || t === "here") {
@@ -186,6 +198,20 @@ export function presentPlayers(
     .filter(([, p]) => now - p.seenAt < PRESENCE_TTL_MS)
     .sort((a, b) => a[1].seenAt - b[1].seenAt)
     .map(([did, p]) => ({ did, name: p.name, game: p.game }));
+}
+
+/**
+ * Whether the app holds a tile in the call: while its starter is there, and
+ * after that only for the people who still have it open. A starter whose
+ * browser died says nothing, so the call's roster is asked as well.
+ */
+export function tileActive(state: AppState, people?: CallTilePeople): boolean {
+  if (state.ended || !state.url) return false;
+  // A host too old to say who is in the call.
+  if (!people) return true;
+  if (people.joined) return true;
+  if (!state.starterLeft && people.inCall.has(state.starter)) return true;
+  return presentPlayers(state).some((p) => people.inCall.has(p.did));
 }
 
 /** In an app that advertises no game. Never its address: that is in the card. */

@@ -30,7 +30,7 @@ import {
 import { MediasoupVideo } from "./mediasoup";
 
 const video = new MediasoupVideo();
-const stop = vi.spyOn(video, "stopWatchingTransmission").mockImplementation(() => {});
+const stop = vi.spyOn(video, "stopWatchingTransmission").mockImplementation((peerId) => state.watchingTransmissions.get(peerId) ?? null);
 vi.spyOn(video, "watchTransmission").mockImplementation(async () => {});
 initTransmission(video);
 const emit = (video as unknown as { emit: (event: string, ...args: string[]) => void }).emit.bind(video);

@@ -638,6 +638,21 @@ describe("encrypted media", () => {
     expect(transportMock.announce).toHaveBeenCalledWith(expect.objectContaining({ type: "app-warning" }));
   });
 
+  it("shows no share or camera of the old session after that rejoin, and keeps voice", async () => {
+    await joinCall();
+    const audioTrack = {} as MediaStreamTrack;
+    const track = {} as MediaStreamTrack;
+    transportState.participants = new Map([
+      ["bob", { peerId: "bob", audioTrack, videoTrack: track, screenTrack: track, screenAudioTrack: track, videoStalled: false, screenStalled: true }],
+    ]);
+    transportState.pendingTransmissions = new Map([["ada", "p1"]]);
+    transportState.watchingTransmissions = new Map([["bob", "p2"]]);
+    await rejoinCallSfu();
+    expect((transportState.pendingTransmissions as Map<string, unknown>).size).toBe(0);
+    expect((transportState.watchingTransmissions as Map<string, unknown>).size).toBe(0);
+    expect((transportState.participants as Map<string, unknown>).get("bob")).toMatchObject({ audioTrack, videoTrack: null, screenTrack: null, screenStalled: false });
+  });
+
   it("the heartbeat never waits on the worker's counters, and sends a raised one after", async () => {
     vi.useFakeTimers();
     try {

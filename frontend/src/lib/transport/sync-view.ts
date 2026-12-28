@@ -21,7 +21,7 @@ export const SYNC_VIEW_SETTLE_MS = 250;
  */
 export const SYNC_VIEW_MAX_WAIT_MS = 1_000;
 
-export type SyncViewFlush = (roomCode: string, rows: Message[]) => void;
+export type SyncViewFlush = (roomCode: string, rows: Message[]) => void | Promise<void>;
 
 interface Pending {
   rows: Message[];
@@ -34,8 +34,8 @@ export interface SyncViewBuffer {
   clear(): void;
   /** Park rows for the room; a row already parked is not parked twice. */
   add(roomCode: string, rows: Message[]): void;
-  /** Flush the room now - the pusher sent SyncComplete. */
-  settle(roomCode: string): void;
+  /** Flush the room now - the pusher sent SyncComplete. Done once the rows are in the view. */
+  settle(roomCode: string): Promise<void>;
   /** Forget the room's rows without flushing - the user left it. */
   drop(roomCode: string): void;
   /** Rows waiting for the room. */
@@ -50,12 +50,12 @@ export function createSyncViewBuffer(flush: SyncViewFlush): SyncViewBuffer {
     clearTimeout(p.deadline);
   }
 
-  function fire(roomCode: string): void {
+  function fire(roomCode: string): void | Promise<void> {
     const p = pending.get(roomCode);
     if (!p) return;
     clear(p);
     pending.delete(roomCode);
-    if (p.rows.length) flush(roomCode, p.rows);
+    if (p.rows.length) return flush(roomCode, p.rows);
   }
 
   return {
@@ -85,7 +85,7 @@ export function createSyncViewBuffer(flush: SyncViewFlush): SyncViewBuffer {
       if (p.settle) clearTimeout(p.settle);
       p.settle = setTimeout(() => fire(roomCode), SYNC_VIEW_SETTLE_MS);
     },
-    settle: fire,
+    settle: async (roomCode) => fire(roomCode),
     drop(roomCode) {
       const p = pending.get(roomCode);
       if (!p) return;

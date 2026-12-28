@@ -3,7 +3,17 @@ import { manifest } from "./manifest";
 import AppCard from "./AppCard.svelte";
 import AppTile from "./AppTile.svelte";
 import { forget, hasAgreed } from "./consent";
-import { appUrlProblem, initialState, parseAppCommand, playing, presentPlayers, randomToken, reduce, type AppState } from "./logic";
+import { appUrlProblem, initialState, parseAppCommand, playing, presentPlayers, randomToken, reduce, tileActive, type AppState } from "./logic";
+
+/** The apps this page started: its user is still around for them. */
+const startedHere = new Set<string>();
+/** One is being sent: its tile can come up before its id is known here. */
+let starting = false;
+
+function sayLeft(cardId: string, state: AppState, host: HostApi): void {
+  if (host.selfDid() !== state.starter || state.ended || state.starterLeft) return;
+  host.sendUpdate(cardId, { t: "left" }).catch((err) => console.warn("[app] could not say we left:", err));
+}
 
 export default definePlugin<AppState>({
   manifest,
@@ -11,7 +21,14 @@ export default definePlugin<AppState>({
   callTile: AppTile,
   initialState,
   reduce,
-  callTileActive: (s) => !s.ended && !!s.url,
+  callTileActive: tileActive,
+  onCallJoin: ({ cardId, cardState, host }) => {
+    // Closing the page says nothing, so an app from before this visit is
+    // settled here: it stays for whoever still has it open, and otherwise
+    // does not come back because its starter did.
+    if (!starting && !startedHere.has(cardId)) sayLeft(cardId, cardState, host);
+  },
+  onCallLeave: ({ cardId, cardState, host }) => sayLeft(cardId, cardState, host),
   callTileViewers: (s) => presentPlayers(s).map((p) => p.name),
   callTileActivities: (s) =>
     Object.fromEntries(presentPlayers(s).flatMap((p) => (p.game ? [[p.did, playing(p.game)]] : []))),
@@ -49,12 +66,17 @@ export default definePlugin<AppState>({
         );
       }
       const before = await host.cards().catch(() => []);
-      await host.sendCard({
-        url: parsed.url.href,
-        sessionId: randomToken("s_"),
-        salt: randomToken(),
-        args: parsed.args,
-      });
+      starting = true;
+      try {
+        startedHere.add(await host.sendCard({
+          url: parsed.url.href,
+          sessionId: randomToken("s_"),
+          salt: randomToken(),
+          args: parsed.args,
+        }));
+      } finally {
+        starting = false;
+      }
       // One app at a time: the call only shows the newest anyway, so the
       // ones you started end for real instead of lingering as "running".
       // Someone else's can only be ended by them; their card says it was

@@ -43,7 +43,7 @@
 <script lang="ts">
   import { isGifUrl } from "$lib/media-url";
   import { remotePreviewUrl } from "$lib/preview-url";
-  import { bareOgPreview, fetchOgPreview, playableVideo, type OgPreview } from "$lib/og-preview";
+  import { bareOgPreview, fetchOgPreview, knownOgPreview, OG_FRAME_STYLE, ogPictureFit, playableVideo, type OgPreview } from "$lib/og-preview";
   import { LazyTip, Tip } from "$lib/components/ui/tooltip";
   import {
     ChevronDown,
@@ -139,6 +139,7 @@
   } from "$lib/plugins/prefs.svelte";
   import type { PluginComponent } from "$lib/plugins/api";
   import { canOpenAsPage, showsAsImage } from "$lib/safe-mime";
+  import { isSpoilerImage, shownFileName } from "$lib/spoiler-file";
 
   interface Props {
     msg: Message;
@@ -248,7 +249,12 @@
    * until this and the resulting image have finished, rather than showing a
    * bare link and then growing a card underneath it. */
   let ogLoading = $state(false);
+  /** No answer yet, a told-to-wait one included: the card holds the space of
+   * a usual preview until there is one. */
+  let ogPending = $state(false);
   let gifSaved = $state(false);
+  /** Spoiler pictures of this message pressed to be seen, by infoHash. */
+  const shownSpoilers = new SvelteSet<string>();
   /**
    * The open lightbox. An object rather than a bare URL because the download
    * menu needs the filename to save under and the mime type to decide which
@@ -793,6 +799,7 @@
   $effect(() => {
     ogPreview = null;
     ogLoading = false;
+    ogPending = false;
     // The player belongs to the preview: one coming back (external media
     // switched off and on) neither plays by itself nor stays failed.
     videoPlaying = false;
@@ -802,22 +809,30 @@
     if (!mediaPrefs.externalMedia || !shouldShowOg || !linkedUrl) return;
     const previewUrl = remotePreviewUrl(linkedUrl, window.location.origin);
     if (!previewUrl) return;
+    // The card from the start, at the size it will have: one that grew when
+    // its preview came moved every message around it.
+    const known = knownOgPreview(previewUrl);
+    ogPreview = known ?? bareOgPreview(previewUrl);
+    if (known) return;
     ogLoading = true;
+    ogPending = true;
     const ctrl = new AbortController();
     fetchOgPreview(previewUrl, ctrl.signal, () => {
       if (ctrl.signal.aborted) return;
       // A wait of up to a minute is not "loading": the settling cover would
       // sit over the whole conversation for it.
-      if (mediaPrefs.externalMedia) ogPreview = bareOgPreview(previewUrl);
       ogLoading = false;
     })
       .then((json) => {
         if (ctrl.signal.aborted) return;
         if (mediaPrefs.externalMedia) ogPreview = json;
         ogLoading = false;
+        ogPending = false;
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) ogLoading = false;
+        if (ctrl.signal.aborted) return;
+        ogLoading = false;
+        ogPending = false;
       });
     return () => ctrl.abort();
   });
@@ -925,7 +940,7 @@
     await putSavedGif({
       id: await savedUploadKey(contentId),
       gifId: contentId,
-      title: file.filename,
+      title: shownFileName(file.filename, file.mimeType),
       url: "",
       previewUrl: "",
       mimeType: file.mimeType,
@@ -1041,10 +1056,11 @@
              read back means "not registered yet", not "nobody has it". -->
         {@const hydrating = !transfer && attachmentHydration.rooms.has(msg.roomCode)}
         {@const withheld = withheldFiles.has(file.infoHash)}
+        {@const name = shownFileName(file.filename, file.mimeType)}
         <div class="relative rounded-md border border-border/70 bg-muted/30 p-2.5">
           <div class="flex justify-between gap-2 {audioUrl ? 'max-w-[372px] items-center' : 'items-start'}">
             <div class="min-w-0">
-              <p class="truncate text-sm text-foreground">{file.filename}</p>
+              <p class="truncate text-sm text-foreground">{name}</p>
               <p class="text-xs text-muted-foreground">
                 {formatSize(file.size)} • {#if hydrating}loading...{:else if withheld}not sharing{:else}{seederCount}
                   seeder{seederCount === 1 ? "" : "s"}{/if}
@@ -1082,7 +1098,7 @@
                 type="button"
                 disabled={sharingBusy.has(file.infoHash)}
                 onclick={() => void toggleSharing(file.infoHash, withheld)}
-                aria-label={withheld ? `Share ${file.filename} again` : `Stop sharing ${file.filename}`}
+                aria-label={withheld ? `Share ${name} again` : `Stop sharing ${name}`}
                 class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded border border-border bg-card text-muted-foreground hover:text-foreground disabled:cursor-default disabled:opacity-60"
               >
                 {#if withheld}
@@ -1120,6 +1136,7 @@
             <!-- One answer for the message and the viewer it opens: what is
                  animated is measured before either decodes it. -->
             {@const animated = file.mimeType === "image/gif"}
+            {@const covered = isSpoilerImage(file.filename, file.mimeType) && !shownSpoilers.has(file.infoHash)}
             {#if !transfer?.blobURL}
               <!-- The picture's own shape, held open before a single byte of
                    it has arrived. This is what stops the chat jumping as
@@ -1148,7 +1165,7 @@
                   <button
                     type="button"
                     onclick={() => onRequestFileDownload(file, msg.senderId)}
-                    aria-label={`Download ${file.filename}`}
+                    aria-label={`Download ${name}`}
                     class="absolute inset-0 flex cursor-pointer items-center justify-center"
                   >
                     <span
@@ -1160,17 +1177,18 @@
                 </div>
               {/if}
             {:else}
-            <div class="group/gif relative mt-2 inline-block">
+            <div class="group/gif relative mt-2 inline-block align-top {covered ? 'overflow-hidden rounded-md' : ''}">
               <!-- The box lives on the button, not on GifImage: the same
                    style the skeleton wore, so the swap costs no reflow. -->
               <button
                 type="button"
                 class="block"
                 style={box}
+                inert={covered}
                 onclick={() =>
                   openLightbox({
                     url: transfer.blobURL!,
-                    filename: file.filename,
+                    filename: name,
                     mimeType: file.mimeType,
                     size: file.size,
                     animated,
@@ -1178,16 +1196,26 @@
               >
                 <GifImage
                   src={transfer.blobURL}
-                  alt={file.filename}
+                  alt={name}
                   class="{box
                     ? 'h-full w-full'
-                    : 'max-w-xs max-h-56'} rounded-md object-contain"
+                    : 'max-w-xs max-h-56'} rounded-md object-contain {covered ? 'blur-2xl' : ''}"
                   loading="lazy"
                   {animated}
-                  animate={mediaPrefs.gifAutoplay ? true : "hover"}
+                  animate={covered ? false : mediaPrefs.gifAutoplay ? true : "hover"}
                 />
               </button>
-              {#if file.mimeType === "image/gif"}
+              {#if covered}
+                <!-- The first press only uncovers it; the next opens it. -->
+                <button
+                  type="button"
+                  class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/30"
+                  aria-label="Spoiler, press to reveal"
+                  onclick={() => shownSpoilers.add(file.infoHash)}
+                >
+                  <span class="rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white">Spoiler</span>
+                </button>
+              {:else if animated}
                 {@const isFileGifSaved = savedFileGifs.has(file.infoHash)}
                 <button
                   type="button"
@@ -1471,8 +1499,8 @@
           {:else}
             <button
               type="button"
-              class="relative block max-h-96 min-h-32 w-full bg-black group/play"
-              style={videoAspectStyle}
+              class="relative block w-full bg-black group/play"
+              style={OG_FRAME_STYLE}
               onclick={() => (videoPlaying = true)}
               aria-label="Play video"
             >
@@ -1481,7 +1509,7 @@
                   src={ogPreview.image}
                   alt=""
                   referrerpolicy="no-referrer"
-                  class="absolute inset-0 w-full h-full object-cover"
+                  class="absolute inset-0 h-full w-full {ogPictureFit(ogPreview)}"
                 />
               {/if}
               {@render playBadge()}
@@ -1496,6 +1524,7 @@
             target="_blank"
             rel="noopener noreferrer"
             class="group/play relative block w-full overflow-hidden bg-muted/20"
+            style={OG_FRAME_STYLE}
             tabindex={opensVideo ? undefined : -1}
             aria-label={opensVideo ? `Play on ${ogPreview.siteName ?? ogDomain}` : undefined}
           >
@@ -1503,12 +1532,12 @@
               src={ogPreview.image}
               alt={ogPreview.title ?? ""}
               referrerpolicy="no-referrer"
-              width={ogPreview.imageWidth}
-              height={ogPreview.imageHeight}
-              class="w-full max-h-80 object-contain object-center"
+              class="absolute inset-0 h-full w-full {ogPictureFit(ogPreview)}"
             />
             {#if opensVideo}{@render playBadge()}{/if}
           </a>
+        {:else if ogPending}
+          <div class="w-full animate-pulse bg-muted/40" style={OG_FRAME_STYLE} aria-hidden="true"></div>
         {/if}
         <!-- text meta - always a link to the site -->
         <a
@@ -1555,20 +1584,24 @@
             </svg>
             {ogPreview.siteName ?? ogDomain}
           </span>
-          {#if ogPreview.title}
-            <span
-              class="text-[13px] font-semibold leading-snug text-foreground line-clamp-2"
-            >
-              {ogPreview.title}
-            </span>
-          {/if}
-          {#if ogPreview.description}
-            <span
-              class="text-xs leading-snug text-muted-foreground line-clamp-2"
-            >
-              {ogPreview.description}
-            </span>
-          {/if}
+          <!-- Under a picture the words have a set room, three lines, so the
+               card is as tall before they are known as after. -->
+          <span
+            class="flex flex-col gap-0.5 overflow-hidden {ogPending || ogVideo || ogPreview.image
+              ? 'h-[54px]'
+              : ''}"
+          >
+            {#if ogPreview.title}
+              <span class="line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-foreground">
+                {ogPreview.title}
+              </span>
+            {/if}
+            {#if ogPreview.description}
+              <span class="line-clamp-2 shrink-0 text-xs leading-4 text-muted-foreground">
+                {ogPreview.description}
+              </span>
+            {/if}
+          </span>
         </a>
       </div>
     {:else if linkedUrl}

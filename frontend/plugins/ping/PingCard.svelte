@@ -233,7 +233,8 @@
   }
 </script>
 
-<div class="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+<!-- No frame of its own: the host already draws one. -->
+<div class="flex w-full flex-col gap-2">
   <div class="flex items-baseline justify-between gap-2">
     <span class="font-mono text-xs font-semibold">Round trip</span>
     <span class="font-mono text-[10px] text-muted-foreground">

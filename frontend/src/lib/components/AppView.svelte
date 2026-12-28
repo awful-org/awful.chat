@@ -189,6 +189,7 @@
   import { filterCallTiles } from "$lib/call-layout";
   import { pipLayoutVideo, setPipLayout } from "$lib/call-pip-layout";
   import { callTilesState, refreshCallTiles } from "$lib/plugins/call-tiles.svelte";
+  import { callPeople } from "$lib/plugins/call-people";
   import { getManifest } from "$lib/plugins/registry";
   import { onCardStateChange } from "$lib/plugins/state.svelte";
 
@@ -1357,7 +1358,7 @@
   // Keep app discovery live after navigating away and unmounting the stage.
   $effect(() => {
     const room = transportState.inCall ? transportState.callRoomCode : null;
-    refreshCallTiles(room);
+    refreshCallTiles(room, room ? callPeople(room) : undefined);
     if (room) return onCardStateChange(() => refreshCallTiles(room));
   });
 

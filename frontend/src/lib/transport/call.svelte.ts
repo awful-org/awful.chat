@@ -491,8 +491,20 @@ async function _rejoinCallSfu(room: string, voiceChannel: string): Promise<void>
   }
   _video.leave();
   _mediaE2ee.reset();
+  // What came through the old session goes with it, and nothing says so.
+  // Voice is not in there: its links stay up.
+  transportState.participants = new Map(
+    [...transportState.participants].map(([pid, p]) => [
+      pid,
+      { ...p, videoTrack: null, screenTrack: null, screenAudioTrack: null, videoStalled: false, screenStalled: false },
+    ])
+  );
+  transportState.pendingTransmissions = new Map();
+  transportState.transmissionViewers = new Map();
+  transportState.watchingTransmissions = new Map();
   _syncVoiceRoster();
   _sendCallPresence();
+  _sendWatchPresence();
   try {
     await _video.join(room, _transport.selfId(), voiceChannel);
   } catch {
