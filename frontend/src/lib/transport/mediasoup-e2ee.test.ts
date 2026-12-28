@@ -754,7 +754,7 @@ describe("producers held back until receiveReady", () => {
 
     hooks.ready.add("bob/screen");
     video.recheckProducers();
-    expect(available).toHaveBeenCalledWith("bob", "share");
+    expect(available).toHaveBeenCalledWith("bob", "share", false);
   });
 
   it("a share's sound has its own readiness, checked once the SFU says which producer it is", async () => {

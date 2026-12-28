@@ -251,6 +251,8 @@ export function videoEvent(event: string, args: unknown[]): Body | null {
       return ev("sfu.consume", { peer, d: { phase: "available" } });
     case "transmissionEnded":
       return ev("sfu.consume", { peer, d: { phase: "ended" } });
+    case "transmissionInterrupted":
+      return ev("sfu.consume", { peer, d: { phase: "interrupted" } });
     case "transmissionWatched":
       return ev("sfu.consume", { peer, d: { phase: "watched" } });
     case "transmissionWatchEnded":

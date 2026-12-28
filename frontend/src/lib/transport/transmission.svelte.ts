@@ -103,10 +103,11 @@ _video.on("trackRemoved", (peerId, source, kind) => {
     _forgetWatched(peerId);
   });
 
-  _video.on("transmissionAvailable", (peerId, producerId) => {
+  _video.on("transmissionAvailable", (peerId, producerId, again) => {
     // A share appearing is news to everyone in the call - same idea as the
     // join chime. Only on a NEW share, not on producer-id churn.
     if (
+      !again &&
       transportState.inCall &&
       peerId !== _transport.selfId() &&
       !transportState.pendingTransmissions.has(peerId)
@@ -133,6 +134,17 @@ _video.on("trackRemoved", (peerId, source, kind) => {
       // Retract our watch for everyone now - peers who missed the share's
       // end (their producer-closed lost, or they were reconnecting) would
       // otherwise keep us in the viewer list until the next heartbeat.
+      _sendWatchPresence();
+    }
+  });
+
+  // As an end, but not told as one: it may be back in a moment.
+  _video.on("transmissionInterrupted", (peerId) => {
+    const next = new Map(transportState.pendingTransmissions);
+    next.delete(peerId);
+    transportState.pendingTransmissions = next;
+    if (transportState.watchingTransmissions.has(peerId)) {
+      _forgetWatched(peerId);
       _sendWatchPresence();
     }
   });
@@ -280,12 +292,15 @@ export async function watchTransmission(
 export function stopWatchingTransmission(peerId?: string): void {
   const target = peerId ?? latestWatched(transportState.watchingTransmissions);
   if (!target) return;
-  const producerId = transportState.watchingTransmissions.get(target);
-  if (!producerId) return;
-  getVideo().stopWatchingTransmission(target);
-  transportState.pendingTransmissions = new Map(
-    transportState.pendingTransmissions
-  ).set(target, producerId);
+  if (!transportState.watchingTransmissions.has(target)) return;
+  // Back to a tile only while there is a share behind it: a reconnect may
+  // have lost it, and offers it again itself if it is still there.
+  const offered = getVideo().stopWatchingTransmission(target);
+  if (offered !== null) {
+    transportState.pendingTransmissions = new Map(
+      transportState.pendingTransmissions
+    ).set(target, offered);
+  }
   _forgetWatched(target);
   _sendWatchPresence();
 }

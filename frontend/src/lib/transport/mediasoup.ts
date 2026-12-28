@@ -99,6 +99,15 @@ function lostWithSocket(err: unknown): boolean {
   return message === SFU_CLOSED || message === SFU_REBUILT || message.startsWith("SFU not connected");
 }
 
+/**
+ * How long a share cut off by a lost session may take to come back and still
+ * be the same share: opened again for whoever was watching it, and announced
+ * without the "new share" chime. The SFU cannot say whether its sharer is
+ * reconnecting or gone (a reloaded page closes producers the same way), so
+ * this is a limit: the rejoin ladder's longest wait, twice over.
+ */
+const SHARE_RETURN_MS = 60_000;
+
 /** Producer announcements held waiting for a device or a roster entry. */
 const MAX_QUEUED_PRODUCERS = 64;
 
@@ -473,6 +482,9 @@ export class MediasoupVideo implements VideoTransport {
   private pendingScreenProducerIds: Map<string, Set<string>> = new Map();
   // Peers whose transmission the user is actively watching.
   private watchingTransmissionPeers: Set<string> = new Set();
+  // Sharers whose share was cut off by a lost session, theirs or ours, and
+  // until when its return counts as the same share. See SHARE_RETURN_MS.
+  private returningShares: Map<string, number> = new Map();
 
   // ms:new-producer messages that arrived before recvTransport was ready,
   // or before the call roster admitted the peer they name.
@@ -595,15 +607,8 @@ export class MediasoupVideo implements VideoTransport {
     // since it may have been produced before the hooks were ready for it.
     if (this.rejoinP) await this.rejoinP.catch(() => {});
     if (!this.device || !this.sendTransport) return;
-    const republish = this.takePublishedSources(true);
-    for (const r of republish) {
-      try {
-        await this.publishAgain(r);
-      } catch (err) {
-        if (lostWithSocket(err)) continue;
-        this.emit("error", err instanceof Error ? err : new Error(String(err)));
-      }
-    }
+    this.takePublishedSources(true);
+    await this.republishOwed();
   }
 
   /** The hooks, when encryption is in play at all (mode not "off"). */
@@ -815,6 +820,9 @@ export class MediasoupVideo implements VideoTransport {
     this.pendingTransmissions.clear();
     this.pendingScreenProducerIds.clear();
     this.watchingTransmissionPeers.clear();
+    this.returningShares.clear();
+    this.owed.forEach((r) => r.stream.getTracks().forEach((t) => t.stop()));
+    this.owed.clear();
     this.clearParkedCameras();
     // The next call starts with no opinion, until its own screen says.
     this.wantedCameras = null;
@@ -838,10 +846,12 @@ export class MediasoupVideo implements VideoTransport {
         video: cameraCaptureConstraints(isHandheld()),
         audio: false, // audio stays p2p via VoiceTransport
       }));
+    this.owed.delete("camera");
     await this.publish(s, "camera");
   }
 
   stopCamera(): void {
+    this.owed.delete("camera");
     this.stopSource("camera");
   }
 
@@ -849,6 +859,7 @@ export class MediasoupVideo implements VideoTransport {
     stream: MediaStream,
     encoding?: RTCRtpEncodingParameters
   ): Promise<void> {
+    this.owed.delete("screen");
     await this.publish(stream, "screen", encoding);
     // Track lifecycle (including the browser's own "Stop sharing" button,
     // which ends the video track) is owned by the app layer - call.svelte
@@ -859,6 +870,7 @@ export class MediasoupVideo implements VideoTransport {
   }
 
   stopScreenShare(): void {
+    this.owed.delete("screen");
     this.stopSource("screen");
   }
 
@@ -880,14 +892,16 @@ export class MediasoupVideo implements VideoTransport {
     }
     // Remove from pending so the tile changes from "click to watch" to live video
     this.pendingTransmissions.delete(peerId);
+    this.returningShares.delete(peerId);
     this.watchingTransmissionPeers.add(peerId);
     const all = this.pendingScreenProducerIds.get(peerId);
     if (all && all.size > 0) {
       for (const id of all) {
         try {
           await this.consumeProducer(peerId, id, "screen");
-        } catch {
+        } catch (err) {
           // keep going; one bad producer shouldn't block the whole transmission
+          if (err instanceof Error && err.message === PRODUCER_GONE) all.delete(id);
         }
       }
       // Require the VIDEO producer specifically (finding 12): audio alone
@@ -901,6 +915,15 @@ export class MediasoupVideo implements VideoTransport {
         // watch must give it back, or the next producer from this peer gets
         // auto-consumed as if the user were already watching.
         this.watchingTransmissionPeers.delete(peerId);
+        if (all.size === 0) {
+          // The share is over and this tile was stale: retract it.
+          if (this.pendingScreenProducerIds.get(peerId) === all) this.pendingScreenProducerIds.delete(peerId);
+          this.emit("transmissionEnded", peerId);
+          throw new Error(PRODUCER_GONE);
+        }
+        // Still on offer, unless a rebuild meanwhile forgot it: then its
+        // replay offers it again, or the share is gone and so is the tile.
+        if (this.offerAgain(peerId) === null) this.interruptShare(peerId);
         throw new Error("Failed to consume transmission");
       }
       return;
@@ -920,11 +943,54 @@ export class MediasoupVideo implements VideoTransport {
     }
   }
 
-  /** Stop watching a transmission - close all screen consumers for that peer. */
-  stopWatchingTransmission(peerId: string): void {
+  /**
+   * A share the SFU still has and we do not watch is one on offer. Without
+   * this entry its end reached nobody: the tile stayed for good.
+   */
+  private offerAgain(peerId: string): string | null {
+    const id = [...(this.pendingScreenProducerIds.get(peerId) ?? [])].at(-1);
+    if (id === undefined) return null;
+    this.pendingTransmissions.set(peerId, id);
+    return id;
+  }
+
+  /** A share gone with a session, which its sharer may yet bring back. */
+  private interruptShare(peerId: string): void {
+    this.returningShares.set(peerId, Date.now() + SHARE_RETURN_MS);
+    this.emit("transmissionInterrupted", peerId);
+  }
+
+  /**
+   * Say again everything received from, or on offer by, this peer: the app
+   * dropped its copy when the peer left our call (a libp2p connection lost
+   * for a moment is enough), and the SFU, which never noticed, will not.
+   */
+  reofferPeer(peerId: string): void {
+    for (const c of this.consumers.get(peerId) ?? []) {
+      if (c.consumer.closed) continue;
+      this.emit("trackAdded", peerId, c.consumer.track, c.source);
+      if (c.source === "screen" && c.consumer.kind === "video" && this.watchingTransmissionPeers.has(peerId)) {
+        this.emit("transmissionRestored", peerId, c.consumer.producerId);
+      }
+    }
+    // The last track of a parked camera went with the app's copy, and
+    // without one the camera counts as off and would never be asked for.
+    for (const [producerId, owner] of [...this.parkedCameras]) {
+      if (owner === peerId) this.unparkCamera(peerId, producerId);
+    }
+    const id = this.pendingTransmissions.get(peerId);
+    if (id !== undefined) this.emit("transmissionAvailable", peerId, id, true);
+  }
+
+  /**
+   * Stop watching a transmission - close all screen consumers for that peer.
+   * Returns the producer still on offer, or null when there is none.
+   */
+  stopWatchingTransmission(peerId: string): string | null {
     this.watchingTransmissionPeers.delete(peerId);
+    const offered = this.offerAgain(peerId);
     const peerConsumers = this.consumers.get(peerId);
-    if (!peerConsumers) return;
+    if (!peerConsumers) return offered;
     const screenConsumers = peerConsumers.filter((c) => c.source === "screen");
     for (const c of screenConsumers) {
       this.signal({
@@ -942,6 +1008,7 @@ export class MediasoupVideo implements VideoTransport {
     } else {
       this.consumers.delete(peerId);
     }
+    return offered;
   }
 
   /** Returns a copy of pending transmissions: peerId → producerId. */
@@ -1452,15 +1519,17 @@ export class MediasoupVideo implements VideoTransport {
     // perfectly healthy socket - both used to make this a no-op that resolved,
     // so the retry ladder stopped after one rung and video stayed dead for the
     // rest of the call.
-    if (this.sessionIsLive()) return;
+    if (this.sessionIsLive()) return this.publishOwed();
 
     // A transport can fail while the resume is out: its own rung lands on
     // this same rebuild (attemptRejoin runs one at a time) and must not be
     // answered by a resumed session that carries nothing on it.
-    if (this.canResume() && (await this.tryResume(roomCode, peerId, voiceChannel)) && !this.transportGone()) return;
+    if (this.canResume() && (await this.tryResume(roomCode, peerId, voiceChannel)) && !this.transportGone()) {
+      return this.publishOwed();
+    }
 
     // The session is gone, and its producers with it on the SFU.
-    const republish = this.takePublishedSources(false);
+    this.takePublishedSources(false);
 
     for (const [peer, cs] of this.consumers) {
       // A local rebuild is not a remote departure. Keep the UI's watch intent
@@ -1490,6 +1559,7 @@ export class MediasoupVideo implements VideoTransport {
     // guaranteed consume timeout). The join replay re-announces every
     // producer still live, and transmissionAvailable puts those tiles back.
     for (const peer of this.pendingTransmissions.keys()) {
+      this.returningShares.set(peer, Date.now() + SHARE_RETURN_MS);
       this.emit("transmissionEnded", peer);
     }
     this.pendingTransmissions.clear();
@@ -1517,9 +1587,16 @@ export class MediasoupVideo implements VideoTransport {
     this.resumeToken = null;
 
     await this.join(roomCode, peerId, voiceChannel);
-    for (const r of republish) {
-      await this.publishAgain(r);
+    // The SFU replays every live producer before it answers join()'s
+    // capabilities request, so a watched share not heard of by now is not
+    // there: it ended while we were away, or its sharer is not back yet.
+    for (const peer of this.watchingTransmissionPeers) {
+      const there =
+        this.pendingScreenProducerIds.has(peer) ||
+        this.queuedProducers.some((q) => q.peerId === peer && q.source === "screen");
+      if (!there) this.interruptShare(peer);
     }
+    await this.publishOwed();
   }
 
   /**
@@ -1678,6 +1755,17 @@ export class MediasoupVideo implements VideoTransport {
       });
     }
 
+    // A watched share whose consume was lost with the socket: known here, so
+    // not announced above, and nothing else asks for it again.
+    for (const peerId of this.watchingTransmissionPeers) {
+      const has = this.consumers.get(peerId);
+      for (const producerId of this.pendingScreenProducerIds.get(peerId) ?? []) {
+        if (this.inflightConsumes.has(producerId) || queued.has(producerId)) continue;
+        if (has?.some((c) => c.consumer.producerId === producerId)) continue;
+        void this.consumeProducerWithRetry(peerId, producerId, "screen");
+      }
+    }
+
     // A consumer closed here while the socket was down (stopped watching,
     // a parked camera) is still forwarded to on the SFU: its
     // ms:close-consumer went nowhere. Checked after the announcements above,
@@ -1747,29 +1835,71 @@ export class MediasoupVideo implements VideoTransport {
     this.sendTransport.close();
     this.sendTransport = null;
     // The SFU drops the old transport's producers when the new one is made.
-    const republish = this.takePublishedSources(false);
-    for (const r of republish) {
-      this.publishAgain(r).catch((err) => {
-        this.emit(
-          "error",
-          err instanceof Error ? err : new Error(String(err))
-        );
-      });
+    this.takePublishedSources(false);
+    void this.republishOwed();
+  }
+
+  /**
+   * What a rebuild took down and has not put back yet. Kept here, not in the
+   * rebuild that took it: one that failed half way used to take the share
+   * with it, while the sharer's own screen went on saying it was live.
+   * Leaves only by being published, or by the user stopping it.
+   */
+  private owed: Map<VideoSource, Republish> = new Map();
+  private publishOwedP: Promise<void> | null = null;
+
+  /** Publish what is owed, one run at a time. Throws if any is still owed. */
+  private publishOwed(): Promise<void> {
+    const run = this.publishOwedP
+      ? this.publishOwedP.catch(() => {}).then(() => this.publishOwedInner())
+      : this.publishOwedInner();
+    const p = run.finally(() => {
+      if (this.publishOwedP === p) this.publishOwedP = null;
+    });
+    this.publishOwedP = p;
+    return p;
+  }
+
+  private async publishOwedInner(): Promise<void> {
+    const failed: unknown[] = [];
+    for (const r of [...this.owed.values()]) {
+      if (this.owed.get(r.source) !== r) continue; // stopped meanwhile
+      if (r.stream.getTracks().some((t) => t.readyState === "live")) {
+        try {
+          await this.publishAgain(r);
+        } catch (err) {
+          failed.push(err);
+          continue;
+        }
+      }
+      if (this.owed.get(r.source) === r) this.owed.delete(r.source);
+    }
+    if (failed.length) throw failed[0];
+  }
+
+  /** publishOwed outside a rejoin: a failure is told, and tried again. */
+  private async republishOwed(): Promise<void> {
+    try {
+      await this.publishOwed();
+    } catch (err) {
+      // The rejoin its lost socket brings publishes it.
+      if (lostWithSocket(err)) return;
+      this.emit("error", err instanceof Error ? err : new Error(String(err)));
+      if (this.currentRoomCode) this.scheduleRejoin(this.joinGeneration);
     }
   }
 
   /**
-   * Close every local producer and say how to publish each source again:
-   * the one republish step a rebuild, a rejoin and republishSources share.
+   * Close every local producer and owe each source again (publishOwed): the
+   * one republish step a rebuild, a rejoin and republishSources share.
    * Only sources with a live track come back. `tellSfu` for a session that
    * is still up, whose SFU would otherwise go on forwarding the old ones.
    */
-  private takePublishedSources(tellSfu: boolean): Republish[] {
-    const republish: Republish[] = [];
+  private takePublishedSources(tellSfu: boolean): void {
     for (const [source, ps] of this.producers) {
       const stream = ps[0]?.stream;
       if (stream?.getTracks().some((t) => t.readyState === "live")) {
-        republish.push({ source, stream, encoding: ps[0].encoding });
+        this.owed.set(source, { source, stream, encoding: ps[0].encoding });
       }
     }
     this.producers.forEach((ps) =>
@@ -1779,7 +1909,6 @@ export class MediasoupVideo implements VideoTransport {
       })
     );
     this.producers.clear();
-    return republish;
   }
 
   /**
@@ -1856,13 +1985,7 @@ export class MediasoupVideo implements VideoTransport {
     this.consumers.clear();
     this.consumerStats.clear();
     for (const { peerId, producerId, source } of toRestore) {
-      this.consumeProducer(peerId, producerId, source).catch((err) => {
-        if (lostWithSocket(err)) return;
-        this.emit(
-          "error",
-          err instanceof Error ? err : new Error(String(err))
-        );
-      });
+      void this.consumeProducerWithRetry(peerId, producerId, source);
     }
   }
 
@@ -1876,13 +1999,19 @@ export class MediasoupVideo implements VideoTransport {
     if (!this.device) {
       throw new Error(SFU_PUBLISH_UNAVAILABLE);
     }
+    const asked = this.sourceRuns.get(source);
     await this.ensureSendTransport();
     if (!this.sendTransport) {
       throw new Error(SFU_PUBLISH_UNAVAILABLE);
     }
+    if (this.sourceRuns.get(source) !== asked) return; // stopped meanwhile
 
     // stop any existing producer for this source
     this.stopSource(source);
+    // Stopped, or started afresh, while a produce below is out: what it
+    // brings is nobody's, and would be offered to the room for good.
+    const run = this.sourceRuns.get(source);
+    const stopped = () => this.sourceRuns.get(source) !== run;
 
     const tracks: MediaStreamTrack[] = [];
     const video = stream.getVideoTracks()[0];
@@ -1925,6 +2054,10 @@ export class MediasoupVideo implements VideoTransport {
             }
           };
           attach = { attached: false };
+        }
+        if (stopped()) {
+          endSend?.();
+          return;
         }
         // prepareSend waited: the session may have been left or rebuilt.
         const transport = this.sendTransport;
@@ -1984,6 +2117,12 @@ export class MediasoupVideo implements VideoTransport {
           }
           throw err;
         }
+        if (stopped()) {
+          this.signal({ type: "ms:close-producer", producerId: producer.id });
+          producer.close();
+          endSend?.();
+          return;
+        }
         // The transport's produce listener refuses a sender that got no
         // transform before the SFU hears of it. This is the same rule once
         // more, for a produce that resolved without passing through there.
@@ -2008,6 +2147,7 @@ export class MediasoupVideo implements VideoTransport {
         producer.on("trackended", () => this.stopSource(source));
       }
     } catch (err) {
+      if (stopped()) return; // its producers were closed by the stop
       // The video producer above (if any) is live on the server and every
       // other peer already has it - closing it here and telling the server
       // means the sharer's "not sharing" UI state and what the room is
@@ -2052,7 +2192,11 @@ export class MediasoupVideo implements VideoTransport {
     }
   }
 
+  /** Counts each source's stops, for a publish to see one it raced. */
+  private sourceRuns: Map<VideoSource, number> = new Map();
+
   private stopSource(source: VideoSource): void {
+    this.sourceRuns.set(source, (this.sourceRuns.get(source) ?? 0) + 1);
     const ps = this.producers.get(source);
     if (!ps || ps.length === 0) {
       return;
@@ -2455,6 +2599,12 @@ export class MediasoupVideo implements VideoTransport {
             this.pendingScreenProducerIds.set(msg.peerId, new Set());
           }
           this.pendingScreenProducerIds.get(msg.peerId)!.add(msg.producerId);
+          // Cut off and now back, or - past the limit - a new share, which
+          // nobody has asked to watch.
+          const until = this.returningShares.get(msg.peerId);
+          this.returningShares.delete(msg.peerId);
+          const back = until !== undefined && Date.now() < until;
+          if (until !== undefined && !back) this.watchingTransmissionPeers.delete(msg.peerId);
 
           // If we're already watching this peer's transmission, auto-consume
           // additional screen producers (e.g. tab audio) instead of showing
@@ -2475,7 +2625,7 @@ export class MediasoupVideo implements VideoTransport {
           }
 
           this.pendingTransmissions.set(msg.peerId, msg.producerId);
-          this.emit("transmissionAvailable", msg.peerId, msg.producerId);
+          this.emit("transmissionAvailable", msg.peerId, msg.producerId, back);
         } else {
           // ms:new-producer is sent once, at produce time (and in the join
           // replay) - it never repeats, so a single lost consume used to be
@@ -2523,7 +2673,11 @@ export class MediasoupVideo implements VideoTransport {
           this.emit("transmissionEnded", msg.peerId);
         }
         this.pendingScreenProducerIds.delete(msg.peerId);
-        this.watchingTransmissionPeers.delete(msg.peerId);
+        this.returningShares.delete(msg.peerId);
+        // Watched with nothing received (its consume was still out).
+        if (this.watchingTransmissionPeers.delete(msg.peerId)) {
+          this.emit("transmissionEnded", msg.peerId);
+        }
         break;
 
       case "ms:producer-closed": {
@@ -2583,7 +2737,8 @@ export class MediasoupVideo implements VideoTransport {
               this.pendingScreenProducerIds.delete(msg.peerId);
               if (this.pendingTransmissions.has(msg.peerId)) {
                 this.pendingTransmissions.delete(msg.peerId);
-                if (!msg.replacing) this.emit("transmissionEnded", msg.peerId);
+                if (msg.replacing) this.interruptShare(msg.peerId);
+                else this.emit("transmissionEnded", msg.peerId);
               }
             }
           }
@@ -2596,11 +2751,16 @@ export class MediasoupVideo implements VideoTransport {
             ?.some((c) => c.source === "screen");
           if (
             this.watchingTransmissionPeers.has(msg.peerId) &&
-            !msg.replacing &&
             !stillHasScreenConsumer
           ) {
-            this.watchingTransmissionPeers.delete(msg.peerId);
-            this.emit("transmissionEnded", msg.peerId);
+            // Replaced: the sharer's page reconnected and publishes again, or
+            // was reloaded and never does. The watch itself is kept, for the
+            // share's return; what the app shows of it is not.
+            if (msg.replacing) this.interruptShare(msg.peerId);
+            else {
+              this.watchingTransmissionPeers.delete(msg.peerId);
+              this.emit("transmissionEnded", msg.peerId);
+            }
           }
         }
         break;
@@ -2927,12 +3087,39 @@ export class MediasoupVideo implements VideoTransport {
           })
         );
         if (lostWithSocket(err)) return;
+        const gone = err instanceof Error && err.message === PRODUCER_GONE;
+        if (source === "screen" && generation === this.joinGeneration) {
+          this.giveUpWatch(peerId, producerId, gone);
+          if (gone) return;
+        }
         this.emit(
           "error",
           err instanceof Error ? err : new Error(String(err))
         );
       }
     }
+  }
+
+  /**
+   * A watched share that could not be received, tried twice: back to a tile
+   * to click, or to nothing when the share is over. It used to stay "being
+   * watched" with no picture, and no way to ask for it again.
+   */
+  private giveUpWatch(peerId: string, producerId: string, gone: boolean): void {
+    const ids = this.pendingScreenProducerIds.get(peerId);
+    if (gone && ids?.delete(producerId) && ids.size === 0) this.pendingScreenProducerIds.delete(peerId);
+    if (!this.watchingTransmissionPeers.has(peerId)) return;
+    const screens = this.consumers.get(peerId)?.filter((c) => c.source === "screen") ?? [];
+    if (screens.some((c) => c.consumer.kind === "video")) return;
+    // The other half of the share is still on its way, and settles this.
+    for (const id of this.pendingScreenProducerIds.get(peerId) ?? []) {
+      if (id !== producerId && this.inflightConsumes.has(id)) return;
+    }
+    const offered = this.stopWatchingTransmission(peerId);
+    // A stalled picture is still up in the app: no consumer is left to say so.
+    this.emit("trackRemoved", peerId, "screen", "video");
+    this.emit("transmissionEnded", peerId);
+    if (offered !== null) this.emit("transmissionAvailable", peerId, offered, true);
   }
 
   private cameraWanted(peerId: string): boolean {
@@ -3273,10 +3460,7 @@ export class MediasoupVideo implements VideoTransport {
       if (remaining.length > 0) this.consumers.set(peerId, remaining);
       else this.consumers.delete(peerId);
     }
-    this.consumeProducer(peerId, producerId, c.source).catch((err) => {
-      if (lostWithSocket(err)) return;
-      this.emit("error", err instanceof Error ? err : new Error(String(err)));
-    });
+    void this.consumeProducerWithRetry(peerId, producerId, c.source);
   }
 
   private emit<K extends keyof VideoEvents>(

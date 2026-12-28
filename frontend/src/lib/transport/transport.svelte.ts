@@ -3284,6 +3284,7 @@ function _handleCallPresence(
   const roomNext = new Map(transportState.callPeerRooms);
   const channelNext = new Map(transportState.callPeerVoiceChannels);
   const before = _callOf(peerId);
+  const wasInMyCall = isInMyCall(peerId);
 
   if (
     call &&
@@ -3352,6 +3353,9 @@ function _handleCallPresence(
     _transport.dialNow(peerId);
   }
   _syncVoiceRoster();
+  // Back in our call: _leftCallCleanup dropped their camera and share here,
+  // while the SFU session, which has its own connection, may hold them still.
+  if (!wasInMyCall && transportState.inCall && isInMyCall(peerId)) _video.reofferPeer(peerId);
 }
 
 /**
