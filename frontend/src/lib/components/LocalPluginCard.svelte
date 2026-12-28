@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { X } from "@lucide/svelte";
+  import { Eye, X } from "@lucide/svelte";
   import type { PluginComponent } from "$lib/plugins/api";
   import type { LocalPluginCardEntry } from "$lib/plugins/local-cards.svelte";
   import { closeLocalCard } from "$lib/plugins/local-cards.svelte";
@@ -30,7 +30,8 @@
     <span class="min-w-0 flex-1 truncate text-xs font-semibold">
       {manifest?.name ?? entry.pluginId}
     </span>
-    <span class="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-primary">
+    <span class="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-primary">
+      <Eye class="size-3" aria-hidden="true" />
       Only you
     </span>
     <button
