@@ -35,8 +35,8 @@ describe("ChatView: the typing strip", () => {
   // Under the scrolled list, not in it: the line shows wherever the reader
   // is, and nothing in the list moves when it comes or goes.
   it("sits under the message list, outside its scrolled content, always there", () => {
-    const tail = between(chat, "{#each visiblePluginErrors", "{#if settlingCover}");
-    const closeList = tail.indexOf("</div>");
+    const tail = between(chat, "{#each visiblePluginErrors", "{#if settling ||");
+    const closeList = tail.indexOf("</div>\n      </div>");
     const strip = tail.indexOf('<div class="flex h-6 shrink-0 items-center px-4">');
     expect(closeList).toBeGreaterThan(-1);
     expect(strip).toBeGreaterThan(closeList);

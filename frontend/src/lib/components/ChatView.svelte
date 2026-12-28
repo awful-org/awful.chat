@@ -598,6 +598,8 @@
 
   let isMobile = $state(false);
   let messagesEl = $state<HTMLDivElement | null>(null);
+  /** Everything in the list, as one box to measure. */
+  let messagesContentEl = $state<HTMLDivElement | null>(null);
   let textareaEl = $state<HTMLTextAreaElement | null>(null);
   let copied = $state(false);
   let autoScroll = $state(true);
@@ -985,13 +987,12 @@
   $effect(() => {
     if (initialScrollDone || !messagesEl || visibleMessages.length === 0)
       return;
-    requestAnimationFrame(() => {
-      // Opening a conversation lands on its newest message, whatever a
-      // scroll event said while it was being laid out.
-      autoScroll = true;
-      scrollToBottom();
-      initialScrollDone = true;
-    });
+    // Opening a conversation lands on its newest message, whatever a scroll
+    // event said while it was being laid out - and at once: a frame later,
+    // the page is painted from its top first.
+    autoScroll = true;
+    _scrollToBottomNow("instant");
+    initialScrollDone = true;
   });
 
   /**
@@ -999,54 +1000,40 @@
    * the view jumps to its newest row, code blocks and pictures settle to
    * their final height, then the history peers push in arrives and the view
    * moves again. Each step moved what was on screen, and together they read
-   * as the chat flickering. So the rows render under a skeleton until they
-   * have landed, and are shown once, in place.
+   * as the chat flickering. So the rows render under a cover until they have
+   * landed, and are shown once, in place. The cover is there from the first
+   * frame: put up later, it took away rows already being read. It is bare to
+   * begin with and draws its skeleton only for an open slow enough to need
+   * one (.late-in).
    *
    * Landed is checked each frame, not guessed with a delay: the stored page
    * is in, the view sits at the newest row (or the room is empty), no code
    * block is waiting to be highlighted, the room's pictures are read back
-   * and shown (attachmentsSettling), no history push into the room is
-   * running, every picture on screen has loaded, and the list's height held
-   * still from one frame to the next. SETTLE_FALLBACK_MS is not a guess at
+   * and shown (attachmentsSettling), every picture on screen has loaded, and
+   * the list's height held still from one frame to the next. A history push
+   * is waited for only while there is nothing to show: its rows land without
+   * moving the view, so stored ones need not be kept back for it. SETTLE_FALLBACK_MS is not a guess at
    * any of these; it is only there so something that never reports done
    * cannot keep the conversation covered.
    */
   const SETTLE_FALLBACK_MS = 5000;
-  /**
-   * Cached conversations normally settle in one or two frames. Covering them
-   * anyway made every switch flash a skeleton over images that were already
-   * ready. Give those frames a chance to paint; only a genuinely slow open
-   * gets the cover.
-   */
-  const SETTLE_COVER_DELAY_MS = 120;
   let settling = $state(true);
-  let settlingCover = $state(false);
-  let settleCoverTimer: ReturnType<typeof setTimeout> | null = null;
   let settleFrame = 0;
   let settleStarted = 0;
   let lastHeight = -1;
 
   function beginSettling() {
     settling = true;
-    settlingCover = false;
-    if (settleCoverTimer) clearTimeout(settleCoverTimer);
-    settleCoverTimer = setTimeout(() => {
-      settleCoverTimer = null;
-      if (settling) settlingCover = true;
-    }, SETTLE_COVER_DELAY_MS);
     settleStarted = performance.now();
     lastHeight = -1;
     if (!settleFrame) settleFrame = requestAnimationFrame(checkSettled);
   }
 
   function endSettling() {
-    if (settleCoverTimer) clearTimeout(settleCoverTimer);
-    settleCoverTimer = null;
-    settlingCover = false;
     if (settleFrame) cancelAnimationFrame(settleFrame);
     settleFrame = 0;
     if (!settling) return;
-    if (autoScroll) scrollToBottom();
+    if (autoScroll) _scrollToBottomNow("instant");
     settling = false;
   }
 
@@ -1074,7 +1061,7 @@
       (empty || initialScrollDone) &&
       !highlightBusy() &&
       !attachmentsSettling(roomCode) &&
-      syncing === null &&
+      !(empty && syncing !== null) &&
       // OG cards arrive after the message body: wait for their metadata too,
       // then picturesOnScreenLoaded waits for the image those cards mount.
       !el.querySelector('[data-og-loading="true"]') &&
@@ -1089,43 +1076,21 @@
 
   onDestroy(() => {
     if (settleFrame) cancelAnimationFrame(settleFrame);
-    if (settleCoverTimer) clearTimeout(settleCoverTimer);
   });
 
-  // Scroll on new messages if autoScroll is enabled
+  // Following the newest: held at the bottom through everything that changes
+  // the list's height (messages, pictures, highlighted code) or the view's
+  // (the keyboard, the composer). A ResizeObserver reports between layout and
+  // paint, so no frame is ever drawn with the list grown and the view not yet
+  // moved. Scrolling from a later frame drew one, and that was the flicker as
+  // synced history landed.
   $effect(() => {
-    visibleMessages.length;
-    // The in-flight message too: it is not in visibleMessages, so without
-    // this it appears below the fold and the send looks like it did nothing.
-    sendingPreviews.length;
-    // A plugin's "only you" note lands at the bottom too.
-    visiblePluginErrors.length;
-    if (!initialScrollDone) return;
-    if (autoScroll && messagesEl) {
-      setTimeout(() => scrollToBottom(), 0);
-    }
-  });
-
-  // Scroll when keyboard opens/closes (visualViewport resize)
-  $effect(() => {
-    if (typeof window === "undefined" || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const onResize = () => {
-      if (autoScroll) setTimeout(() => scrollToBottom(), 0);
-    };
-    vv.addEventListener("resize", onResize);
-    return () => vv.removeEventListener("resize", onResize);
-  });
-
-  // Scroll when images/other content load and change scroll height
-  $effect(() => {
-    if (!messagesEl || typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver(() => {
-      if (autoScroll) {
-        requestAnimationFrame(() => scrollToBottom());
-      }
+    if (!messagesEl || !messagesContentEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (autoScroll && initialScrollDone) _scrollToBottomNow("instant");
     });
-    observer.observe(messagesEl, { childList: true, subtree: true });
+    observer.observe(messagesContentEl);
+    observer.observe(messagesEl);
     return () => observer.disconnect();
   });
 
@@ -3674,6 +3639,7 @@
           : ''}{following ? ' overflow-anchor: none;' : ''}"
         class="chat-messages flex-1 overflow-y-auto overflow-x-hidden px-4 py-2 min-h-0"
       >
+        <div bind:this={messagesContentEl} class="flex min-h-full flex-col">
         <!-- A room moved from an old one carries that room's history on top,
              once the new room's own history has run out above. -->
         {#if movedFromRoom && !canLoadOlder && range.from === 0}
@@ -3695,11 +3661,15 @@
         {/if}
 
         {#if visibleMessages.length === 0}
-          <div class="flex h-full items-center justify-center py-20">
-            <p class="select-none text-sm text-muted-foreground italic">
-              No messages yet.
-            </p>
-          </div>
+          <!-- Unsaid while a history push is on its way in: the skeleton is
+               up instead. -->
+          {#if syncing === null}
+            <div class="flex flex-1 items-center justify-center py-20">
+              <p class="late-in select-none text-sm text-muted-foreground italic">
+                No messages yet.
+              </p>
+            </div>
+          {/if}
         {:else}
           <div class="space-y-0.5">
             {#each renderedMessages as msg, i (msg.id)}
@@ -4141,6 +4111,7 @@
         {#each visiblePluginErrors as entry (entry.id)}
           <PluginErrorRow {entry} />
         {/each}
+        </div>
       </div>
       <!-- The typing line's strip: 24px under the list, always there, typing
            or not, so the line coming and going never moves a message. Out of
@@ -4150,11 +4121,9 @@
       <div class="flex h-6 shrink-0 items-center px-4">
         <TypingIndicator parts={typingPieces} />
       </div>
-      {#if settlingCover}
-        <div
-          class="absolute inset-0 z-20 flex flex-col justify-end gap-5 overflow-hidden bg-background px-6 pb-4"
-          aria-hidden="true"
-        >
+      {#if settling || (visibleMessages.length === 0 && syncing !== null)}
+        <div class="absolute inset-0 z-20 overflow-hidden bg-background" aria-hidden="true">
+          <div class="late-in flex h-full flex-col justify-end gap-5 px-6 pb-4">
           {#each [0.55, 0.8, 0.4, 0.7, 0.35, 0.6] as width, i (i)}
             <div class="flex items-start gap-2">
               <div class="size-7 shrink-0 animate-pulse rounded-full bg-muted/60"></div>
@@ -4164,6 +4133,7 @@
               </div>
             </div>
           {/each}
+          </div>
         </div>
       {/if}
     </div>

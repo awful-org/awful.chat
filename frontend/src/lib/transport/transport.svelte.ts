@@ -2806,9 +2806,9 @@ async function _storeSyncBatch(
   return outcome;
 }
 
-const _syncView = createSyncViewBuffer((roomCode, rows) => {
-  _mergeSyncedIntoView(roomCode, rows).catch(() => {});
-});
+const _syncView = createSyncViewBuffer((roomCode, rows) =>
+  _mergeSyncedIntoView(roomCode, rows).catch(() => {})
+);
 
 /**
  * Put synced rows on screen - the ones that belong there.
@@ -2891,10 +2891,10 @@ function _handleSyncComplete(peerId: string, roomCode?: string): void {
 
 function _settleSyncComplete(peerId: string, room: string | null): void {
   if (room) {
-    // Whatever this push parked for the view goes on screen now, and the
-    // pill for it comes down.
-    _syncView.settle(room);
-    noteSyncComplete(room, peerId);
+    // Whatever this push parked for the view goes on screen now. The pill
+    // comes down with it, not before: an empty room said "No messages yet"
+    // in the moment between the two.
+    void _syncView.settle(room).then(() => noteSyncComplete(room, peerId));
   }
   if (room?.startsWith("dm-")) {
     // The DM list rebuilds on DM events, and a history repair's batches are

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ogPictureFit } from "$lib/og-preview";
 
 const source = readFileSync("src/lib/components/MsgRender.svelte", "utf8");
 const chat = readFileSync("src/lib/components/ChatView.svelte", "utf8");
@@ -13,9 +14,19 @@ describe("Open Graph preview layout", () => {
     expect(chat).toContain("!el.querySelector('[data-og-loading=\"true\"]')");
   });
 
-  it("reserves the image's aspect ratio from OG metadata before it decodes", () => {
-    expect(source).toContain("width={ogPreview.imageWidth}");
-    expect(source).toContain("height={ogPreview.imageHeight}");
+  it("holds the picture's frame open before the preview is known", () => {
+    expect(source).toMatch(/\{:else if ogPending\}\s*<div[^>]*style=\{OG_FRAME_STYLE\}/);
+    // The held frame, the picture and the video's poster: all the same one.
+    expect(source.match(/style=\{OG_FRAME_STYLE\}/g)).toHaveLength(3);
+  });
+
+  it("fills the frame with a picture of nearly its shape and shows others whole", () => {
+    const fit = (imageWidth?: number, imageHeight?: number) =>
+      ogPictureFit({ url: "", mediaType: "image", imageWidth, imageHeight });
+    expect(fit(1200, 630)).toBe("object-cover");
+    expect(fit(1280, 720)).toBe("object-cover");
+    expect(fit(400, 400)).toBe("object-contain");
+    expect(fit()).toBe("object-contain");
   });
 
   it("clears loading on success, on failure and while told to wait", () => {

@@ -56,6 +56,19 @@ describe("sync view buffer", () => {
     expect(flush).toHaveBeenCalledTimes(1);
   });
 
+  it("says it is settled only once the rows are in the view", async () => {
+    let shown = () => {};
+    const buf = createSyncViewBuffer(() => new Promise<void>((r) => (shown = r)));
+    buf.add("room-a", [row("1")]);
+    let settled = false;
+    const done = buf.settle("room-a").then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    shown();
+    await done;
+    expect(settled).toBe(true);
+  });
+
   it("settling a room with nothing parked is a no-op", () => {
     const flush = vi.fn();
     const buf = createSyncViewBuffer(flush);

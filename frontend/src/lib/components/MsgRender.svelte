@@ -43,7 +43,7 @@
 <script lang="ts">
   import { isGifUrl } from "$lib/media-url";
   import { remotePreviewUrl } from "$lib/preview-url";
-  import { bareOgPreview, fetchOgPreview, playableVideo, type OgPreview } from "$lib/og-preview";
+  import { bareOgPreview, fetchOgPreview, knownOgPreview, OG_FRAME_STYLE, ogPictureFit, playableVideo, type OgPreview } from "$lib/og-preview";
   import { LazyTip, Tip } from "$lib/components/ui/tooltip";
   import {
     ChevronDown,
@@ -249,6 +249,9 @@
    * until this and the resulting image have finished, rather than showing a
    * bare link and then growing a card underneath it. */
   let ogLoading = $state(false);
+  /** No answer yet, a told-to-wait one included: the card holds the space of
+   * a usual preview until there is one. */
+  let ogPending = $state(false);
   let gifSaved = $state(false);
   /** Spoiler pictures of this message pressed to be seen, by infoHash. */
   const shownSpoilers = new SvelteSet<string>();
@@ -796,6 +799,7 @@
   $effect(() => {
     ogPreview = null;
     ogLoading = false;
+    ogPending = false;
     // The player belongs to the preview: one coming back (external media
     // switched off and on) neither plays by itself nor stays failed.
     videoPlaying = false;
@@ -805,22 +809,30 @@
     if (!mediaPrefs.externalMedia || !shouldShowOg || !linkedUrl) return;
     const previewUrl = remotePreviewUrl(linkedUrl, window.location.origin);
     if (!previewUrl) return;
+    // The card from the start, at the size it will have: one that grew when
+    // its preview came moved every message around it.
+    const known = knownOgPreview(previewUrl);
+    ogPreview = known ?? bareOgPreview(previewUrl);
+    if (known) return;
     ogLoading = true;
+    ogPending = true;
     const ctrl = new AbortController();
     fetchOgPreview(previewUrl, ctrl.signal, () => {
       if (ctrl.signal.aborted) return;
       // A wait of up to a minute is not "loading": the settling cover would
       // sit over the whole conversation for it.
-      if (mediaPrefs.externalMedia) ogPreview = bareOgPreview(previewUrl);
       ogLoading = false;
     })
       .then((json) => {
         if (ctrl.signal.aborted) return;
         if (mediaPrefs.externalMedia) ogPreview = json;
         ogLoading = false;
+        ogPending = false;
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) ogLoading = false;
+        if (ctrl.signal.aborted) return;
+        ogLoading = false;
+        ogPending = false;
       });
     return () => ctrl.abort();
   });
@@ -1165,7 +1177,7 @@
                 </div>
               {/if}
             {:else}
-            <div class="group/gif relative mt-2 inline-block {covered ? 'overflow-hidden rounded-md' : ''}">
+            <div class="group/gif relative mt-2 inline-block align-top {covered ? 'overflow-hidden rounded-md' : ''}">
               <!-- The box lives on the button, not on GifImage: the same
                    style the skeleton wore, so the swap costs no reflow. -->
               <button
@@ -1487,8 +1499,8 @@
           {:else}
             <button
               type="button"
-              class="relative block max-h-96 min-h-32 w-full bg-black group/play"
-              style={videoAspectStyle}
+              class="relative block w-full bg-black group/play"
+              style={OG_FRAME_STYLE}
               onclick={() => (videoPlaying = true)}
               aria-label="Play video"
             >
@@ -1497,7 +1509,7 @@
                   src={ogPreview.image}
                   alt=""
                   referrerpolicy="no-referrer"
-                  class="absolute inset-0 w-full h-full object-cover"
+                  class="absolute inset-0 h-full w-full {ogPictureFit(ogPreview)}"
                 />
               {/if}
               {@render playBadge()}
@@ -1512,6 +1524,7 @@
             target="_blank"
             rel="noopener noreferrer"
             class="group/play relative block w-full overflow-hidden bg-muted/20"
+            style={OG_FRAME_STYLE}
             tabindex={opensVideo ? undefined : -1}
             aria-label={opensVideo ? `Play on ${ogPreview.siteName ?? ogDomain}` : undefined}
           >
@@ -1519,12 +1532,12 @@
               src={ogPreview.image}
               alt={ogPreview.title ?? ""}
               referrerpolicy="no-referrer"
-              width={ogPreview.imageWidth}
-              height={ogPreview.imageHeight}
-              class="w-full max-h-80 object-contain object-center"
+              class="absolute inset-0 h-full w-full {ogPictureFit(ogPreview)}"
             />
             {#if opensVideo}{@render playBadge()}{/if}
           </a>
+        {:else if ogPending}
+          <div class="w-full animate-pulse bg-muted/40" style={OG_FRAME_STYLE} aria-hidden="true"></div>
         {/if}
         <!-- text meta - always a link to the site -->
         <a
@@ -1571,20 +1584,24 @@
             </svg>
             {ogPreview.siteName ?? ogDomain}
           </span>
-          {#if ogPreview.title}
-            <span
-              class="text-[13px] font-semibold leading-snug text-foreground line-clamp-2"
-            >
-              {ogPreview.title}
-            </span>
-          {/if}
-          {#if ogPreview.description}
-            <span
-              class="text-xs leading-snug text-muted-foreground line-clamp-2"
-            >
-              {ogPreview.description}
-            </span>
-          {/if}
+          <!-- Under a picture the words have a set room, three lines, so the
+               card is as tall before they are known as after. -->
+          <span
+            class="flex flex-col gap-0.5 overflow-hidden {ogPending || ogVideo || ogPreview.image
+              ? 'h-[54px]'
+              : ''}"
+          >
+            {#if ogPreview.title}
+              <span class="line-clamp-2 shrink-0 text-[13px] font-semibold leading-[18px] text-foreground">
+                {ogPreview.title}
+              </span>
+            {/if}
+            {#if ogPreview.description}
+              <span class="line-clamp-2 shrink-0 text-xs leading-4 text-muted-foreground">
+                {ogPreview.description}
+              </span>
+            {/if}
+          </span>
         </a>
       </div>
     {:else if linkedUrl}
