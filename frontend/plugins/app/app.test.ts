@@ -10,6 +10,7 @@ import {
   parseAppUrl,
   playerId,
   presentPlayers,
+  tileActive,
   reduce,
   type AppState,
 } from "./logic";
@@ -142,6 +143,27 @@ describe("reduce", () => {
   it("forgets someone not heard from in a while", () => {
     const s = reduce(start(), { data: { t: "here" } }, ctx(BO, true, "Bo"));
     expect(presentPlayers(s, Date.now() + PRESENCE_TTL_MS + 1)).toEqual([]);
+  });
+
+  it("holds a tile while its starter is in the call, then only for who has it open", () => {
+    const call = (dids: string[], joined = false) => ({ inCall: new Set(dids), joined });
+    const s = start();
+    expect(tileActive(s, call([ANA, BO]))).toBe(true);
+    expect(tileActive(s, call([BO]))).toBe(false);
+    expect(tileActive(s, call([BO], true))).toBe(true);
+    const bo = reduce(s, { data: { t: "join" } }, ctx(BO, true));
+    expect(tileActive(bo, call([BO, "did:key:zCy"]))).toBe(true);
+    // Bo's browser died: still listed as playing, but not in the call.
+    expect(tileActive(bo, call(["did:key:zCy"]))).toBe(false);
+
+    // The starter left: over for good, also when they are back in a call.
+    expect(reduce(s, { data: { t: "left" } }, ctx(BO, false))).toBe(s);
+    expect(reduce(s, { data: { t: "left" } }, ctx(ANA, true))).toBe(s);
+    const left = reduce(s, { data: { t: "left" } }, ctx(ANA, false));
+    expect(tileActive(left, call([ANA, BO]))).toBe(false);
+    expect(tileActive(left, call([ANA, BO], true))).toBe(true);
+    // A host that does not say who is there keeps the old answer.
+    expect(tileActive(s)).toBe(true);
   });
 
   it("ignores presence once ended, and junk always", () => {

@@ -431,6 +431,21 @@ export interface CallTileMenuItem {
   run(): void | Promise<void>;
 }
 
+/** What `onCallJoin` and `onCallLeave` are given. */
+export interface CallChangeCtx<State = unknown> {
+  cardId: string;
+  cardState: State;
+  host: HostApi;
+}
+
+/** Who is around, by DID, this user included. For `callTileActive`. */
+export interface CallTilePeople {
+  /** In a call of this room, in any of its voice channels. */
+  inCall: ReadonlySet<string>;
+  /** This user has your tile open. */
+  joined: boolean;
+}
+
 /**
  * What `callTileMenu` is given: the same card, state and host the tile
  * itself has, plus whether this user has joined the tile.
@@ -504,8 +519,22 @@ export interface PluginDefinition<State = unknown, CardData = unknown> {
    * reduced state - PURE and deterministic, so every client shows and hides
    * the tile in the same fold. Absent means "always on while the card
    * exists", which is almost never what you want.
+   *
+   * `people` says who is around, for a tile that should go when its owner
+   * does. It is live, not folded, so two clients can disagree for the moment
+   * it takes one of them to hear that somebody left. Undefined on older
+   * hosts: answer from the state alone then.
    */
-  callTileActive?(cardState: State): boolean;
+  callTileActive?(cardState: State, people?: CallTilePeople): boolean;
+  /**
+   * This user joined the room's call, and yours is the newest card of your
+   * plugin there; or left it, while your card held a tile. Tile open or not.
+   * For an owner to store what became of the card: closing the page sends
+   * nothing, so a card left over from an earlier visit is best settled on
+   * joining. Older hosts call neither.
+   */
+  onCallJoin?(ctx: CallChangeCtx<State>): void;
+  onCallLeave?(ctx: CallChangeCtx<State>): void;
   /**
    * Display names of the people currently using the tile (party members,
    * board editors), derived from state - PURE. The host shows them in the

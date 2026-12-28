@@ -46,6 +46,11 @@ export function openTile(pluginId: string, roomCode: string): () => void {
   };
 }
 
+/** The plugins whose tile we have open in this room. Reactive. */
+export function openTilesIn(roomCode: string): Set<string> {
+  return new Set([...open.values()].filter((t) => t.roomCode === roomCode).map((t) => t.pluginId));
+}
+
 /** From anything but an open tile - a card, a widget, one just closed - it is nothing. */
 export function setSelfActivity(pluginId: string, roomCode: string, label: unknown): void {
   const key = tileKey(pluginId, roomCode);

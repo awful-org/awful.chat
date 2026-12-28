@@ -119,6 +119,7 @@ import {
 } from "$lib/display-prefs.svelte";
 import { cn } from "$lib/utils";
 import { callTilesState, refreshCallTiles } from "$lib/plugins/call-tiles.svelte";
+  import { callPeople } from "$lib/plugins/call-people";
 import { getManifest, getPlugin } from "$lib/plugins/registry";
 import { getCardState, onCardStateChange } from "$lib/plugins/state.svelte";
 import { makeHostApi } from "$lib/plugins/host";
@@ -814,7 +815,9 @@ import {
     // hear: the open room's message list, which this used to follow, moves
     // with every chat line - and each move re-read the call room's history.
     void cardStateTickForPlugins;
-    void refreshCallTiles(transportState.callRoomCode ?? null);
+    const room = transportState.callRoomCode ?? null;
+    // Who is in the call decides too: a tile goes when its owner left.
+    refreshCallTiles(room, room ? callPeople(room) : undefined);
   });
   let cardStateTickForPlugins = $state(0);
   $effect(() => onCardStateChange(() => (cardStateTickForPlugins += 1)));

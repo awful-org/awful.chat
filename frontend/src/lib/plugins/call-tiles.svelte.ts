@@ -2,10 +2,10 @@
  * Discovery for plugin call tiles: which cards of the call's room should
  * currently occupy a tile in the call grid.
  *
- * The answer derives from SHARED state only - stored cards plus each
- * plugin's pure callTileActive(cardState) predicate - so every client in
- * the call shows and hides the same tiles in the same fold, with no
- * side-channel "presence" that could diverge. Newest active card per
+ * The answer derives from shared state - stored cards plus each plugin's
+ * callTileActive(cardState, people) predicate - and from who is in the call,
+ * which every client in it hears about: a tile whose owner is gone can go
+ * too, though nobody is left to say so in a message. Newest active card per
  * plugin wins: one tile per plugin.
  *
  * Two halves, at two speeds. WHICH card is the newest of each plugin changes
@@ -22,9 +22,9 @@ import { onIdentityLock } from "$lib/identity/lock-events";
 import { identityStore } from "$lib/identity/identity.svelte";
 import { getPluginCardMessages, onMessageStored } from "$lib/storage";
 import { MessageType } from "$lib/types/message";
-import type { PluginDefinition } from "./api";
+import type { CallTilePeople, PluginDefinition } from "./api";
 import { getManifest, getPlugin } from "./registry";
-import { getCardState, rowRoute } from "./state.svelte";
+import { cardStates, getCardState, rowRoute } from "./state.svelte";
 import { isPluginEnabled } from "./prefs.svelte";
 import { cleanActivity } from "./activity-label";
 
@@ -169,6 +169,39 @@ function scanRoom(roomCode: string, room: WatchedRoom): Promise<void> {
 
 // ── the call's tiles ─────────────────────────────────────────────────────────
 
+/** Who is around the call, as callPeople() reads it. */
+export interface CallPeople extends Pick<CallTilePeople, "inCall"> {
+  /** The plugins whose tile this user has open. */
+  openTiles: ReadonlySet<string>;
+}
+
+let _people: CallPeople | undefined;
+
+/** The tiles up now whose plugin wants to hear that this user left. */
+let _leaving: Array<() => void> = [];
+/** The cards whose onCallJoin ran for this stay in the call. */
+let _joined = new Set<string>();
+
+/** This user joined or left the call: `hook` of a card's plugin, if any. */
+async function callChange(
+  hook: "onCallJoin" | "onCallLeave",
+  plugin: PluginDefinition,
+  cardId: string,
+  roomCode: string
+): Promise<() => void> {
+  // Loaded only for a plugin that asks: the host pulls in the transport.
+  const { makeHostApi } = await import("./host");
+  return () => {
+    const entry = cardStates.get(cardId);
+    if (!entry) return;
+    try {
+      plugin[hook]?.({ cardId, cardState: entry.state, host: makeHostApi(plugin.manifest.id, roomCode) });
+    } catch (err) {
+      console.warn(`[plugins] ${hook} failed:`, err);
+    }
+  };
+}
+
 let _seq = 0;
 let _debounce: ReturnType<typeof setTimeout> | undefined;
 let _callRoom: string | null = null;
@@ -176,13 +209,19 @@ let _unwatchCall: (() => void) | null = null;
 
 /** Debounced recompute: card-state ticks arrive in bursts (a fold cascade,
  *  a sync backfill), and one trailing pass covers them all. */
-export function refreshCallTiles(roomCode: string | null): void {
+export function refreshCallTiles(roomCode: string | null, people?: CallPeople): void {
   if (roomCode !== _callRoom) {
+    const leaving = _leaving;
+    _leaving = [];
+    _joined = new Set();
+    _people = undefined;
+    for (const leave of leaving) leave();
     _unwatchCall?.();
     _unwatchCall = null;
     _callRoom = roomCode;
     if (roomCode) _unwatchCall = watchRoomCards(roomCode, () => schedule(roomCode));
   }
+  if (people) _people = people;
   clearTimeout(_debounce);
   if (!roomCode) {
     _seq += 1;
@@ -213,14 +252,28 @@ async function _recompute(roomCode: string): Promise<void> {
     // Newest first. The newest card decides for its plugin even when it is
     // inactive - an older still-"active" card must not resurrect the tile.
     const tiles: PluginCallTile[] = [];
+    const leaving: typeof _leaving = [];
+    const people = _people;
     for (const [pluginId, { cardId }] of newest) {
       if (!isPluginEnabled(pluginId)) continue;
       const plugin = await getPlugin(pluginId);
       if (!plugin?.callTile) continue;
       // A held state answers at once; only a card nobody built yet is read.
       const state = await getCardState(cardId, roomCode, plugin);
-      const active = plugin.callTileActive ? plugin.callTileActive(state) : true;
+      if (plugin.onCallJoin && !_joined.has(cardId)) {
+        const joined = await callChange("onCallJoin", plugin, cardId, roomCode);
+        if (seq !== _seq || roomCode !== _callRoom) return;
+        _joined.add(cardId);
+        joined();
+      }
+      const active = plugin.callTileActive
+        ? plugin.callTileActive(
+            state,
+            people && { inCall: people.inCall, joined: people.openTiles.has(pluginId) }
+          )
+        : true;
       if (!active) continue;
+      if (plugin.onCallLeave) leaving.push(await callChange("onCallLeave", plugin, cardId, roomCode));
       let viewers: string[] = [];
       try {
         viewers = plugin.callTileViewers?.(state) ?? [];
@@ -253,6 +306,7 @@ async function _recompute(roomCode: string): Promise<void> {
       });
     }
     if (seq !== _seq || roomCode !== _callRoom) return;
+    _leaving = leaving;
     // Unchanged tiles keep their array: a new one re-ran everything that
     // reads it - the stage's tile list, the user list's activities - for
     // nothing, on every heartbeat.
@@ -279,6 +333,9 @@ function ownTileActivity(plugin: PluginDefinition, state: unknown, selfDid: stri
 onIdentityLock(() => {
   clearTimeout(_debounce);
   _seq += 1;
+  _leaving = [];
+  _joined = new Set();
+  _people = undefined;
   _unwatchCall = null;
   _callRoom = null;
   _watched.clear();

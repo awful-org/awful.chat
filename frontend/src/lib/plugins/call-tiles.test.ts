@@ -21,7 +21,7 @@ vi.mock("$lib/storage", async (importOriginal) => {
 
 import { bulkPutMessages, getDB, putMessage } from "$lib/storage";
 import { MessageType, type ChatMessageType, type Message } from "$lib/types/message";
-import { initialState, presentPlayers, reduce, type AppState } from "../../../plugins/app/logic";
+import { initialState, presentPlayers, reduce, tileActive, type AppState } from "../../../plugins/app/logic";
 import type { PluginDefinition } from "./api";
 import { callTilesState, newestCardOf, refreshCallTiles, watchRoomCards } from "./call-tiles.svelte";
 import { clearCardStates, foldUpdate } from "./state.svelte";
@@ -33,7 +33,7 @@ const app = {
   callTile: {},
   initialState,
   reduce,
-  callTileActive: (s: AppState) => !s.ended && !!s.url,
+  callTileActive: tileActive,
   callTileViewers: (s: AppState) => presentPlayers(s).map((p) => p.name),
 } as unknown as PluginDefinition;
 
@@ -206,6 +206,26 @@ describe("the call's tiles", () => {
     refreshCallTiles(null);
     expect(callTilesState.tiles).toEqual([]);
     expect(newestCardOf(ROOM, "app")).toBeUndefined();
+  });
+});
+
+describe("a tile whose owner left the call", () => {
+  const ANA = "did:key:zAna";
+  const people = (inCall: string[], open = false) => ({
+    inCall: new Set(inCall),
+    openTiles: new Set(open ? ["app"] : []),
+  });
+
+  it("goes, unless this user has it open", async () => {
+    const card = appCard();
+    await putMessage(card);
+    refreshCallTiles(ROOM, people([ANA, "did:key:zMe"]));
+    await vi.waitFor(() => expect(callTilesState.tiles).toHaveLength(1));
+    refreshCallTiles(ROOM, people(["did:key:zMe"], true));
+    await sleep(400);
+    expect(callTilesState.tiles).toHaveLength(1);
+    refreshCallTiles(ROOM, people(["did:key:zMe"]));
+    await vi.waitFor(() => expect(callTilesState.tiles).toEqual([]));
   });
 });
 
