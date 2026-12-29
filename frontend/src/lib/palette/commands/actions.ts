@@ -93,7 +93,7 @@ export const actionCommands: CmdSource = () => {
     const here = transportState.roomCode;
     cmds.push({
       id: "action.searchRoom",
-      title: "Search this room",
+      title: here.startsWith("dm-") ? "Search this DM" : "Search this room",
       keywords: ["find", "history", "grep", "messages"],
       group: "Actions",
       icon: Search,

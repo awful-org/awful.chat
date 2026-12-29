@@ -9,6 +9,7 @@
   } from "$lib/search/corpus.svelte";
   import { snippetFor, type SearchHit } from "$lib/search/engine";
   import { match } from "$lib/palette/scorer";
+  import { resolveDmRoomDisplayName } from "$lib/dm-display-name";
   import { roomChannel, roomsStore } from "$lib/rooms.svelte";
   import { transportState } from "$lib/transport/transport.svelte";
   import { revealMessage } from "$lib/reveal-message";
@@ -47,13 +48,28 @@
 
   const parsed = $derived(parseSearchQuery(settledQuery));
 
+  const isDm = (code: string) => code.startsWith("dm-");
+
   /** Room name lookup for row badges and the in: filter. */
   const roomName = $derived.by(() => {
     const names = new Map<string, string>();
-    for (const room of [...roomsStore.rooms, ...roomsStore.dmRooms])
+    for (const room of roomsStore.rooms)
       names.set(room.roomCode, room.name || room.roomCode);
+    // A DM is stored without a name: it goes by the other person's.
+    for (const { roomCode } of roomsStore.dmRooms)
+      names.set(
+        roomCode,
+        resolveDmRoomDisplayName(
+          roomCode,
+          roomsStore.dmRooms,
+          roomsStore.phonebook,
+          transportState.peerNames
+        )
+      );
+    // The open DM is called what its header calls it, listed here or not.
     const active = transportState.roomCode;
-    if (active && !names.has(active)) names.set(active, active);
+    if (active && (isDm(active) || !names.has(active)))
+      names.set(active, transportState.roomName || names.get(active) || active);
     return names;
   });
 
@@ -243,13 +259,13 @@
           oninput={() => (selectedId = null)}
           onkeydown={onKeydown}
           placeholder={searchUi.scope
-            ? "Search this room…  from: has: before: after: \"exact\""
+            ? `Search this ${isDm(searchUi.scope) ? "DM" : "room"}…  from: has: before: after: "exact"`
             : "Search all rooms…  from: in: has: before: after: \"exact\""}
           class="w-full bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground/60"
         />
         {#if searchUi.scope}
           <span
-            class="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary"
+            class="max-w-48 shrink-0 truncate rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary"
           >
             {roomName.get(searchUi.scope) ?? searchUi.scope}{scopeChannelName
               ? ` #${scopeChannelName}`

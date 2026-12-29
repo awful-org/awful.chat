@@ -44,6 +44,7 @@
     type SidebarView,
   } from "$lib/sidebar-rail";
   import { pfpBlobURL } from "$lib/storage";
+  import { SIDEBAR_THRESHOLD, regionSwipe } from "$lib/swipe";
   import {
     DEFAULT_CHANNEL_ID,
     channelDropOrder,
@@ -1253,6 +1254,11 @@
    * fallback for a browser without the cap unit.
    */
   const iconOnText = "mr-2 inline-block size-4";
+  /** Swipe left closes the phone's slide-over, unless the finger is carrying a row. */
+  const closeSwipe = regionSwipe(
+    (dx) => !drag && dx <= -SIDEBAR_THRESHOLD,
+    () => onClose?.()
+  );
   /** A rail tile's tooltip once it lists a call: room for the people in it. */
   const roomCallCard = "max-w-60 min-w-44 px-2.5 py-2";
   const ICON_ON_TEXT = "vertical-align: middle; vertical-align: calc((1cap + 1ex) / 4 - 0.5rem)";
@@ -1275,12 +1281,16 @@
   }}
 />
 
-<!-- Mobile backdrop -->
+<!-- Mobile backdrop. A swipe left closes the sidebar from here too. -->
 {#if isOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div
     class="fixed inset-0 z-30 bg-black/50 sm:hidden"
     onclick={onClose}
+    ontouchstart={closeSwipe.start}
+    ontouchmove={closeSwipe.move}
+    ontouchend={closeSwipe.end}
+    ontouchcancel={closeSwipe.end}
     aria-hidden="true"
   ></div>
 {/if}
@@ -1288,9 +1298,14 @@
 <!-- sm:relative, not static: the resize handle sits on its right edge.
      The width animates on collapse and on a key press, not under a drag
      (including a drag that folds it to the rail and back). -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside
   id="{uid}-sidebar"
   aria-label="Sidebar"
+  ontouchstart={isOpen ? closeSwipe.start : undefined}
+  ontouchmove={isOpen ? closeSwipe.move : undefined}
+  ontouchend={closeSwipe.end}
+  ontouchcancel={closeSwipe.end}
   style="--sidebar-w: {sidebarWidth}px"
   class="flex h-dvh w-80 max-w-[calc(100vw-3rem)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar
       fixed inset-y-0 left-0 z-40 transition-transform duration-200
