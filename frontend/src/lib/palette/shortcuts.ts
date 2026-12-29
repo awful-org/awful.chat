@@ -9,7 +9,7 @@ import type { Cmd } from "./types";
  */
 const SHORTCUTS: ReadonlyArray<{ keys: string[]; does: string }> = [
   { keys: ["Mod", "K"], does: "Open or close this palette" },
-  { keys: ["Mod", "F"], does: "Search this room" },
+  { keys: ["Mod", "F"], does: "Search this room or DM" },
   { keys: ["Mod", "Shift", "F"], does: "Search all rooms" },
   { keys: ["Mod", "B"], does: "Collapse or expand the sidebar" },
   { keys: ["Enter"], does: "Send the message" },
