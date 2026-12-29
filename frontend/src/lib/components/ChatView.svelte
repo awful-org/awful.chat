@@ -1947,7 +1947,7 @@
     dragDepth = 0;
     dragOverlayActive = false;
     if (!e.dataTransfer?.files?.length) return;
-    void addFilesToStage(e.dataTransfer.files);
+    void addFilesToStage(e.dataTransfer.files).then(() => focusComposer("drop"));
   }
 
   /**
@@ -2200,7 +2200,7 @@
       const files = e.clipboardData?.files;
       if (!files || files.length === 0) return;
       e.preventDefault();
-      void addFilesToStage(files);
+      void addFilesToStage(files).then(() => focusComposer("paste"));
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -2252,7 +2252,7 @@
       if (!hasFilesInDataTransfer(e.dataTransfer)) return;
       e.preventDefault();
       if (e.dataTransfer?.files?.length)
-        void addFilesToStage(e.dataTransfer.files);
+        void addFilesToStage(e.dataTransfer.files).then(() => focusComposer("drop"));
       dragDepth = 0;
       dragOverlayActive = false;
     };
@@ -2322,8 +2322,13 @@
    * on a touch screen this would throw up the on-screen one over the chat -
    * and never over something the user is already in: another field, an open
    * dialog, or text they have selected to copy.
+   *
+   * Also once a pasted or dropped file is staged, so Enter sends it. Selected
+   * text does not hold that back. A drop is aimed at this chat, so it takes
+   * the caret from another field too; a paste does not, or the rest of what
+   * was being typed there would land in this conversation.
    */
-  function focusComposer(): void {
+  function focusComposer(staged?: "paste" | "drop"): void {
     if (!textareaEl || isMobile) return;
     if (!window.matchMedia("(pointer: fine)").matches) return;
     const active = document.activeElement;
@@ -2332,12 +2337,14 @@
       active !== document.body &&
       active !== textareaEl &&
       active.closest(
-        "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog']"
+        staged === "drop"
+          ? "[role='dialog'], [role='alertdialog']"
+          : "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog']"
       )
     ) {
       return;
     }
-    if (window.getSelection()?.isCollapsed === false) return;
+    if (!staged && window.getSelection()?.isCollapsed === false) return;
     textareaEl.focus({ preventScroll: true });
   }
 
@@ -2350,7 +2357,7 @@
     void roomCode;
     // After the frame that swaps the conversation in, and after the sidebar
     // button or palette row that was pressed has had its own focus handling.
-    const frame = requestAnimationFrame(focusComposer);
+    const frame = requestAnimationFrame(() => focusComposer());
     return () => cancelAnimationFrame(frame);
   });
 
