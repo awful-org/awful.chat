@@ -11,7 +11,7 @@
  */
 
 /** Finger travel, in px, that commits a reply (leftward). */
-export const REPLY_THRESHOLD = 60;
+export const REPLY_THRESHOLD = 72;
 /** Finger travel, in px, that opens the rooms sidebar (rightward) or closes it (leftward). */
 export const SIDEBAR_THRESHOLD = 70;
 /** The furthest a row is drawn from rest, however far the finger goes. */
