@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_DRAG,
   REPLY_THRESHOLD,
   SIDEBAR_THRESHOLD,
   dragOffset,
+  regionSwipe,
   swipeAction,
 } from "./swipe";
 
@@ -36,5 +37,46 @@ describe("dragOffset", () => {
       expect(d).toBeLessThan(MAX_DRAG);
       prev = d;
     }
+  });
+});
+
+describe("regionSwipe", () => {
+  const touch = (...points: [number, number][]) =>
+    ({ touches: points.map(([clientX, clientY]) => ({ clientX, clientY })) }) as unknown as TouchEvent;
+  const leftward = () => {
+    const onSwipe = vi.fn();
+    return { onSwipe, swipe: regionSwipe((dx) => dx <= -SIDEBAR_THRESHOLD, onSwipe) };
+  };
+
+  it("fires once per touch, past the threshold and only that way", () => {
+    const { onSwipe, swipe } = leftward();
+    swipe.start(touch([200, 300]));
+    swipe.move(touch([200 - SIDEBAR_THRESHOLD + 1, 300]));
+    expect(onSwipe).not.toHaveBeenCalled();
+    swipe.move(touch([120, 305]));
+    swipe.move(touch([60, 305]));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+
+    swipe.start(touch([100, 300]));
+    swipe.move(touch([250, 300]));
+    expect(onSwipe).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a scroll alone, even one that turns sideways", () => {
+    const { onSwipe, swipe } = leftward();
+    swipe.start(touch([200, 300]));
+    swipe.move(touch([195, 340]));
+    swipe.move(touch([40, 340]));
+    expect(onSwipe).not.toHaveBeenCalled();
+  });
+
+  it("ignores two fingers and a touch that has ended", () => {
+    const { onSwipe, swipe } = leftward();
+    swipe.start(touch([200, 300], [250, 300]));
+    swipe.move(touch([40, 300]));
+    swipe.start(touch([200, 300]));
+    swipe.end();
+    swipe.move(touch([40, 300]));
+    expect(onSwipe).not.toHaveBeenCalled();
   });
 });

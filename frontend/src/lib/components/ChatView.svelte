@@ -180,7 +180,14 @@
     windowRange,
     type ChatWindow,
   } from "$lib/chat-window";
-  import { REPLY_THRESHOLD, dragOffset, swipeAction } from "$lib/swipe";
+  import {
+    REPLY_THRESHOLD,
+    SWIPE_DEADZONE,
+    SWIPE_DIRECTION_RATIO,
+    dragOffset,
+    regionSwipe,
+    swipeAction,
+  } from "$lib/swipe";
   import { isBlankMessageSpot } from "$lib/message-dblclick";
   import { isGifUrl } from "$lib/media-url";
   import { formatReactorNames } from "$lib/reaction-names";
@@ -593,8 +600,6 @@
   let swipeCanReply = false;
   /** Set once the swipe has replied, so holding past the threshold does not reply again. */
   let swipeFired = false;
-  const SWIPE_DEADZONE = 20;
-  const SWIPE_DIRECTION_RATIO = 1.75;
 
   let isMobile = $state(false);
   let messagesEl = $state<HTMLDivElement | null>(null);
@@ -2158,33 +2163,13 @@
    * rows do not move for it: it is navigation, not something done to a
    * message.
    */
-  let regionSwipe: { x: number; y: number; dir: SwipeDirection } | null = null;
-
-  function regionTouchStart(e: TouchEvent) {
-    const t = e.touches.length === 1 ? e.touches[0] : null;
-    regionSwipe = t ? { x: t.clientX, y: t.clientY, dir: "undecided" } : null;
-  }
-
-  function regionTouchMove(e: TouchEvent) {
-    if (!regionSwipe || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - regionSwipe.x;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(t.clientY - regionSwipe.y);
-    if (absX < SWIPE_DEADZONE && absY < SWIPE_DEADZONE) return;
-    if (regionSwipe.dir === "undecided") {
-      if (absX > absY * SWIPE_DIRECTION_RATIO) regionSwipe.dir = "horizontal";
-      else if (absY > absX) {
-        regionSwipe = null;
-        return;
-      }
-    }
-    if (regionSwipe.dir === "horizontal" && swipeAction(dx) === "sidebar") {
-      regionSwipe = null;
+  const sidebarSwipe = regionSwipe(
+    (dx) => swipeAction(dx) === "sidebar",
+    () => {
       resetSwipe();
       onOpenSidebar?.();
     }
-  }
+  );
 
   $effect(() => {
     const handler = (e: MouseEvent) => {
@@ -3637,10 +3622,10 @@
       <div
         bind:this={messagesEl}
         onscroll={handleScroll}
-        ontouchstart={isMobile && onOpenSidebar ? regionTouchStart : undefined}
-        ontouchmove={isMobile && onOpenSidebar ? regionTouchMove : undefined}
-        ontouchend={isMobile ? () => (regionSwipe = null) : undefined}
-        ontouchcancel={isMobile ? () => (regionSwipe = null) : undefined}
+        ontouchstart={isMobile && onOpenSidebar ? sidebarSwipe.start : undefined}
+        ontouchmove={isMobile && onOpenSidebar ? sidebarSwipe.move : undefined}
+        ontouchend={isMobile ? sidebarSwipe.end : undefined}
+        ontouchcancel={isMobile ? sidebarSwipe.end : undefined}
         style="--chat-font-size: {displayPrefs.chatFontSize}px;{isMobile
           ? ' touch-action: pan-y;'
           : ''}{following ? ' overflow-anchor: none;' : ''}"
